@@ -12,8 +12,8 @@ public class TileRefreshWorker(ITravellerMapClient client, SectorImporter import
         MaxY = 4;
     public static string DefaultRootFolder { get; } =
         Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "MTU"
+            AppDomain.CurrentDomain.BaseDirectory,
+            "tiles"
         );
 
     public async Task RunAsync(

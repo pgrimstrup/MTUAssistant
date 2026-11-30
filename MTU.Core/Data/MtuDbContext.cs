@@ -8,8 +8,8 @@ public class MtuDbContext(DbContextOptions<MtuDbContext> options) : DbContext(op
 
     public static string DefaultDatabasePath { get; } =
         Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "MTU",
+            AppDomain.CurrentDomain.BaseDirectory,
+            "data",
             FileName
         );
 
