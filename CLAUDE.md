@@ -45,6 +45,7 @@ The app is well advanced. Extend and refine what's here; don't redesign it. If a
 - **EF Core 10 + SQLite.** Migrations are applied automatically at startup.
 - **UI:** Bootstrap 5 dark theme with no component library; use plain Razor components with scoped `.razor.css`.
 - **Maps:** PixiJS + pixi-viewport in JS modules under `MTUAssistant/wwwroot/js`, called through `IJSRuntime` imports.
+- **Dependencies:** package versions are pinned to specific 10.x releases in project files to prevent vulnerable transitive dependencies. Run `dotnet list package --vulnerable` before committing to verify no vulnerabilities are introduced.
 
 | Project | Purpose |
 |---|---|
@@ -66,7 +67,7 @@ Use the names already in the code:
 - **Campaign isolation:** every campaign-owned query and command is scoped by `campaignId` and rejects cross-campaign IDs.
 - **Large binaries** (scene images, tokens) go through campaign-scoped endpoints, never Blazor UI state.
 - **Randomness:** follow the existing approach in the class you're changing. Don't add a parallel dice abstraction without discussing it first.
-- **Dependencies:** don't add NuGet or JS packages without saying why.
+- **Dependencies:** don't add NuGet or JS packages without saying why. When adding or updating dependencies, check for and fix any introduced vulnerabilities with `dotnet list package --vulnerable`. Transitive dependencies should be pinned in project files if they have known vulnerabilities.
 
 ## Migrations
 
@@ -90,15 +91,17 @@ Use the names already in the code:
 There's no xUnit/NUnit project.
 - **C# rules and data:** add checks in `MTU.RuntimeChecks/<Area>Checks.cs` and wire them into `Program.cs`.
 - **JS logic:** add or extend `*.test.mjs` beside the components in `MTUAssistant/Components/Map/`.
+- **NuGet vulnerabilities:** run `dotnet list package --vulnerable` to verify no known vulnerabilities have been introduced.
 
 ```powershell
 dotnet build MTUAssistant.slnx
 dotnet run --project MTU.RuntimeChecks/MTU.RuntimeChecks.csproj
+dotnet list package --vulnerable
 Get-ChildItem MTUAssistant -Recurse -Filter *.test.mjs | ForEach-Object { node $_.FullName }
 csharpier check .
 ```
 
-**Baseline (28 Nov 2026):** 0 warnings, 0 errors, all RuntimeChecks pass, all 24 `.mjs` tests pass. A new warning counts as a regression. When you add or remove a test file, update this count and date in the same change. If you can't run something, say so plainly. Paul checks the UI in a browser himself, so finish by telling him what to look at.
+**Baseline (1 Dec 2026):** 0 warnings, 0 errors, all RuntimeChecks pass, all 24 `.mjs` tests pass, 0 vulnerable packages. A new warning counts as a regression. When you add or remove a test file, update this count and date in the same change. If you can't run something, say so plainly. Paul checks the UI in a browser himself, so finish by telling him what to look at.
 
 ## Documentation
 
