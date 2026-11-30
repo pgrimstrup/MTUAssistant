@@ -637,14 +637,11 @@ public static partial class NpcGenerator
     }
 
     public static Npc Generate(
-        int campaignId,
         NpcSkillLevel level = NpcSkillLevel.Novice,
         Func<int>? d6 = null,
         NpcType type = NpcType.AllyEnemy
     )
     {
-        if (campaignId <= 0)
-            throw new ArgumentException("Select a campaign.");
         _ = SkillRollCount(level);
         d6 ??= () => Random.Shared.Next(1, 7);
         if (!Enum.IsDefined(type))
@@ -669,7 +666,7 @@ public static partial class NpcGenerator
         var name = GenerateName(race, gender, d6);
         var quirks = GenerateQuirks(d6);
         return new Npc(
-            new Character(0, campaignId, "", name, race, upp, 0, Skills: skills, IsNpc: true),
+            new Character(0, "", name, race, upp, 0, Skills: skills, IsNpc: true),
             archetype.Occupation,
             gender,
             Quirks1: quirks.First,

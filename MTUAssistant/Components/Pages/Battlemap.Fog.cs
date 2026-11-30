@@ -17,9 +17,9 @@ public partial class Battlemap
         try
         {
             var enabled = !fogEnabled;
-            await ScenesStore.SetFogEnabledAsync(scene.CampaignId, scene.Id, enabled);
+            await ScenesStore.SetFogEnabledAsync(scene.Id, enabled);
             fogEnabled = enabled;
-            var cells = enabled ? await ScenesStore.LoadFogAsync(scene.CampaignId, scene.Id) : null;
+            var cells = enabled ? await ScenesStore.LoadFogAsync(scene.Id) : null;
             await map.InvokeVoidAsync("setFogEnabled", cells);
             error = null;
         }
@@ -46,11 +46,7 @@ public partial class Battlemap
             return;
         try
         {
-            await ScenesStore.SetAmbientVisualDistanceAsync(
-                scene.CampaignId,
-                scene.Id,
-                ambientVisualDistance
-            );
+            await ScenesStore.SetAmbientVisualDistanceAsync(scene.Id, ambientVisualDistance);
             await UpdateMap("setAmbientSight", ambientVisualDistance);
             error = null;
         }
@@ -63,10 +59,7 @@ public partial class Battlemap
             // Show the stored value again rather than the one that was refused.
             try
             {
-                ambientVisualDistance = await ScenesStore.AmbientVisualDistanceAsync(
-                    scene.CampaignId,
-                    scene.Id
-                );
+                ambientVisualDistance = await ScenesStore.AmbientVisualDistanceAsync(scene.Id);
             }
             catch (Exception) { }
         }
@@ -88,7 +81,7 @@ public partial class Battlemap
 
     [JSInvokable]
     public async Task<bool> SaveFog(
-        int campaignId,
+        string campaignKey,
         int sceneId,
         long revision,
         int gridSize,
@@ -100,7 +93,7 @@ public partial class Battlemap
             disposed
             || BattlemapState.Current is not { } scene
             || scene.Id != sceneId
-            || scene.CampaignId != campaignId
+            || scene.CampaignKey != campaignKey
             || scene.Revision != revision
             || scene.GridSize != gridSize
         )
@@ -113,7 +106,7 @@ public partial class Battlemap
                     stream,
                     new JsonSerializerOptions(JsonSerializerDefaults.Web)
                 ) ?? throw new ArgumentException("Invalid fog data.");
-            await ScenesStore.SaveFogAsync(campaignId, sceneId, revision, gridSize, cells);
+            await ScenesStore.SaveFogAsync(sceneId, revision, gridSize, cells);
             error = null;
             return true;
         }

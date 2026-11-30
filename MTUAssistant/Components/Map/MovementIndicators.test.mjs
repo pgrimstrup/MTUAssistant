@@ -41,6 +41,6 @@ assert.equal(map.automaticMovePreview,null,'Reset clears drag preview');
 globalThis.PIXI=oldPixi;
 const publicTrails=playerMovementTrails([trail,{...trail,id:2}],[{id:1,isVisible:true,isNpc:false},{id:2,isVisible:false,isNpc:true}]);
 assert.equal(publicTrails.length,1);assert.equal(publicTrails[0].id,1);
-const state={scene:{id:1,campaignId:1,gridSize:100,gridColour:'#000000',gridlineWidth:2,gridOpacity:50},tokens:[],view:{x:0,y:0,scale:1,width:1000,height:600,imageWidth:2000,imageHeight:2000},movementTrails:publicTrails};
+const state={scene:{id:1,campaignKey:'spinward-run',gridSize:100,gridColour:'#000000',gridlineWidth:2,gridOpacity:50},tokens:[],view:{x:0,y:0,scale:1,width:1000,height:600,imageWidth:2000,imageHeight:2000},movementTrails:publicTrails};
 assert.ok(validBattlemapSnapshot(state));assert.equal(validBattlemapSnapshot({...state,movementTrails:[{...publicTrails[0],toColumn:NaN}]}),false);
 console.log('Combat movement lines, metric distances, midpoint labels, zoom, rollback, turn cleanup and cast privacy passed.');

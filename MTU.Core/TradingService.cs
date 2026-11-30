@@ -248,7 +248,8 @@ public static class MarketGenerator
     }
 }
 
-public sealed class TradingService(MtuDbContext db)
+/// <summary>The campaign's saved trade markets, keyed by sector and hex.</summary>
+public sealed class TradingService(CampaignStore campaign)
 {
     public async Task<MarketResult?> GetAsync(
         int sectorId,
@@ -258,13 +259,15 @@ public sealed class TradingService(MtuDbContext db)
         CancellationToken ct = default
     )
     {
-        var entity = await db.TradeMarkets.SingleOrDefaultAsync(
-            m => m.SectorId == sectorId && m.Hex == hex && m.Mode == mode,
-            ct
-        );
-        if (entity is null)
+        string? json;
+        await using (var db = campaign.Read())
+            json = await db
+                .TradeMarkets.Where(m => m.SectorId == sectorId && m.Hex == hex && m.Mode == mode)
+                .Select(m => m.ResultJson)
+                .SingleOrDefaultAsync(ct);
+        if (json is null)
             return null;
-        var market = JsonSerializer.Deserialize<MarketResult>(entity.ResultJson);
+        var market = JsonSerializer.Deserialize<MarketResult>(json);
         if (market is null)
             throw new InvalidDataException("Invalid saved market data.");
         if (market.PricingVersion == 0)
@@ -278,8 +281,7 @@ public sealed class TradingService(MtuDbContext db)
                     .ToArray(),
                 PricingVersion = 1,
             };
-            entity.ResultJson = JsonSerializer.Serialize(market);
-            await db.SaveChangesAsync(ct);
+            await StoreAsync(sectorId, hex, mode, market, ct);
         }
         // A stored market is always considered outdated when reopened.
         return market with { IsOutdated = true };
@@ -307,22 +309,7 @@ public sealed class TradingService(MtuDbContext db)
         {
             TargetDay = targetDay,
         };
-        var market = await db.TradeMarkets.SingleOrDefaultAsync(
-            m => m.SectorId == sectorId && m.Hex == hex && m.Mode == mode,
-            ct
-        );
-        if (market is null)
-        {
-            market = new TradeMarketEntity
-            {
-                SectorId = sectorId,
-                Hex = hex,
-                Mode = mode,
-            };
-            db.TradeMarkets.Add(market);
-        }
-        market.ResultJson = JsonSerializer.Serialize(result);
-        await db.SaveChangesAsync(ct);
+        await StoreAsync(sectorId, hex, mode, result, ct);
         return result;
     }
 
@@ -354,12 +341,7 @@ public sealed class TradingService(MtuDbContext db)
                 .ToArray(),
             DemandVersion = 1,
         };
-        var entity = await db.TradeMarkets.SingleAsync(
-            m => m.SectorId == sectorId && m.Hex == hex && m.Mode == key,
-            ct
-        );
-        entity.ResultJson = JsonSerializer.Serialize(result);
-        await db.SaveChangesAsync(ct);
+        await StoreAsync(sectorId, hex, key, result, ct);
         return result;
     }
 
@@ -385,9 +367,22 @@ public sealed class TradingService(MtuDbContext db)
         {
             TargetDay = targetDay,
         };
-        var key = "Sale:" + mode;
+        await StoreAsync(sectorId, hex, "Sale:" + mode, result, ct);
+        return result;
+    }
+
+    /// <summary>Saves a market in place of the one stored for the same sector, hex and mode.</summary>
+    private async Task StoreAsync(
+        int sectorId,
+        string hex,
+        string mode,
+        MarketResult result,
+        CancellationToken ct
+    )
+    {
+        await using var db = campaign.Write();
         var market = await db.TradeMarkets.SingleOrDefaultAsync(
-            m => m.SectorId == sectorId && m.Hex == hex && m.Mode == key,
+            m => m.SectorId == sectorId && m.Hex == hex && m.Mode == mode,
             ct
         );
         if (market is null)
@@ -396,12 +391,11 @@ public sealed class TradingService(MtuDbContext db)
             {
                 SectorId = sectorId,
                 Hex = hex,
-                Mode = key,
+                Mode = mode,
             };
             db.TradeMarkets.Add(market);
         }
         market.ResultJson = JsonSerializer.Serialize(result);
         await db.SaveChangesAsync(ct);
-        return result;
     }
 }

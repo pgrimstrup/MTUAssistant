@@ -19,7 +19,6 @@ public sealed record StarshipSystem(
 /// full price for its systems; a standard design pays 90%.</summary>
 public sealed record Starship(
     int Id,
-    int CampaignId,
     string Name,
     int TechLevel,
     int Displacement,
@@ -45,42 +44,32 @@ public sealed record Starship(
     public decimal MaintenanceCost => StarshipRules.MaintenanceCost(PurchaseCost);
 }
 
-/// <summary>Stores a campaign's starships and their systems, and which one the party is using.</summary>
-public sealed class StarshipService(MtuDbContext db)
+/// <summary>Stores the current campaign's starships and their systems, and which one the party is
+/// using.</summary>
+public sealed class StarshipService(CampaignStore campaign)
 {
-    public async Task<IReadOnlyList<Starship>> ListAsync(int campaignId)
+    public async Task<IReadOnlyList<Starship>> ListAsync()
     {
-        var ships = await db
-            .Starships.AsNoTracking()
-            .Where(s => s.CampaignId == campaignId)
-            .OrderBy(s => s.Name)
-            .ThenBy(s => s.Id)
-            .ToArrayAsync();
-        var systems = (
-            await db
-                .StarshipSystems.AsNoTracking()
-                .Where(s => s.Starship.CampaignId == campaignId)
-                .ToArrayAsync()
-        ).ToLookup(s => s.StarshipId);
+        await using var db = campaign.Read();
+        var ships = await db.Starships.OrderBy(s => s.Name).ThenBy(s => s.Id).ToArrayAsync();
+        var systems = (await db.StarshipSystems.ToArrayAsync()).ToLookup(s => s.StarshipId);
         return ships.Select(s => ToModel(s, systems[s.Id])).ToArray();
     }
 
     /// <summary>The ship the party is using now, or null when none is equipped. Galaxy Map travel
     /// reads the J-Drive and M-Drive ratings from its <see cref="Starship.Performance"/>.</summary>
-    public async Task<Starship?> EquippedAsync(int campaignId)
+    public async Task<Starship?> EquippedAsync()
     {
-        var ship = await db
-            .Starships.AsNoTracking()
-            .SingleOrDefaultAsync(s => s.CampaignId == campaignId && s.Equipped);
-        return ship is null ? null : await LoadAsync(ship);
+        await using var db = campaign.Read();
+        var ship = await db.Starships.SingleOrDefaultAsync(s => s.Equipped);
+        return ship is null ? null : await LoadAsync(db, ship);
     }
 
-    public async Task<Starship?> GetAsync(int campaignId, int id)
+    public async Task<Starship?> GetAsync(int id)
     {
-        var ship = await db
-            .Starships.AsNoTracking()
-            .SingleOrDefaultAsync(s => s.Id == id && s.CampaignId == campaignId);
-        return ship is null ? null : await LoadAsync(ship);
+        await using var db = campaign.Read();
+        var ship = await db.Starships.SingleOrDefaultAsync(s => s.Id == id);
+        return ship is null ? null : await LoadAsync(db, ship);
     }
 
     /// <summary>Adds a ship (Id 0) or updates one, replacing all its systems. Equipped isn't
@@ -130,102 +119,92 @@ public sealed class StarshipService(MtuDbContext db)
                     $"{label}: tons, cost, power and rating must be zero or greater."
                 );
         }
-        if (!await db.Campaigns.AnyAsync(c => c.Id == ship.CampaignId))
-            throw new ArgumentException("The selected campaign no longer exists.");
 
-        await using var transaction = await db.Database.BeginTransactionAsync();
-        StarshipEntity entity;
-        if (ship.Id == 0)
+        int id;
+        await using (var db = campaign.Write())
         {
-            entity = new StarshipEntity { CampaignId = ship.CampaignId };
-            db.Starships.Add(entity);
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            StarshipEntity entity;
+            if (ship.Id == 0)
+            {
+                entity = new StarshipEntity();
+                db.Starships.Add(entity);
+            }
+            else
+            {
+                entity =
+                    await db.Starships.SingleOrDefaultAsync(s => s.Id == ship.Id)
+                    ?? throw new ArgumentException("This starship is not in the current campaign.");
+                await db.StarshipSystems.Where(s => s.StarshipId == entity.Id).ExecuteDeleteAsync();
+            }
+            entity.Name = name;
+            entity.Classification = classification;
+            entity.TechLevel = ship.TechLevel;
+            entity.Displacement = ship.Displacement;
+            entity.DamageTaken = ship.DamageTaken;
+            entity.Prototype = ship.Prototype;
+            // The costs are worked out from the systems; they are stored too, so the table always
+            // holds what the app shows.
+            entity.PurchaseCost = ship.PurchaseCost;
+            entity.MaintenanceCost = ship.MaintenanceCost;
+            entity.Crew = crew;
+            await db.SaveChangesAsync();
+            // Systems keep the order they were given in within each type.
+            var sequence = 0;
+            foreach (var system in systems.OrderBy(s => s.Type))
+                db.StarshipSystems.Add(
+                    new StarshipSystemEntity
+                    {
+                        StarshipId = entity.Id,
+                        Type = system.Type,
+                        Sequence = ++sequence,
+                        Description = system.Description?.Trim() ?? "",
+                        Displacement = system.Displacement,
+                        Cost = system.Cost,
+                        PowerRequirement = system.PowerRequirement,
+                        Rating = system.Rating,
+                    }
+                );
+            await db.SaveChangesAsync();
+            await transaction.CommitAsync();
+            id = entity.Id;
         }
-        else
-        {
-            entity =
-                await db.Starships.SingleOrDefaultAsync(s =>
-                    s.Id == ship.Id && s.CampaignId == ship.CampaignId
-                ) ?? throw new ArgumentException("This starship is not in the current campaign.");
-            await db.StarshipSystems.Where(s => s.StarshipId == entity.Id).ExecuteDeleteAsync();
-        }
-        entity.Name = name;
-        entity.Classification = classification;
-        entity.TechLevel = ship.TechLevel;
-        entity.Displacement = ship.Displacement;
-        entity.DamageTaken = ship.DamageTaken;
-        entity.Prototype = ship.Prototype;
-        // The costs are worked out from the systems; they are stored too, so the table always
-        // holds what the app shows.
-        entity.PurchaseCost = ship.PurchaseCost;
-        entity.MaintenanceCost = ship.MaintenanceCost;
-        entity.Crew = crew;
-        await db.SaveChangesAsync();
-        // Systems keep the order they were given in within each type.
-        var sequence = 0;
-        foreach (var system in systems.OrderBy(s => s.Type))
-            db.StarshipSystems.Add(
-                new StarshipSystemEntity
-                {
-                    StarshipId = entity.Id,
-                    Type = system.Type,
-                    Sequence = ++sequence,
-                    Description = system.Description?.Trim() ?? "",
-                    Displacement = system.Displacement,
-                    Cost = system.Cost,
-                    PowerRequirement = system.PowerRequirement,
-                    Rating = system.Rating,
-                }
-            );
-        await db.SaveChangesAsync();
-        await transaction.CommitAsync();
-        db.ChangeTracker.Clear();
-        return (await GetAsync(entity.CampaignId, entity.Id))!;
+        return (await GetAsync(id))!;
     }
 
     /// <summary>Makes this ship the one the party is using, unequipping any other, or unequips it.</summary>
-    public async Task SetEquippedAsync(int campaignId, int id, bool equipped)
+    public async Task SetEquippedAsync(int id, bool equipped)
     {
+        await using var db = campaign.Write();
         await using var transaction = await db.Database.BeginTransactionAsync();
-        if (!await db.Starships.AnyAsync(s => s.Id == id && s.CampaignId == campaignId))
+        if (!await db.Starships.AnyAsync(s => s.Id == id))
             throw new ArgumentException("This starship is not in the current campaign.");
-        // Unequip first: only one ship per campaign may be equipped at any moment.
+        // Unequip first: only one ship may be equipped at any moment.
         await db
-            .Starships.Where(s =>
-                s.CampaignId == campaignId && s.Equipped && (equipped ? s.Id != id : s.Id == id)
-            )
+            .Starships.Where(s => s.Equipped && (equipped ? s.Id != id : s.Id == id))
             .ExecuteUpdateAsync(u => u.SetProperty(s => s.Equipped, false));
         if (equipped)
             await db
-                .Starships.Where(s => s.Id == id && s.CampaignId == campaignId)
+                .Starships.Where(s => s.Id == id)
                 .ExecuteUpdateAsync(u => u.SetProperty(s => s.Equipped, true));
         await transaction.CommitAsync();
     }
 
-    public async Task DeleteAsync(int campaignId, int id)
+    public async Task DeleteAsync(int id)
     {
-        if (
-            await db
-                .Starships.Where(s => s.Id == id && s.CampaignId == campaignId)
-                .ExecuteDeleteAsync() == 0
-        )
+        await using var db = campaign.Write();
+        if (await db.Starships.Where(s => s.Id == id).ExecuteDeleteAsync() == 0)
             throw new ArgumentException("This starship is not in the current campaign.");
     }
 
     private static bool InRange(decimal value) => value is >= 0 and <= StarshipRules.MaxCost;
 
-    private async Task<Starship> LoadAsync(StarshipEntity ship) =>
-        ToModel(
-            ship,
-            await db
-                .StarshipSystems.AsNoTracking()
-                .Where(s => s.StarshipId == ship.Id)
-                .ToArrayAsync()
-        );
+    private static async Task<Starship> LoadAsync(CampaignDbContext db, StarshipEntity ship) =>
+        ToModel(ship, await db.StarshipSystems.Where(s => s.StarshipId == ship.Id).ToArrayAsync());
 
     private static Starship ToModel(StarshipEntity s, IEnumerable<StarshipSystemEntity> systems) =>
         new(
             s.Id,
-            s.CampaignId,
             s.Name,
             s.TechLevel,
             s.Displacement,

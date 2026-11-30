@@ -13,7 +13,7 @@
     <div class="sheet-body">
         @if (error is not null) { <p class="error" role="alert">@error</p> }
         <section class="sheet-panel" aria-label="Animal details">
-            <div class="sheet-bar"><span>01 / Creature Data</span><span class="sheet-bar-note">@animalType · @behaviour@(shared ? " · Shared" : null)</span></div>
+            <div class="sheet-bar"><span>01 / Creature Data</span><span class="sheet-bar-note">@animalType · @behaviour</span></div>
             <div class="sheet-personal">
                 <div class="sheet-personal-main">
                     <div class="sheet-fields identity">
@@ -26,7 +26,6 @@
                         <label><span class="sheet-label">Hits</span><input class="sheet-input" type="number" min="1" @bind="hits" disabled="@busy" /></label>
                         <label><span class="sheet-label">Speed (m)</span><input class="sheet-input" type="number" min="0" @bind="speed" disabled="@busy" /></label>
                         <label class="traits"><span class="sheet-label">Traits</span><input class="sheet-input" @bind="traits" placeholder="Trait, Trait 2" maxlength="1000" disabled="@busy" /></label>
-                        <div><span class="sheet-label">Campaigns</span><label class="sheet-toggle" title="A shared animal can be used in every campaign"><input type="checkbox" @bind="shared" disabled="@busy" /> Shared</label></div>
                     </div>
                     <label class="description"><span class="sheet-label">Description</span><textarea class="sheet-input" rows="3" placeholder="Appearance, habits, habitat" @bind="description" disabled="@busy"></textarea></label>
                     <InjuryToleranceEditor @bind-Value="injuryTolerances" Disabled="busy" />
@@ -45,7 +44,7 @@
             <TabBar TValue="AnimalTab" Tabs="Tabs" @bind-Active="activeTab" IdPrefix="animal" AriaLabel="Animal records" TabBadge="Badge">
                 <Extras>02 / Abilities</Extras>
                 <ChildContent>
-                    @if (!IsNew && activeTab == AnimalTab.Skills) { <CharacterSkills @key="activeTab" Character="current.Character" Embedded="true" OnChanged="Changed" /> }
+                    @if (!IsNew && activeTab == AnimalTab.Skills) { <CharacterSkills @key="activeTab" Character="current.Character" Animal="true" Embedded="true" OnChanged="Changed" /> }
                     else if (!IsNew) { <AnimalAttacks @key="activeTab" Animal="current" Embedded="true" OnChanged="Changed" /> }
                     else if (activeTab == AnimalTab.Skills)
                     {
@@ -74,8 +73,6 @@
     private static readonly AnimalTab[] Tabs = [AnimalTab.Skills, AnimalTab.Attacks];
 
     [Parameter, EditorRequired] public Animal Item { get; set; } = default!;
-    /// <summary>The campaign the list is shown for. A Shared animal can belong to another campaign.</summary>
-    [Parameter, EditorRequired] public int CampaignId { get; set; }
     /// <summary>The details were saved and the dialog should close.</summary>
     [Parameter] public EventCallback OnSaved { get; set; }
     /// <summary>Something was saved while the dialog stays open: a new animal, a skill or an attack.</summary>
@@ -90,7 +87,7 @@
     private int hits = 1, speed = 6, tokenInputKey;
     private IReadOnlyList<InjuryTolerance> injuryTolerances = [];
     private byte[]? tokenImage;
-    private bool shared, busy, disposed;
+    private bool busy, disposed;
     private string? error;
     private ElementReference dialog;
     private IJSObjectReference? module;
@@ -101,7 +98,7 @@
     {
         current = item;
         name = item.Character.Name; animalType = item.AnimalType; behaviour = item.Behaviour; traits = item.Traits;
-        hits = item.Hits; speed = item.Character.Speed; shared = item.Shared; description = item.Description;
+        hits = item.Hits; speed = item.Character.Speed; description = item.Description;
         injuryTolerances = item.Character.InjuryTolerances ?? []; tokenImage = item.Character.TokenImage; tokenInputKey++;
     }
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -116,7 +113,7 @@
         catch (JSDisconnectedException) { }
     }
     [JSInvokable] public async Task Cancel() { if (!busy) await OnClose.InvokeAsync(); }
-    private async Task<Animal?> Stored(int id) => (await Animals.ListAsync(CampaignId)).FirstOrDefault(a => a.Character.Id == id);
+    private async Task<Animal?> Stored(int id) => (await Animals.ListAsync()).FirstOrDefault(a => a.Character.Id == id);
     // Saving an animal's details rewrites its skills and attacks from the record it is given, so keep
     // that record in step with what the tabs have saved. Unsaved detail fields are left alone.
     private async Task Changed()
@@ -155,7 +152,7 @@
             // Read the stored skills and attacks again just before saving, for the reason given on Changed.
             var source = isNew ? current : await Stored(current.Character.Id) ?? throw new ArgumentException("This animal no longer exists.");
             var id = await Animals.SaveAsync(source with { Character = source.Character with { Name = name, Speed = speed, InjuryTolerances = injuryTolerances, TokenImage = tokenImage },
-                Hits = hits, AnimalType = animalType, Behaviour = behaviour, Traits = traits, Description = description, Shared = shared });
+                Hits = hits, AnimalType = animalType, Behaviour = behaviour, Traits = traits, Description = description });
             error = null;
             if (!isNew) { await OnSaved.InvokeAsync(); return; }
             // A new animal stays open so its generated skills and its attacks can be adjusted straight away.

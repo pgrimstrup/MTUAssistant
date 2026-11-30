@@ -1,54 +1,42 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using MTU.Core.Data;
 
 namespace MTU.Core;
 
 public sealed partial class SceneService
 {
-    public Task MoveTravellersHereAsync(int campaignId, int sceneId) =>
-        AssignTravellersAsync(campaignId, sceneId, null);
+    public Task MoveTravellersHereAsync(int sceneId) => AssignTravellersAsync(sceneId, null);
 
-    public async Task<SceneCombatant> AddCharacterAsync(
-        int campaignId,
-        int sceneId,
-        int characterId
-    )
+    public async Task<SceneCombatant> AddCharacterAsync(int sceneId, int characterId)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
-        var isNpc =
-            await db
-                .Characters.Where(c =>
-                    c.Id == characterId
-                    && (
-                        c.CampaignId == campaignId
-                        || db.Animals.Any(a => a.CharacterId == c.Id && a.Shared)
-                    )
-                    && (c.IsNpc || c.IsAnimal || !c.Inactive)
-                )
-                .Select(c => (bool?)(c.IsNpc || c.IsAnimal))
-                .SingleOrDefaultAsync()
-            ?? throw new ArgumentException(
-                "Choose an NPC, Animal or active Traveller from this campaign."
-            );
+        const string missing = "Choose an NPC, Animal or active Traveller from this campaign.";
+        bool isNpc;
+        if (SceneActor.IsAnimal(characterId))
+            isNpc = true;
+        else
+        {
+            await using var db = campaign.Read();
+            isNpc =
+                await db
+                    .Characters.Where(c => c.Id == characterId && (c.IsNpc || !c.Inactive))
+                    .Select(c => (bool?)c.IsNpc)
+                    .SingleOrDefaultAsync()
+                ?? throw new ArgumentException(missing);
+        }
         if (isNpc)
-            return await AddNpcInstanceAsync(campaignId, sceneId, characterId);
-        await AssignTravellersAsync(campaignId, sceneId, characterId);
-        return (await CombatantsAsync(campaignId, sceneId)).Single(e =>
-            e.CharacterId == characterId
-        );
+            return await AddNpcInstanceAsync(sceneId, characterId);
+        await AssignTravellersAsync(sceneId, characterId);
+        return (await CombatantsAsync(sceneId)).Single(e => e.CharacterId == characterId);
     }
 
-    private async Task AssignTravellersAsync(int campaignId, int sceneId, int? characterId)
+    private async Task AssignTravellersAsync(int sceneId, int? characterId)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await using var db = campaign.Write();
         await using var transaction = await db.Database.BeginTransactionAsync();
-        await RequireScene(db, campaignId, sceneId);
+        await RequireScene(db, sceneId);
         var targetJson = await db
-            .Scenes.Where(s => s.Id == sceneId && s.CampaignId == campaignId)
+            .Scenes.Where(s => s.Id == sceneId)
             .Select(s => s.EncounterState)
             .SingleAsync();
         var target = targetJson is null
@@ -63,16 +51,12 @@ public sealed partial class SceneService
         };
         var characters = await db
             .Characters.Where(c =>
-                c.CampaignId == campaignId
-                && !c.IsNpc
-                && !c.IsAnimal
-                && !c.Inactive
-                && (characterId == null || c.Id == characterId)
+                !c.IsNpc && !c.Inactive && (characterId == null || c.Id == characterId)
             )
             .ToListAsync();
         var ids = characters.Select(c => c.Id).ToArray();
         var tokens = await db
-            .SceneTokens.Where(t => t.Scene.CampaignId == campaignId && ids.Contains(t.CharacterId))
+            .SceneTokens.Where(t => t.CharacterId != null && ids.Contains(t.CharacterId.Value))
             .ToListAsync();
         var sourceIds = tokens
             .Where(t => t.SceneId != sceneId)
@@ -80,7 +64,7 @@ public sealed partial class SceneService
             .Distinct()
             .ToArray();
         var sources = await db
-            .Scenes.Where(s => sourceIds.Contains(s.Id) && s.CampaignId == campaignId)
+            .Scenes.Where(s => sourceIds.Contains(s.Id))
             .Select(s => new { s.Id, s.EncounterState })
             .ToListAsync();
         var states = sources.ToDictionary(
@@ -143,7 +127,7 @@ public sealed partial class SceneService
         await db.SaveChangesAsync();
         var json = JsonSerializer.Serialize(target);
         await db
-            .Scenes.Where(s => s.Id == sceneId && s.CampaignId == campaignId)
+            .Scenes.Where(s => s.Id == sceneId)
             .ExecuteUpdateAsync(s => s.SetProperty(s => s.EncounterState, json));
         await transaction.CommitAsync();
     }

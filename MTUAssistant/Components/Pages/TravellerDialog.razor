@@ -111,14 +111,14 @@
         campaign = Campaign;
         if (campaign is null)
         {
-            try { campaign = (await Campaigns.ListAsync()).FirstOrDefault(c => c.Id == current.CampaignId); }
+            try { campaign = await Campaigns.CurrentAsync(); }
             catch (Exception) { campaign = null; }
         }
         if (current.Id == 0) { counts = new(0, 0, 0, 0); recordsLoaded = true; return; }
         try
         {
-            counts = await CharacterStore.RecordCountsAsync(current.CampaignId, current.Id);
-            currentStats = await Scenes.CurrentCharacteristicsAsync(current.CampaignId, current.Id);
+            counts = await CharacterStore.RecordCountsAsync(current.Id);
+            currentStats = await Scenes.CurrentCharacteristicsAsync(current.Id);
         }
         catch (Exception) { counts = null; }
         finally { recordsLoaded = true; }
@@ -126,7 +126,7 @@
     // A tab saved something: refresh its badge, then let the page reload its list.
     private async Task RecordsChanged()
     {
-        try { counts = await CharacterStore.RecordCountsAsync(current.CampaignId, current.Id); }
+        try { counts = await CharacterStore.RecordCountsAsync(current.Id); }
         catch (Exception) { counts = null; }
         await OnChanged.InvokeAsync();
     }

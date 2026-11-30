@@ -1,4 +1,5 @@
 using MTU.Core;
+using MTU.Core.Data;
 using MTU.Mapping;
 using MTU.TravellerMap;
 using MTUAssistant.Components;
@@ -16,7 +17,15 @@ namespace MTUAssistant
             builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 
             builder.Services.AddTravellerMapClient();
-            builder.Services.AddMtuDatabase();
+            // The shared data files are in the repository's data folder, found from the content
+            // root; campaign files are in the user's mtu folder. Either can be set in configuration.
+            builder.Services.AddMtuDatabase(
+                DataLocations.Default(
+                    builder.Environment.ContentRootPath,
+                    builder.Configuration["Mtu:DataDirectory"],
+                    builder.Configuration["Mtu:UserDirectory"]
+                )
+            );
             builder.Services.AddMtuMapping();
             builder.Services.AddTransient<TileRefreshWorker>();
             builder.Services.AddScoped<TileRefreshService>();
@@ -27,7 +36,7 @@ namespace MTUAssistant
 
             var app = builder.Build();
 
-            app.Services.MigrateMtuDatabase();
+            app.Services.PrepareMtuData();
             await app.Services.GetRequiredService<SystemDataProvider>().InitializeAsync();
             // Prepare map projections before requests are accepted.
             _ = app.Services.GetRequiredService<MapDataService>();

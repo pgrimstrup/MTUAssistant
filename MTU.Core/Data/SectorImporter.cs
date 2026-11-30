@@ -3,18 +3,22 @@ using MTU.Core.Models;
 
 namespace MTU.Core.Data;
 
-/// <summary>Stores parsed sector data in the database, replacing any previous import of the same sector.</summary>
-public class SectorImporter(MtuDbContext db)
+/// <summary>Stores parsed sector data in charted-space.dat, replacing any previous import of the
+/// same sector. This is the only writer of that file.</summary>
+public class SectorImporter(ChartedSpaceStore space)
 {
     /// <summary>True if the sector has already been imported. Delete the sector row to force a refresh.</summary>
-    public Task<bool> ExistsAsync(
+    public async Task<bool> ExistsAsync(
         SectorSummary summary,
         CancellationToken cancellationToken = default
-    ) =>
-        db.Sectors.AnyAsync(
+    )
+    {
+        await using var db = space.Read();
+        return await db.Sectors.AnyAsync(
             s => s.Milieu == summary.Milieu && s.X == summary.X && s.Y == summary.Y,
             cancellationToken
         );
+    }
 
     public async Task ImportAsync(
         SectorSummary summary,
@@ -23,6 +27,7 @@ public class SectorImporter(MtuDbContext db)
         CancellationToken cancellationToken = default
     )
     {
+        await using var db = space.Write();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
         var sector = await db.Sectors.FirstOrDefaultAsync(
@@ -168,9 +173,6 @@ public class SectorImporter(MtuDbContext db)
 
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-
-        // The context is long-lived (scoped); don't keep thousands of tracked entities around.
-        db.ChangeTracker.Clear();
     }
 
     /// <summary>

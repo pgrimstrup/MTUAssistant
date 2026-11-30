@@ -24,22 +24,23 @@ public sealed partial class SceneService
             : null;
     }
 
+    /// <summary>Renumbers the instances of one NPC or animal in a scene. baseName is the name of
+    /// the NPC or animal itself, which the automatic names are built from.</summary>
     private static async Task NormalizeInstanceNames(
-        MtuDbContext db,
+        CampaignDbContext db,
         int sceneId,
         int characterId,
+        string baseName,
         int? addedId = null,
         int? removedId = null
     )
     {
-        var tokens = await db
-            .SceneTokens.Include(t => t.Character)
-            .Where(t => t.SceneId == sceneId && t.CharacterId == characterId && t.Id != removedId)
+        var tokens = await Instances(db, sceneId, characterId)
+            .Where(t => t.Id != removedId)
             .OrderBy(t => t.Id)
             .ToArrayAsync();
         if (tokens.Length == 0)
             return;
-        var baseName = tokens[0].Character.Name;
         if (tokens.Length == 1)
         {
             if (!tokens[0].HasCustomName)

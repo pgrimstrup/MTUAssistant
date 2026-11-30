@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using MTU.Core.Data;
 
 namespace MTU.Core;
@@ -23,15 +22,16 @@ public sealed record SectorDataStatistics(
     IReadOnlyList<MilieuPopulationStatistics> PopulationByMilieu
 );
 
-/// <summary>Reads the persisted sector data and refresh timestamp using independent database scopes.</summary>
-public sealed class SectorDataService(IServiceScopeFactory scopeFactory)
+/// <summary>Reads the sector data statistics and records the refresh timestamp in charted-space.dat.</summary>
+public sealed class SectorDataService(ChartedSpaceStore space)
 {
     public async Task<SectorDataStatistics> GetStatisticsAsync(
         CancellationToken cancellationToken = default
     )
     {
-        await using var scope = scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await using var db = space.Read();
+        // One transaction, so the counts all describe the same state. On a read-only connection
+        // SQLite makes it a read transaction.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var sectors = await db.Sectors.CountAsync(cancellationToken);
         var names = await db.SectorNames.CountAsync(cancellationToken);
@@ -82,8 +82,7 @@ public sealed class SectorDataService(IServiceScopeFactory scopeFactory)
     {
         if (completedUtc.Kind != DateTimeKind.Utc)
             throw new ArgumentException("Refresh completion must use UTC.", nameof(completedUtc));
-        await using var scope = scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await using var db = space.Write();
         var state = await db.SectorRefreshState.SingleOrDefaultAsync(s => s.Id == 1);
         if (state is null)
         {

@@ -1,7 +1,4 @@
-using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
 using MTU.Core;
-using MTU.Core.Data;
 
 public static class AnimalGenerationChecks
 {
@@ -15,7 +12,6 @@ public static class AnimalGenerationChecks
     {
         var queue = new Queue<int>(rolls);
         var animal = AnimalGenerator.Generate(
-            1,
             archetype,
             maximum =>
             {
@@ -184,18 +180,11 @@ public static class AnimalGenerationChecks
                 && AnimalCombat.Trait("Large (+6)", "Large") == 6,
             "Signed size traits retain the correct combat modifier magnitude"
         );
-        using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        using var db = new MtuDbContext(
-            new DbContextOptionsBuilder<MtuDbContext>().UseSqlite(connection).Options
-        );
-        await db.Database.MigrateAsync();
-        db.Campaigns.Add(new CampaignEntity { Id = 1, Name = "Generation" });
-        await db.SaveChangesAsync();
-        var service = new AnimalService(db);
+        using var data = new TestData("Generation");
+        var service = data.Animals;
         var generated = Generate(AnimalArchetype.Killer, 0, 0, 1, 0, 2);
         await service.SaveAsync(generated);
-        var saved = (await service.ListAsync(1)).Single();
+        var saved = (await service.ListAsync()).Single();
         Check(
             saved.Description == generated.Description
                 && saved.Character.Name == generated.Character.Name
@@ -208,9 +197,9 @@ public static class AnimalGenerationChecks
                 && saved.NaturalAttacks.Single() == new NaturalAttack("Charge", "1"),
             "Generated animal, skills, traits and Charge persist together"
         );
-        await service.SaveAttacksAsync(1, saved.Character.Id, [new NaturalAttack("Charge", "1")]);
+        await service.SaveAttacksAsync(saved.Character.Id, [new NaturalAttack("Charge", "1")]);
         Check(
-            (await service.ListAsync(1)).Single().NaturalAttacks.Single().Damage == "1",
+            (await service.ListAsync()).Single().NaturalAttacks.Single().Damage == "1",
             "Attack editor accepts the table's flat damage value"
         );
         Console.WriteLine(

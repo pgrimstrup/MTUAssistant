@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using MTU.Core.Data;
 
 namespace MTU.Core;
@@ -20,14 +19,13 @@ public sealed partial class SceneService
     public const int MaxPolygons = 200;
     public const int MaxPolygonPoints = 200;
 
-    public async Task<IReadOnlyList<ScenePolygon>> LoadPolygonsAsync(int campaignId, int sceneId)
+    public async Task<IReadOnlyList<ScenePolygon>> LoadPolygonsAsync(int sceneId)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
-        await RequireScene(db, campaignId, sceneId);
+        await using var db = campaign.Read();
+        await RequireScene(db, sceneId);
         var json = await db
             .Scenes.AsNoTracking()
-            .Where(s => s.Id == sceneId && s.CampaignId == campaignId)
+            .Where(s => s.Id == sceneId)
             .Select(s => s.PolygonState)
             .SingleAsync();
         return json is null ? [] : JsonSerializer.Deserialize<ScenePolygon[]>(json) ?? [];
@@ -36,19 +34,15 @@ public sealed partial class SceneService
     /// <summary>Replaces the scene's polygons. Like fog, a save is rejected when the scene's image or
     /// grid size has changed since the Battlemap was opened.</summary>
     public async Task SavePolygonsAsync(
-        int campaignId,
         int sceneId,
         long revision,
         int gridSize,
         IReadOnlyList<ScenePolygon> polygons
     )
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await using var db = campaign.Write();
         var scene =
-            await db
-                .Scenes.AsNoTracking()
-                .SingleOrDefaultAsync(s => s.Id == sceneId && s.CampaignId == campaignId)
+            await db.Scenes.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sceneId)
             ?? throw new ArgumentException("This scene is not in the selected campaign.");
         var image = SceneImageInfo.Read(scene.Image);
         // Points are counted in half squares and must lie on the image.
@@ -67,12 +61,7 @@ public sealed partial class SceneService
                     polygons.Select(p => new ScenePolygon([.. p.Points], p.Active))
                 );
         var changed = await db
-            .Scenes.Where(s =>
-                s.Id == sceneId
-                && s.CampaignId == campaignId
-                && s.Revision == revision
-                && s.GridSize == gridSize
-            )
+            .Scenes.Where(s => s.Id == sceneId && s.Revision == revision && s.GridSize == gridSize)
             .ExecuteUpdateAsync(s => s.SetProperty(s => s.PolygonState, json));
         if (changed == 0)
             throw new ArgumentException("The scene changed. Reopen it before editing polygons.");

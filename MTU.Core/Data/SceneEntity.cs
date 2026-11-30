@@ -3,8 +3,6 @@ namespace MTU.Core.Data;
 public sealed class SceneEntity
 {
     public int Id { get; set; }
-    public int CampaignId { get; set; }
-    public CampaignEntity Campaign { get; set; } = null!;
     public string Name { get; set; } = "";
     public byte[] Image { get; set; } = [];
     public string ContentType { get; set; } = "image/png";

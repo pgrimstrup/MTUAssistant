@@ -6,11 +6,20 @@ const offMap={...visible,id:3,column:null,row:null};
 const tokens=playerTokens([visible,hidden,offMap]);
 assert.equal(tokens.length,1); assert.equal(tokens[0].container,undefined);
 assert.ok(!JSON.stringify(tokens).includes('Hidden captain'));
-const state={scene:{id:1,campaignId:1,revision:1,gridSize:100,gridColour:'#ffffff',gridOpacity:50,gridlineWidth:2},
+const state={scene:{id:1,campaignKey:'spinward-run',revision:1,gridSize:100,gridColour:'#ffffff',gridOpacity:50,gridlineWidth:2},
     view:{x:-100,y:20,scale:2,width:800,height:600,imageWidth:2000,imageHeight:1200},tokens};
 assert.ok(validBattlemapSnapshot(state)); assert.ok(validBattlemapSnapshot(null));
 assert.equal(validBattlemapSnapshot({...state,tokens:[hidden]}),false);
 assert.equal(validBattlemapSnapshot({...state,view:{...state.view,scale:0}}),false);
+// The campaign key goes into image addresses, so only a data file's slug is accepted.
+for (const campaignKey of [1,'','Spinward Run','../spinward-run','spinward-run/x','spinward--run','-run','x'.repeat(151),undefined])
+    assert.equal(validBattlemapSnapshot({...state,scene:{...state.scene,campaignKey}}),false,`campaign key ${String(campaignKey).slice(0,20)} is rejected`);
+assert.ok(validBattlemapSnapshot({...state,scene:{...state.scene,campaignKey:'default-campaign'}}));
+// A shared animal has a negative character id; no combatant has id 0.
+const animalToken={...tokens[0],id:4,characterId:-7};
+assert.ok(validBattlemapSnapshot({...state,tokens:[animalToken]}),'an animal token is valid');
+assert.equal(validBattlemapSnapshot({...state,tokens:[{...animalToken,characterId:0}]}),false);
+assert.equal(validBattlemapSnapshot({...state,tokens:[{...animalToken,characterId:1.5}]}),false);
 const ports=[],values=new Map();
 const storage={getItem:key=>values.get(key) ?? null,setItem:(key,value)=>values.set(key,value)};
 const createChannel=name=>{
@@ -71,9 +80,9 @@ for(const diameter of [4.5,7.5,10.5,13.5,19.5,25.5,37.5]) assert.ok(validBattlem
 for(const diameter of [1.5,5,8.5,15.5,31.5,55.5,73.5]) assert.ok(validBattlemapSnapshot({...state,movementRanges:[{...ranges[0],diameter}]}),'cast accepts custom character Speed movement');
 for(const diameter of [0,-1,NaN,Infinity]) assert.equal(validBattlemapSnapshot({...state,movementRanges:[{...ranges[0],diameter}]}),false,'cast rejects invalid Speed movement diameter');
 
-const gmScene={id:3,campaignId:1,name:'Dock',gridSize:100,gridColour:'#000000',gridOpacity:50,gridlineWidth:2,revision:4,ambientVisualDistance:24};
+const gmScene={id:3,campaignKey:'spinward-run',name:'Dock',gridSize:100,gridColour:'#000000',gridOpacity:50,gridlineWidth:2,revision:4,ambientVisualDistance:24};
 const castScene=playerScene(gmScene);
 assert.equal('ambientVisualDistance' in castScene,false,'the cast scene leaves out the Ambient Light');
-assert.deepEqual(castScene,{id:3,campaignId:1,name:'Dock',gridSize:100,gridColour:'#000000',gridOpacity:50,gridlineWidth:2,revision:4},'the cast scene keeps the grid');
+assert.deepEqual(castScene,{id:3,campaignKey:'spinward-run',name:'Dock',gridSize:100,gridColour:'#000000',gridOpacity:50,gridlineWidth:2,revision:4},'the cast scene keeps the grid');
 assert.equal(gmScene.ambientVisualDistance,24,'the GM scene is not changed');
 console.log('Cast scene privacy passed.');

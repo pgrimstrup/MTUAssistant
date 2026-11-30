@@ -1,53 +1,46 @@
 @page "/animals-creatures"
-@inject CampaignService Campaigns
 @inject AnimalService Animals
-@implements IDisposable
 
 <PageTitle>Animals and Creatures</PageTitle>
 <div class="characters-page">
     <header class="page-header">
-        <div class="page-heading"><h1>Animals and Creatures</h1>@if (campaign is not null) { <p>@campaign.Name</p> }</div>
-        @if (campaign is not null) { <div class="header-actions">
+        <div class="page-heading"><h1>Animals and Creatures</h1><p>Shared by every campaign</p></div>
+        <div class="header-actions">
             <input class="form-control npc-filter" aria-label="Filter Animals" placeholder="Filter Animals…" @bind="filter" @bind:event="oninput" />
             <button type="button" class="btn btn-outline-secondary" @onclick='() => filter = ""' disabled="@(string.IsNullOrEmpty(filter))">Clear</button>
             <label>Animal Type <select class="form-select" @bind="typeFilter"><option value="">All</option>@foreach (var type in AnimalTypes.All) { <option value="@type">@type</option> }</select></label>
             <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="() => Add(AnimalArchetype.Killer)">Killer</button>
             <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="() => Add(AnimalArchetype.Hunter)">Hunter</button>
             <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="() => Add(AnimalArchetype.Prey)">Prey</button>
-        </div> }
+        </div>
     </header>
-    @if (campaign is null) { <p class="empty-message">Select a campaign to view its animals and creatures.</p> }
-    else {
-        @if (error is not null) { <p class="error" role="alert">@error</p> }
-        @if (editing is { } edited) { <AnimalDialog @key="edited" Item="edited" CampaignId="campaign.Id" OnSaved="Saved" OnChanged="Reload" OnClose="() => editing = null" /> }
-        @if (!items.Any()) { <p class="empty-message">No animals or creatures in this campaign yet.</p> }
-        else { <div class="table-wrap"><table class="table characters-table"><thead><tr><th>Token</th><th>Name</th><th>Scope</th><th>Type</th><th>Behaviour</th><th>Speed</th><th>Hits</th><th>Traits</th><th>Skills</th><th>Natural Attacks</th><th></th></tr></thead><tbody>
-            @foreach (var animal in Filtered) { <tr @key="animal.Character.Id"><td>@if (CharacterToken.DataUri(animal.Character.TokenImage) is { } token) { <img class="token-thumbnail" src="@token" alt="@($"{animal.Character.Name} token")" /> }</td><th scope="row">@animal.Character.Name</th><td>@(animal.Shared ? "Shared" : "Campaign")</td><td>@animal.AnimalType</td><td>@animal.Behaviour</td><td>@animal.Character.Speed</td><td>@animal.Hits</td><td>@animal.Traits</td><td>@Skills(animal)</td><td>@string.Join(", ", animal.NaturalAttacks.Select(a => $"{a.Name} ({a.Damage})"))</td><td class="row-actions"><button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => Edit(animal)">Edit</button> <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => ConfirmDelete(animal)" disabled="@busy">Delete</button></td></tr> }
-        </tbody></table></div> }
-        @if (pendingDelete is { } deleting)
-        {
-            <DeleteConfirmDialog @key="deleting.Character.Id" Title="Delete Animal" ConfirmText="Delete Animal" Busy="busy" Error="@error" OnConfirm="Delete" OnCancel="CancelDelete">
-                <p>Delete <strong>@deleting.Character.Name</strong>? This cannot be undone.</p>
-                @if (deleting.Shared) { <p class="warning">This animal is Shared and is used across multiple Campaigns. Deleting it removes it from ALL Campaigns.</p> }
-            </DeleteConfirmDialog>
-        }
+    @if (error is not null) { <p class="error" role="alert">@error</p> }
+    @if (editing is { } edited) { <AnimalDialog @key="edited" Item="edited" OnSaved="Saved" OnChanged="Reload" OnClose="() => editing = null" /> }
+    @if (!items.Any()) { <p class="empty-message">No animals or creatures yet.</p> }
+    else { <div class="table-wrap"><table class="table characters-table"><thead><tr><th>Token</th><th>Name</th><th>Type</th><th>Behaviour</th><th>Speed</th><th>Hits</th><th>Traits</th><th>Skills</th><th>Natural Attacks</th><th></th></tr></thead><tbody>
+            @foreach (var animal in Filtered) { <tr @key="animal.Character.Id"><td>@if (CharacterToken.DataUri(animal.Character.TokenImage) is { } token) { <img class="token-thumbnail" src="@token" alt="@($"{animal.Character.Name} token")" /> }</td><th scope="row">@animal.Character.Name</th><td>@animal.AnimalType</td><td>@animal.Behaviour</td><td>@animal.Character.Speed</td><td>@animal.Hits</td><td>@animal.Traits</td><td>@Skills(animal)</td><td>@string.Join(", ", animal.NaturalAttacks.Select(a => $"{a.Name} ({a.Damage})"))</td><td class="row-actions"><button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => Edit(animal)">Edit</button> <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => ConfirmDelete(animal)" disabled="@busy">Delete</button></td></tr> }
+    </tbody></table></div> }
+    @if (pendingDelete is { } deleting)
+    {
+        <DeleteConfirmDialog @key="deleting.Character.Id" Title="Delete Animal" ConfirmText="Delete Animal" Busy="busy" Error="@error" OnConfirm="Delete" OnCancel="CancelDelete">
+            <p>Delete <strong>@deleting.Character.Name</strong>? This cannot be undone.</p>
+            <p class="warning">Animals are shared by every campaign. Deleting this one removes it, and its tokens, from ALL campaigns.</p>
+        </DeleteConfirmDialog>
     }
 </div>
 
 @code {
-    private Campaign? campaign;
     private IReadOnlyList<Animal> items = [];
     private string filter = "", typeFilter = "";
     private Animal? editing, pendingDelete;
     private bool busy;
     private string? error;
     private IEnumerable<Animal> Filtered => items.Where(a => (typeFilter.Length == 0 || a.AnimalType == typeFilter) && (filter.Length == 0 || a.Character.Name.Contains(filter, StringComparison.OrdinalIgnoreCase) || a.AnimalType.Contains(filter, StringComparison.OrdinalIgnoreCase) || a.Behaviour.Contains(filter, StringComparison.OrdinalIgnoreCase) || a.Traits.Contains(filter, StringComparison.OrdinalIgnoreCase)));
-    protected override async Task OnInitializedAsync() { Campaigns.Changed += CampaignChanged; await SetCampaign((await Campaigns.ListAsync()).FirstOrDefault(c => c.IsActive)); }
-    private void CampaignChanged(Campaign? value) => _ = InvokeAsync(async () => { await SetCampaign(value); StateHasChanged(); });
-    private async Task SetCampaign(Campaign? value) { editing = null; pendingDelete = null; error = null; campaign = value; await Reload(); }
-    private async Task Reload() { if (campaign is null) { items = []; return; } try { items = await Animals.ListAsync(campaign.Id); error = null; } catch { error = "Unable to load animals and creatures."; } }
+    // The bestiary is the same whichever campaign is in use, so this page doesn't follow campaign changes.
+    protected override async Task OnInitializedAsync() => await Reload();
+    private async Task Reload() { try { items = await Animals.ListAsync(); error = null; } catch { error = "Unable to load animals and creatures."; } }
     private static string Skills(Animal a) => string.Join(", ", (a.Character.Skills ?? []).Select(s => $"{s.Name} {s.Level}"));
-    private void Add(AnimalArchetype archetype) { if (busy || campaign is null) return; Edit(AnimalGenerator.Generate(campaign.Id, archetype)); }
+    private void Add(AnimalArchetype archetype) { if (busy) return; Edit(AnimalGenerator.Generate(archetype)); }
     // The dialog edits and saves the animal, its skills and its attacks; the page only reloads the list.
     private void Edit(Animal a) { editing = a; pendingDelete = null; error = null; }
     private async Task Saved() { editing = null; await Reload(); }
@@ -55,13 +48,12 @@
     private void CancelDelete() { pendingDelete = null; error = null; }
     private async Task Delete()
     {
-        if (busy || campaign is null || pendingDelete is not { } animal) return;
+        if (busy || pendingDelete is not { } animal) return;
         busy = true;
-        try { await Animals.DeleteAsync(campaign.Id, animal.Character.Id); pendingDelete = null; await Reload(); }
+        try { await Animals.DeleteAsync(animal.Character.Id); pendingDelete = null; await Reload(); }
         catch { error = "Unable to delete this animal."; }
         finally { busy = false; }
     }
-    public void Dispose() => Campaigns.Changed -= CampaignChanged;
 }
 
 

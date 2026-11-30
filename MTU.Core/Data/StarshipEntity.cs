@@ -1,12 +1,10 @@
 namespace MTU.Core.Data;
 
-/// <summary>A starship available to the Travellers of one campaign. At most one per campaign is
-/// Equipped: the ship the party is using now.</summary>
+/// <summary>A starship available to the Travellers of the campaign. At most one is Equipped: the
+/// ship the party is using now.</summary>
 public class StarshipEntity
 {
     public int Id { get; set; }
-    public int CampaignId { get; set; }
-    public CampaignEntity Campaign { get; set; } = null!;
     public string Name { get; set; } = "";
 
     /// <summary>The ship's class or role, such as "Free Trader"; shown as Type.</summary>

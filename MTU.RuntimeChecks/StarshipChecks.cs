@@ -1,8 +1,5 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
-using Microsoft.Extensions.DependencyInjection;
 using MTU.Core;
 using MTU.Core.Data;
 
@@ -115,42 +112,24 @@ public static class StarshipChecks
             "A multiplier without a position name is kept as the name"
         );
 
-        using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        var services = new ServiceCollection();
-        services.AddDbContext<MtuDbContext>(o => o.UseSqlite(connection));
-        services.AddScoped<StarshipService>();
-        using var provider = services.BuildServiceProvider();
-        using (var scope = provider.CreateScope())
+        // Two campaigns are two data files; "Home" is the one in use.
+        using (var data = new TestData("Away"))
         {
-            var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
-            await db.Database.MigrateAsync();
-            db.Campaigns.AddRange(
-                new CampaignEntity { Id = 1, Name = "Home" },
-                new CampaignEntity { Id = 2, Name = "Away" }
-            );
-            await db.SaveChangesAsync();
-            var ships = scope.ServiceProvider.GetRequiredService<StarshipService>();
-            Starship New(
-                int campaignId,
-                string name,
-                IReadOnlyList<StarshipSystem>? systems = null
-            ) =>
-                new(
-                    0,
-                    campaignId,
-                    name,
-                    12,
-                    200,
-                    0,
-                    false,
-                    "Pilot, Engineer",
-                    false,
-                    systems ?? []
-                );
+            var awayCampaign = data.Campaign.Key;
+            // The other campaign's ship has an Id that no ship of this campaign has.
+            const int awayShip = 50;
+            await using (var db = data.Campaign.Write())
+            {
+                db.Starships.Add(new StarshipEntity { Id = awayShip, Name = "Away ship" });
+                await db.SaveChangesAsync();
+            }
+            var homeCampaign = data.AddCampaign("Home");
+            var ships = data.Starships;
+            Starship New(string name, IReadOnlyList<StarshipSystem>? systems = null) =>
+                new(0, name, 12, 200, 0, false, "Pilot, Engineer", false, systems ?? []);
 
             var beowulf = await ships.SaveAsync(
-                New(1, "  Beowulf  ", trader) with
+                New("  Beowulf  ", trader) with
                 {
                     Equipped = true,
                     Classification = " Free Trader ",
@@ -162,18 +141,19 @@ public static class StarshipChecks
             );
             Check(
                 beowulf.Classification == "Free Trader"
-                    && (await ships.ListAsync(1)).Single().Classification == "Free Trader",
+                    && (await ships.ListAsync()).Single().Classification == "Free Trader",
                 "A ship's Type is saved trimmed and listed"
             );
             Check(!beowulf.Equipped, "Saving a ship never equips it");
-            Check(
-                !beowulf.Prototype
-                    && beowulf.PurchaseCost == 22.71105m
-                    && beowulf.MaintenanceCost == 1892
-                    && await db.Starships.AsNoTracking().SingleAsync(s => s.Id == beowulf.Id)
-                        is { PurchaseCost: 22.71105m, MaintenanceCost: 1892m },
-                "A saved ship's costs are worked out from its systems and stored"
-            );
+            await using (var db = data.Campaign.Read())
+                Check(
+                    !beowulf.Prototype
+                        && beowulf.PurchaseCost == 22.71105m
+                        && beowulf.MaintenanceCost == 1892
+                        && await db.Starships.SingleAsync(s => s.Id == beowulf.Id)
+                            is { PurchaseCost: 22.71105m, MaintenanceCost: 1892m },
+                    "A saved ship's costs are worked out from its systems and stored"
+                );
             var prototype = await ships.SaveAsync(beowulf with { Prototype = true });
             Check(
                 prototype.Prototype
@@ -213,67 +193,64 @@ public static class StarshipChecks
                     ],
                 }
             );
-            Check(
-                edited.Id == beowulf.Id
-                    && edited.Systems.Count == 2
-                    && edited.Performance.Jump == 2
-                    && edited.Performance.CargoTons == 0
-                    && await db.StarshipSystems.CountAsync() == 2,
-                "Saving a ship replaces all its systems"
-            );
+            await using (var db = data.Campaign.Read())
+                Check(
+                    edited.Id == beowulf.Id
+                        && edited.Systems.Count == 2
+                        && edited.Performance.Jump == 2
+                        && edited.Performance.CargoTons == 0
+                        && await db.StarshipSystems.CountAsync() == 2,
+                    "Saving a ship replaces all its systems"
+                );
             Check(edited.HullRemaining == 0, "Hull remaining never drops below 0");
 
             // Validation.
-            await Reject(() => ships.SaveAsync(New(1, " ")), "A ship needs a name");
+            await Reject(() => ships.SaveAsync(New(" ")), "A ship needs a name");
             await Reject(
-                () =>
-                    ships.SaveAsync(New(1, "Typed") with { Classification = new string('T', 121) }),
+                () => ships.SaveAsync(New("Typed") with { Classification = new string('T', 121) }),
                 "A Type over 120 characters is rejected"
             );
             await Reject(
-                () => ships.SaveAsync(New(1, "Low") with { TechLevel = 8 }),
+                () => ships.SaveAsync(New("Low") with { TechLevel = 8 }),
                 "Tech Level 8 is rejected"
             );
             await Reject(
-                () => ships.SaveAsync(New(1, "High") with { TechLevel = 26 }),
+                () => ships.SaveAsync(New("High") with { TechLevel = 26 }),
                 "Tech Level 26 is rejected"
             );
             await Reject(
-                () => ships.SaveAsync(New(1, "Small") with { Displacement = 99 }),
+                () => ships.SaveAsync(New("Small") with { Displacement = 99 }),
                 "Displacement under 100 tons is rejected"
             );
             await Reject(
-                () => ships.SaveAsync(New(1, "Huge") with { Displacement = 500_001 }),
+                () => ships.SaveAsync(New("Huge") with { Displacement = 500_001 }),
                 "Displacement over 500,000 tons is rejected"
             );
             await Reject(
-                () => ships.SaveAsync(New(1, "Hurt") with { DamageTaken = -1 }),
+                () => ships.SaveAsync(New("Hurt") with { DamageTaken = -1 }),
                 "Negative damage is rejected"
             );
             await Reject(
                 () =>
-                    ships.SaveAsync(
-                        New(1, "Cheap", [Part(StarshipSystemType.Bridge, cost: -0.001m)])
-                    ),
+                    ships.SaveAsync(New("Cheap", [Part(StarshipSystemType.Bridge, cost: -0.001m)])),
                 "A negative system cost is rejected"
             );
             await Reject(
-                () => ships.SaveAsync(New(1, "Odd", [Part((StarshipSystemType)99)])),
+                () => ships.SaveAsync(New("Odd", [Part((StarshipSystemType)99)])),
                 "An unknown system type is rejected"
             );
             await Reject(
-                () => ships.SaveAsync(New(1, "Odd", [Part(StarshipSystemType.Cargo, tons: -1)])),
+                () => ships.SaveAsync(New("Odd", [Part(StarshipSystemType.Cargo, tons: -1)])),
                 "Negative system tons are rejected"
             );
             await Reject(
-                () => ships.SaveAsync(New(1, "Odd", [Part(StarshipSystemType.MDrive, rating: -1)])),
+                () => ships.SaveAsync(New("Odd", [Part(StarshipSystemType.MDrive, rating: -1)])),
                 "A negative rating is rejected"
             );
             await Reject(
                 () =>
                     ships.SaveAsync(
                         New(
-                            1,
                             "Busy",
                             Enumerable
                                 .Repeat(
@@ -286,138 +263,123 @@ public static class StarshipChecks
                 "Too many systems are rejected"
             );
             Check(
-                await ships.SaveAsync(
-                    New(1, "Bounds") with
-                    {
-                        TechLevel = 25,
-                        Displacement = 500_000,
-                    }
-                )
+                await ships.SaveAsync(New("Bounds") with { TechLevel = 25, Displacement = 500_000 })
                     is { TechLevel: 25 },
                 "The highest Tech Level and displacement are allowed"
             );
-            await Reject(
-                () => ships.SaveAsync(New(3, "Nowhere")),
-                "A ship needs an existing campaign"
-            );
 
             // Equipped: one ship per campaign.
-            var scout = await ships.SaveAsync(New(1, "Scout"));
-            var away = await ships.SaveAsync(New(2, "Away ship"));
-            await ships.SetEquippedAsync(1, beowulf.Id, true);
-            await ships.SetEquippedAsync(2, away.Id, true);
+            var scout = await ships.SaveAsync(New("Scout"));
+            await data.InCampaignAsync(awayCampaign, () => ships.SetEquippedAsync(awayShip, true));
+            await ships.SetEquippedAsync(beowulf.Id, true);
             Check(
-                (await ships.EquippedAsync(1))?.Id == beowulf.Id,
+                (await ships.EquippedAsync())?.Id == beowulf.Id,
                 "Equipping a ship makes it the party's ship"
             );
-            await ships.SetEquippedAsync(1, scout.Id, true);
+            await ships.SetEquippedAsync(scout.Id, true);
             Check(
-                (await ships.EquippedAsync(1))?.Id == scout.Id
-                    && (await ships.ListAsync(1)).Count(s => s.Equipped) == 1,
+                (await ships.EquippedAsync())?.Id == scout.Id
+                    && (await ships.ListAsync()).Count(s => s.Equipped) == 1,
                 "Equipping another ship unequips the first"
             );
-            Check(
-                (await ships.EquippedAsync(2))?.Id == away.Id,
-                "Each campaign has its own equipped ship"
+            await data.InCampaignAsync(
+                awayCampaign,
+                async () =>
+                    Check(
+                        (await ships.EquippedAsync())?.Id == awayShip,
+                        "Each campaign has its own equipped ship"
+                    )
             );
-            await ships.SetEquippedAsync(1, beowulf.Id, false);
+            await ships.SetEquippedAsync(beowulf.Id, false);
             Check(
-                (await ships.EquippedAsync(1))?.Id == scout.Id,
+                (await ships.EquippedAsync())?.Id == scout.Id,
                 "Unequipping a ship that isn't equipped changes nothing"
             );
             await ships.SaveAsync(
-                (await ships.GetAsync(1, scout.Id))! with
+                (await ships.GetAsync(scout.Id))! with
                 {
                     Name = "Scout II",
                     Equipped = false,
                 }
             );
             Check(
-                (await ships.EquippedAsync(1))?.Name == "Scout II",
+                (await ships.EquippedAsync())?.Name == "Scout II",
                 "Editing the equipped ship keeps it equipped"
             );
-            await ships.SetEquippedAsync(1, scout.Id, false);
-            Check(
-                await ships.EquippedAsync(1) is null,
-                "Unequipping the ship leaves none equipped"
-            );
+            await ships.SetEquippedAsync(scout.Id, false);
+            Check(await ships.EquippedAsync() is null, "Unequipping the ship leaves none equipped");
             var duplicate = false;
             try
             {
-                await db.Database.ExecuteSqlRawAsync(
-                    "UPDATE Starships SET Equipped = 1 WHERE CampaignId = 1"
-                );
+                await using var db = data.Campaign.Write();
+                await db.Database.ExecuteSqlRawAsync("UPDATE Starships SET Equipped = 1");
             }
             catch (SqliteException)
             {
                 duplicate = true;
             }
-            Check(duplicate, "The database allows only one equipped ship per campaign");
+            Check(duplicate, "The data file allows only one equipped ship in a campaign");
 
-            // Campaign isolation.
-            await Reject(
-                () => ships.SaveAsync(beowulf with { CampaignId = 2 }),
-                "A ship can't be saved into another campaign"
-            );
-            await Reject(
-                () => ships.SetEquippedAsync(2, beowulf.Id, true),
-                "A ship can't be equipped from another campaign"
-            );
-            await Reject(
-                () => ships.DeleteAsync(2, beowulf.Id),
-                "A ship can't be deleted from another campaign"
+            // Campaign isolation: with the other campaign in use, this campaign's ships are out
+            // of reach.
+            await data.InCampaignAsync(
+                awayCampaign,
+                async () =>
+                {
+                    await Reject(
+                        () => ships.SaveAsync(beowulf),
+                        "A ship can't be saved into another campaign"
+                    );
+                    await Reject(
+                        () => ships.SetEquippedAsync(beowulf.Id, true),
+                        "A ship can't be equipped from another campaign"
+                    );
+                    await Reject(
+                        () => ships.DeleteAsync(beowulf.Id),
+                        "A ship can't be deleted from another campaign"
+                    );
+                    Check(
+                        await ships.GetAsync(beowulf.Id) is null,
+                        "A ship can't be read from another campaign"
+                    );
+                    Check(
+                        (await ships.ListAsync()).Select(s => s.Name).SequenceEqual(["Away ship"]),
+                        "The list shows only the campaign's ships"
+                    );
+                }
             );
             Check(
-                await ships.GetAsync(2, beowulf.Id) is null,
-                "A ship can't be read from another campaign"
-            );
-            Check(
-                (await ships.ListAsync(2)).Select(s => s.Name).SequenceEqual(["Away ship"]),
-                "The list shows only the campaign's ships"
-            );
-            Check(
-                (await ships.ListAsync(1))
+                (await ships.ListAsync())
                     .Select(s => s.Name)
                     .SequenceEqual(["Beowulf", "Bounds", "Scout II"]),
                 "Ships are listed by name"
             );
 
             // Delete.
-            await ships.DeleteAsync(1, beowulf.Id);
-            Check(
-                await ships.GetAsync(1, beowulf.Id) is null
-                    && !await db.StarshipSystems.AnyAsync(s => s.StarshipId == beowulf.Id),
-                "Deleting a ship deletes its systems"
-            );
+            await ships.DeleteAsync(beowulf.Id);
+            await using (var db = data.Campaign.Read())
+                Check(
+                    await ships.GetAsync(beowulf.Id) is null
+                        && !await db.StarshipSystems.AnyAsync(s => s.StarshipId == beowulf.Id),
+                    "Deleting a ship deletes its systems"
+                );
             await Reject(
-                () => ships.DeleteAsync(1, beowulf.Id),
+                () => ships.DeleteAsync(beowulf.Id),
                 "A deleted ship can't be deleted again"
             );
-            db.ChangeTracker.Clear();
-            db.Campaigns.Remove(await db.Campaigns.SingleAsync(c => c.Id == 2));
-            await db.SaveChangesAsync();
+            // A campaign's ships are in its data file and go with it.
+            await data.Campaigns.DeleteAsync(awayCampaign);
             Check(
-                !await db.Starships.AnyAsync(s => s.CampaignId == 2),
-                "Deleting a campaign deletes its ships"
-            );
-
-            // The migration rolls back and forward again.
-            var migrator = db.GetService<IMigrator>();
-            await migrator.MigrateAsync("20261122040000_InjuryToleranceRecords");
-            var tables = await db
-                .Database.SqlQueryRaw<string>(
-                    "SELECT name AS Value FROM sqlite_master WHERE type = 'table' AND name LIKE 'Starship%'"
-                )
-                .ToListAsync();
-            Check(tables.Count == 0, "Rolling back the Starships migration drops its tables");
-            await migrator.MigrateAsync();
-            Check(
-                !await db.Starships.AnyAsync(),
-                "The Starships migration applies again after a rollback"
+                !File.Exists(data.Locations.CampaignPath(awayCampaign))
+                    && data.Campaign.Key == homeCampaign
+                    && (await ships.ListAsync())
+                        .Select(s => s.Name)
+                        .SequenceEqual(["Bounds", "Scout II"]),
+                "Deleting a campaign deletes its ships and leaves the other campaign's alone"
             );
         }
         Console.WriteLine(
-            "Starship performance, crew, saving, validation, equipping, campaign isolation, deletion and migration checks passed."
+            "Starship performance, crew, saving, validation, equipping, campaign isolation and deletion checks passed."
         );
     }
 }

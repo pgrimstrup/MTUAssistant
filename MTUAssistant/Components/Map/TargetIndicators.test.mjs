@@ -45,7 +45,7 @@ assert.deepEqual(playerTargetSelection(1,2,[actor,target]),{actorId:1,targetId:2
 assert.equal(playerTargetSelection(1,2,[actor,{...target,isVisible:false}]),null,'hidden target IDs stay private');
 assert.equal(playerTargetSelection(1,2,[{...actor,isVisible:false},target]),null,'hidden acting combatants stay private');
 assert.equal(playerTargetSelection(1,null,[actor,target]),null);
-const state={scene:{id:1,campaignId:1,gridSize:100,gridColour:'#000000',gridlineWidth:2,gridOpacity:50},tokens:[actor,target],view:{x:0,y:0,scale:1,width:1000,height:600,imageWidth:2000,imageHeight:2000},targetSelection:{actorId:1,targetId:2}};
+const state={scene:{id:1,campaignKey:'spinward-run',gridSize:100,gridColour:'#000000',gridlineWidth:2,gridOpacity:50},tokens:[actor,target],view:{x:0,y:0,scale:1,width:1000,height:600,imageWidth:2000,imageHeight:2000},targetSelection:{actorId:1,targetId:2}};
 assert.ok(validBattlemapSnapshot(state));assert.equal(validBattlemapSnapshot({...state,targetSelection:{actorId:1,targetId:99}}),false);
 console.log('Faction target lines, rotating target rings, live positions, white movement, target clearing and cast privacy passed.');
 const scoped={range:1000,scope:true,aimBonus:1};

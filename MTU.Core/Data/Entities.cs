@@ -1,5 +1,7 @@
 namespace MTU.Core.Data;
 
+// Charted space (charted-space.dat): the sector data collected from Traveller Map.
+
 public class SectorEntity
 {
     public int Id { get; set; }
@@ -119,12 +121,62 @@ public class RouteEntity
     public string RawJson { get; set; } = "{}";
 }
 
+// Core data (core-data.dat): the bestiary and catalogues shared by every campaign.
+
+/// <summary>An animal or creature of the shared bestiary. Scene tokens in a campaign file refer to
+/// it by Id.</summary>
+public class AnimalEntity
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public int Speed { get; set; } = 6;
+    public byte[]? TokenImage { get; set; }
+    public int Hits { get; set; }
+    public string AnimalType { get; set; } = "Herbivore";
+    public string Behaviour { get; set; } = "Eater";
+    public string Traits { get; set; } = "";
+    public string Description { get; set; } = "";
+}
+
+public class AnimalAttackEntity
+{
+    public int Id { get; set; }
+    public int AnimalId { get; set; }
+    public AnimalEntity Animal { get; set; } = null!;
+    public string Name { get; set; } = "";
+    public string Damage { get; set; } = "";
+}
+
+public class AnimalSkillEntity
+{
+    public int Id { get; set; }
+    public int AnimalId { get; set; }
+    public AnimalEntity Animal { get; set; } = null!;
+    public string Name { get; set; } = "";
+    public int Level { get; set; }
+}
+
+/// <summary>One Injury Tolerance record of an animal, in Sequence order.</summary>
+public class AnimalInjuryToleranceEntity
+{
+    public int Id { get; set; }
+    public int AnimalId { get; set; }
+    public AnimalEntity Animal { get; set; } = null!;
+    public int Sequence { get; set; }
+    public InjuryTolerance Tolerance { get; set; }
+}
+
+// Campaign data (one file per campaign). Everything in the file belongs to its one campaign, so
+// no row carries a campaign id. Sectors, equipment and animals live in the shared files and are
+// referred to by Id, without a foreign key.
+
 /// <summary>Per-sector/hex market survives system-row replacement during sector imports.</summary>
 public class TradeMarketEntity
 {
     public int Id { get; set; }
+
+    /// <summary>A sector of charted-space.dat.</summary>
     public int SectorId { get; set; }
-    public SectorEntity Sector { get; set; } = null!;
     public string Hex { get; set; } = "";
     public string Mode { get; set; } = "";
     public string ResultJson { get; set; } = "";
@@ -134,33 +186,34 @@ public class TradeMarketEntity
 public class TransportMarketEntity
 {
     public int Id { get; set; }
+
+    /// <summary>A sector of charted-space.dat.</summary>
     public int SectorId { get; set; }
-    public SectorEntity Sector { get; set; } = null!;
     public string Hex { get; set; } = "";
     public string Kind { get; set; } = "";
     public string ResultJson { get; set; } = "";
 }
 
+/// <summary>The one campaign a campaign file holds: its name, date and current location.</summary>
 public class CampaignEntity
 {
     public int Id { get; set; }
     public string Name { get; set; } = "";
     public int Day { get; set; } = 1;
     public int Year { get; set; } = 1105;
+
+    /// <summary>A sector of charted-space.dat.</summary>
     public int? LocationSectorId { get; set; }
     public string? LocationHex { get; set; }
-    public bool IsActive { get; set; }
 }
 
+/// <summary>A Traveller, or a Patron or Enemy when IsNpc is set.</summary>
 public class CharacterEntity
 {
     public string Description { get; set; } = "";
     public bool IsNpc { get; set; }
-    public bool IsAnimal { get; set; }
 
     public int Id { get; set; }
-    public int CampaignId { get; set; }
-    public CampaignEntity Campaign { get; set; } = null!;
     public string PlayerName { get; set; } = "";
     public string Name { get; set; } = "";
     public string Race { get; set; } = "";
@@ -178,8 +231,8 @@ public class CharacterEntity
     public bool Inactive { get; set; }
 }
 
-/// <summary>One Injury Tolerance record of a character or creature, in Sequence order. A
-/// character can have any number, and the matching ones stack.</summary>
+/// <summary>One Injury Tolerance record of a character, in Sequence order. A character can have
+/// any number, and the matching ones stack.</summary>
 public class CharacterInjuryToleranceEntity
 {
     public int Id { get; set; }
@@ -226,8 +279,9 @@ public class CharacterEquipmentEntity
     public bool SmartTracker { get; set; }
     public int CharacterId { get; set; }
     public CharacterEntity Character { get; set; } = null!;
+
+    /// <summary>An item of the Equipment catalogue in core-data.dat.</summary>
     public int EquipmentId { get; set; }
-    public EquipmentItem Equipment { get; set; } = null!;
 }
 
 public class NpcEntity
@@ -241,25 +295,4 @@ public class NpcEntity
     public string Quirks1 { get; set; } = "";
     public string Quirks2 { get; set; } = "";
     public NpcSkillLevel SkillLevel { get; set; } = NpcSkillLevel.Novice;
-}
-
-public class AnimalEntity
-{
-    public bool Shared { get; set; }
-    public int CharacterId { get; set; }
-    public CharacterEntity Character { get; set; } = null!;
-    public int Hits { get; set; }
-    public string AnimalType { get; set; } = "Herbivore";
-    public string Behaviour { get; set; } = "Eater";
-    public string Traits { get; set; } = "";
-    public string Description { get; set; } = "";
-}
-
-public class AnimalAttackEntity
-{
-    public int Id { get; set; }
-    public int CharacterId { get; set; }
-    public AnimalEntity Animal { get; set; } = null!;
-    public string Name { get; set; } = "";
-    public string Damage { get; set; } = "";
 }

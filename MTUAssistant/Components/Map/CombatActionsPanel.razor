@@ -9,7 +9,7 @@
             var state = Encounter.ActionFor(actor.Id);
             <header class="actor-heading">
                 <span class="portrait-frame @(Encounter.Active ? actor.IsNpc ? "foe" : "friend" : null)">
-                    @if (actor.HasTokenImage) { <img src="@($"api/characters/{CampaignId}/{actor.CharacterId}/token")" alt="" /> }
+                    @if (actor.HasTokenImage) { <img src="@($"api/characters/{CampaignKey}/{actor.CharacterId}/token")" alt="" /> }
                     else { <span class="initials">@Initials(actor.Name)</span> }
                 </span>
                 <div><h3>@actor.Name</h3><p>@(actor.IsNpc ? actor.Occupation : actor.PlayerName)</p><small>Stance: @state.Stance</small>@if (!actor.IsNpc) { <small class="visual-distance" title="This Traveller's own Light. Fog clears as far as the higher of this and the map's Ambient Light.">Light: @actor.VisualDistance m</small> }</div>
@@ -184,7 +184,7 @@
     private Task ChangeCoverProtection(ChangeEventArgs e) => CoverProtectionChanged.InvokeAsync(int.TryParse(e.Value?.ToString(), out var id) && covers.FirstOrDefault(c => c.Id == id) is { } cover ? new CombatCover(cover.Id, cover.Name, cover.Protection, cover.Hits) : null);
     [Parameter] public EventCallback<CombatCover?> CoverProtectionChanged { get; set; }
     [Parameter] public CombatLoadout? Loadout { get; set; }
-    [Parameter] public int CampaignId { get; set; }
+    [Parameter] public string CampaignKey { get; set; } = "";
     [Parameter] public SceneCombatant? Actor { get; set; }
     [Parameter] public Encounter Encounter { get; set; } = new();
     [Parameter] public IReadOnlyList<SceneCombatant> Entries { get; set; } = [];

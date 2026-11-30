@@ -81,9 +81,9 @@
         loading = true;
         try
         {
-            skills = await CharacterStore.ListSkillsAsync(Character.CampaignId, Character.Id);
+            skills = await CharacterStore.ListSkillsAsync(Character.Id);
             catalogue = await EquipmentStore.ListAsync();
-            equipment = await EquipmentStore.ListDetailsForCharacterAsync(Character.CampaignId, Character.Id);
+            equipment = await EquipmentStore.ListDetailsForCharacterAsync(Character.Id);
             error = null;
         }
         catch (Exception) { error = "Unable to load equipment."; }
@@ -95,7 +95,7 @@
         busy = true;
         try
         {
-            await EquipmentStore.SetEquippedAsync(Character.CampaignId, Character.Id, item.Equipment.Id, value);
+            await EquipmentStore.SetEquippedAsync(Character.Id, item.Equipment.Id, value);
             item.Equipped = value;
             error = null;
             await OnChanged.InvokeAsync();
@@ -142,7 +142,7 @@
         busy = true;
         try
         {
-            await EquipmentStore.RemoveFromCharacterAsync(Character.CampaignId, Character.Id, item.Id);
+            await EquipmentStore.RemoveFromCharacterAsync(Character.Id, item.Id);
             await Load();
             await OnChanged.InvokeAsync();
         }

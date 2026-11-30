@@ -31,11 +31,11 @@ class PresentedBattlemap {
                     if (!this.switching) { this.switching = true; switchCastView(this.session,false); }
                     continue;
                 }
-                const key=`${state.scene.campaignId}.${state.scene.id}.${state.scene.revision}`;
+                const key=`${state.scene.campaignKey}.${state.scene.id}.${state.scene.revision}`;
                 if (key !== this.key) {
                     await this.map?.dispose(); this.map=null;
                     const scene=state.scene;
-                    const map=await createBattlemap(this.host,`api/scenes/${scene.campaignId}/${scene.id}/image?v=${scene.revision}`,
+                    const map=await createBattlemap(this.host,`api/scenes/${scene.campaignKey}/${scene.id}/image?v=${scene.revision}`,
                         scene,`presentation.${key}`,state.tokens,null,{readOnly:true,fog:state.fog});
                     if (this.disposed) { await map.dispose(); return; }
                     this.map=map; this.key=key;

@@ -153,15 +153,15 @@
         if (IsNew) { recordsLoaded = true; return; }
         try
         {
-            counts = await CharacterStore.RecordCountsAsync(current.Character.CampaignId, current.Character.Id);
-            currentStats = await Scenes.CurrentCharacteristicsAsync(current.Character.CampaignId, current.Character.Id);
+            counts = await CharacterStore.RecordCountsAsync(current.Character.Id);
+            currentStats = await Scenes.CurrentCharacteristicsAsync(current.Character.Id);
         }
         catch (Exception) { counts = null; }
         finally { recordsLoaded = true; }
     }
     private async Task LoadCounts()
     {
-        try { counts = await CharacterStore.RecordCountsAsync(current.Character.CampaignId, current.Character.Id); }
+        try { counts = await CharacterStore.RecordCountsAsync(current.Character.Id); }
         catch (Exception) { counts = null; }
     }
     // A tab saved something: refresh its badge, then let the page reload its list.
@@ -279,13 +279,12 @@
         try
         {
             var isNew = IsNew;
-            var campaignId = current.Character.CampaignId;
             var id = await Characters.SaveAsync(current with { Character = current.Character with { Name = name, Race = race, Upp = Upp(), Speed = speed, Birthday = birthday, NaturalDr = naturalDr, InjuryTolerances = injuryTolerances, TokenImage = tokenImage, Description = description }, Occupation = occupation, Gender = gender, Quirks1 = quirks1, Quirks2 = quirks2, SkillLevel = skillLevel, Age = age, Type = npcType }, replaceSkills: skillsRerolled);
             error = null;
             if (!isNew) { await OnSaved.InvokeAsync(); return; }
             // A new NPC stays open so its generated skills and equipment can be adjusted straight away.
             // Reload it, because saving fills in defaults such as a blank UPP.
-            var saved = (await Characters.ListAsync(campaignId)).FirstOrDefault(n => n.Character.Id == id);
+            var saved = (await Characters.ListAsync()).FirstOrDefault(n => n.Character.Id == id);
             if (saved is null) { await OnSaved.InvokeAsync(); return; }
             recordsLoaded = false;
             Load(saved);

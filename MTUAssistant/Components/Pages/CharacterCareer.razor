@@ -95,7 +95,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        try { terms = await Careers.ListAsync(Character.CampaignId, Character.Id); Reset(); }
+        try { terms = await Careers.ListAsync(Character.Id); Reset(); }
         catch (Exception) { error = "Unable to load career terms."; }
         finally { loading = false; }
     }
@@ -128,8 +128,8 @@
         try
         {
             if (service == CareerServices.Other && ServiceName.Length == 0) throw new ArgumentException("Enter the name of the other service.");
-            await Careers.SaveAsync(Character.CampaignId, new CareerTerm(editingId, Character.Id, 0, ServiceName, survival, advancement && CanAdvance, Commissioned, notes));
-            terms = await Careers.ListAsync(Character.CampaignId, Character.Id);
+            await Careers.SaveAsync(new CareerTerm(editingId, Character.Id, 0, ServiceName, survival, advancement && CanAdvance, Commissioned, notes));
+            terms = await Careers.ListAsync(Character.Id);
             Reset();
             editorOpen = false;
             error = null;
@@ -145,8 +145,8 @@
         busy = true;
         try
         {
-            await Careers.DeleteAsync(Character.CampaignId, Character.Id, term.Id);
-            terms = await Careers.ListAsync(Character.CampaignId, Character.Id);
+            await Careers.DeleteAsync(Character.Id, term.Id);
+            terms = await Careers.ListAsync(Character.Id);
             pendingDelete = null;
             if (editingId == term.Id || editingId == 0) Reset();
             error = null;

@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using MTU.Core.Data;
 
 namespace MTU.Core;
@@ -33,26 +32,17 @@ public sealed record CurrentCharacteristics(int Instances, CombatHealth? Health)
 
 public sealed partial class SceneService
 {
-    public async Task<CurrentCharacteristics> CurrentCharacteristicsAsync(
-        int campaignId,
-        int characterId
-    )
+    public async Task<CurrentCharacteristics> CurrentCharacteristicsAsync(int characterId)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await using var db = campaign.Read();
         var tokens = await db
             .SceneTokens.AsNoTracking()
-            .Where(t =>
-                t.CharacterId == characterId
-                && t.Scene.CampaignId == campaignId
-                && t.Character.CampaignId == campaignId
-                && !t.Character.IsAnimal
-            )
+            .Where(t => t.CharacterId == characterId)
             .Select(t => new
             {
                 t.Id,
                 t.Scene.EncounterState,
-                t.Character.Upp,
+                t.Character!.Upp,
             })
             .Take(2)
             .ToListAsync();

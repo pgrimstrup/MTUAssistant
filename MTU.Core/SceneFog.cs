@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using MTU.Core.Data;
 
 namespace MTU.Core;
@@ -10,57 +9,50 @@ public sealed record FogCell(int Column, int Row);
 public sealed partial class SceneService
 {
     /// <summary>Whether fog of war is shown in this scene's GM and player views. Off by default.</summary>
-    public async Task<bool> FogEnabledAsync(int campaignId, int sceneId)
+    public async Task<bool> FogEnabledAsync(int sceneId)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await using var db = campaign.Read();
         return await db
                 .Scenes.AsNoTracking()
-                .Where(s => s.Id == sceneId && s.CampaignId == campaignId)
+                .Where(s => s.Id == sceneId)
                 .Select(s => (bool?)s.FogEnabled)
                 .SingleOrDefaultAsync()
             ?? throw new ArgumentException("This scene is not in the selected campaign.");
     }
 
     /// <summary>Turns fog on or off. The painted fog state is kept, so turning fog back on restores it.</summary>
-    public async Task SetFogEnabledAsync(int campaignId, int sceneId, bool enabled)
+    public async Task SetFogEnabledAsync(int sceneId, bool enabled)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await using var db = campaign.Write();
         var changed = await db
-            .Scenes.Where(s => s.Id == sceneId && s.CampaignId == campaignId)
+            .Scenes.Where(s => s.Id == sceneId)
             .ExecuteUpdateAsync(s => s.SetProperty(s => s.FogEnabled, enabled));
         if (changed == 0)
             throw new ArgumentException("This scene is not in the selected campaign.");
     }
 
-    public async Task<IReadOnlyList<FogCell>> LoadFogAsync(int campaignId, int sceneId)
+    public async Task<IReadOnlyList<FogCell>> LoadFogAsync(int sceneId)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
-        await RequireScene(db, campaignId, sceneId);
+        await using var db = campaign.Read();
+        await RequireScene(db, sceneId);
         var json = await db
             .Scenes.AsNoTracking()
-            .Where(s => s.Id == sceneId && s.CampaignId == campaignId)
+            .Where(s => s.Id == sceneId)
             .Select(s => s.FogState)
             .SingleAsync();
         return json is null ? [] : JsonSerializer.Deserialize<FogCell[]>(json) ?? [];
     }
 
     public async Task SaveFogAsync(
-        int campaignId,
         int sceneId,
         long revision,
         int gridSize,
         IReadOnlyList<FogCell> cells
     )
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await using var db = campaign.Write();
         var scene =
-            await db
-                .Scenes.AsNoTracking()
-                .SingleOrDefaultAsync(s => s.Id == sceneId && s.CampaignId == campaignId)
+            await db.Scenes.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sceneId)
             ?? throw new ArgumentException("This scene is not in the selected campaign.");
         var image = SceneImageInfo.Read(scene.Image);
         var columns = (int)Math.Ceiling((double)image.Width / scene.GridSize);
@@ -71,12 +63,7 @@ public sealed partial class SceneService
             cells.Distinct().OrderBy(c => c.Row).ThenBy(c => c.Column)
         );
         var changed = await db
-            .Scenes.Where(s =>
-                s.Id == sceneId
-                && s.CampaignId == campaignId
-                && s.Revision == revision
-                && s.GridSize == gridSize
-            )
+            .Scenes.Where(s => s.Id == sceneId && s.Revision == revision && s.GridSize == gridSize)
             .ExecuteUpdateAsync(s => s.SetProperty(s => s.FogState, json));
         if (changed == 0)
             throw new ArgumentException("The scene changed. Reopen it before editing fog.");

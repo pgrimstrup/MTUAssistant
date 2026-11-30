@@ -170,10 +170,14 @@ public static class CoverProtectionDefaults
     ];
 }
 
-public sealed class CoverProtectionService(MtuDbContext db)
+/// <summary>The shared cover table in core-data.dat.</summary>
+public sealed class CoverProtectionService(CoreDataStore core)
 {
-    public async Task<IReadOnlyList<CoverProtection>> ListAsync() =>
-        await db.CoverProtections.AsNoTracking().OrderBy(c => c.Name).ToArrayAsync();
+    public async Task<IReadOnlyList<CoverProtection>> ListAsync()
+    {
+        await using var db = core.Read();
+        return await db.CoverProtections.OrderBy(c => c.Name).ToArrayAsync();
+    }
 
     public async Task SaveAsync(CoverProtection item)
     {
@@ -184,6 +188,7 @@ public sealed class CoverProtectionService(MtuDbContext db)
             throw new ArgumentException(
                 "Protection must be zero or greater and Hits must be greater than zero."
             );
+        await using var db = core.Write();
         if (await db.CoverProtections.AnyAsync(c => c.Id != item.Id && c.Name == name))
             throw new ArgumentException("Cover with this name already exists.");
         var entity =
@@ -202,6 +207,7 @@ public sealed class CoverProtectionService(MtuDbContext db)
 
     public async Task DeleteAsync(int id)
     {
+        await using var db = core.Write();
         var entity = await db.CoverProtections.FindAsync(id);
         if (entity is null)
             return;

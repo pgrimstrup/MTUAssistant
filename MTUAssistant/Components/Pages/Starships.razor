@@ -65,14 +65,14 @@
     private void CampaignChanged(Campaign? value) => _ = InvokeAsync(async () => { await SetCampaign(value); if (!disposed) StateHasChanged(); });
     private async Task SetCampaign(Campaign? value)
     {
-        if (campaign?.Id == value?.Id) { campaign = value; return; }
+        if (campaign?.Key == value?.Key) { campaign = value; return; }
         campaign = value; editing = null; pendingDelete = null; items = []; error = null;
         var request = ++version;
         if (value is null) return;
         loading = true;
         try
         {
-            var loaded = await StarshipStore.ListAsync(value.Id);
+            var loaded = await StarshipStore.ListAsync();
             if (!disposed && request == version) items = loaded;
         }
         catch (Exception) { if (!disposed && request == version) error = "Unable to load Starships."; }
@@ -83,12 +83,12 @@
         if (campaign is not { } current) return;
         try
         {
-            var loaded = await StarshipStore.ListAsync(current.Id);
-            if (campaign?.Id == current.Id) items = loaded;
+            var loaded = await StarshipStore.ListAsync();
+            if (campaign?.Key == current.Key) items = loaded;
         }
         catch (Exception) { error = "Unable to refresh the Starship list."; }
     }
-    private void Add() { if (campaign is { } current) Edit(new Starship(0, current.Id, "", 12, 200, 0, false, "", false, [])); }
+    private void Add() { if (campaign is not null) Edit(new Starship(0, "", 12, 200, 0, false, "", false, [])); }
     private void Edit(Starship item) { editing = item; pendingDelete = null; error = null; }
     private async Task Saved() { editing = null; await Reload(); }
     private void ConfirmDelete(Starship item) { pendingDelete = item; editing = null; error = null; }
@@ -96,18 +96,19 @@
     // Ticking a ship unticks the one equipped before it; unticking leaves no ship equipped.
     private async Task SetEquipped(Starship item, ChangeEventArgs args)
     {
-        if (busy || campaign?.Id != item.CampaignId) return;
+        // Switching campaigns reloads the list, so the ship shown is one of the campaign in use.
+        if (busy || campaign is null) return;
         busy = true;
-        try { await StarshipStore.SetEquippedAsync(item.CampaignId, item.Id, args.Value is true); error = null; }
+        try { await StarshipStore.SetEquippedAsync(item.Id, args.Value is true); error = null; }
         catch (Exception) { error = "Unable to change the equipped Starship."; }
         finally { busy = false; }
         await Reload();
     }
     private async Task Delete()
     {
-        if (pendingDelete is not { } current || campaign?.Id != current.CampaignId || busy) return;
+        if (pendingDelete is not { } current || campaign is null || busy) return;
         busy = true;
-        try { await StarshipStore.DeleteAsync(current.CampaignId, current.Id); pendingDelete = null; error = null; }
+        try { await StarshipStore.DeleteAsync(current.Id); pendingDelete = null; error = null; }
         catch (Exception) { error = "Unable to delete this Starship."; }
         finally { busy = false; }
         if (pendingDelete is null) await Reload();

@@ -202,9 +202,9 @@
     private Campaign? activeCampaign;
     private void CampaignChanged(Campaign? campaign) => _ = InvokeAsync(async () =>
     {
-        var changed = activeCampaign?.Id != campaign?.Id;
+        var changed = activeCampaign?.Key != campaign?.Key;
         activeCampaign = campaign;
-        if (changed) { await LoadMailModifiers(); await LoadStewardModifier(); await LoadShip(); }
+        if (changed) { await LoadMailModifiers(); await LoadStewardModifier(); await LoadShip(); await LoadSavedAsync(); }
         StateHasChanged();
     });
 
@@ -215,8 +215,8 @@
         if (campaign is null) return;
         try
         {
-            var modifiers = await CharacterStore.MailModifiersAsync(campaign.Id);
-            if (activeCampaign?.Id == campaign.Id) { mailRank = modifiers.Rank; mailSoc = modifiers.SocDm; }
+            var modifiers = await CharacterStore.MailModifiersAsync();
+            if (activeCampaign?.Key == campaign.Key) { mailRank = modifiers.Rank; mailSoc = modifiers.SocDm; }
         }
         catch (Exception) { freightError = "Unable to load campaign Traveller modifiers."; }
     }
@@ -227,8 +227,8 @@
         if (campaign is null) return;
         try
         {
-            var modifier = await CharacterStore.StewardModifierAsync(campaign.Id);
-            if (activeCampaign?.Id == campaign.Id) { steward = modifier.Value; hasSteward = modifier.HasSkill; stewardMissingInt = modifier.MissingInt; }
+            var modifier = await CharacterStore.StewardModifierAsync();
+            if (activeCampaign?.Key == campaign.Key) { steward = modifier.Value; hasSteward = modifier.HasSkill; stewardMissingInt = modifier.MissingInt; }
         }
         catch (Exception) { passengerError = "Unable to load campaign Steward skill."; }
     }
@@ -239,8 +239,8 @@
         if (campaign is null) return;
         try
         {
-            var equipped = await StarshipStore.EquippedAsync(campaign.Id);
-            if (activeCampaign?.Id == campaign.Id) ship = equipped;
+            var equipped = await StarshipStore.EquippedAsync();
+            if (activeCampaign?.Key == campaign.Key) ship = equipped;
         }
         catch (Exception) { freightError = "Unable to load the equipped Starship."; }
     }
@@ -348,8 +348,14 @@
         await LoadMailModifiers();
         await LoadStewardModifier();
         await LoadShip();
+        await LoadSavedAsync();
+    }
+    // Saved passenger and freight results are the campaign's own, so they are read again when it changes.
+    private async Task LoadSavedAsync()
+    {
+        passengerResult = savedPassengerResult = null; freightResult = savedFreightResult = null;
         var world = WorldState.World;
-        if (world is null) return;
+        if (world is null || activeCampaign is null) return;
         destinations = TradeDestinations.Within(SystemData.Catalogue, world.SectorId, world.Hex);
         busy = true;
         try
@@ -432,8 +438,8 @@
         {
             if (activeCampaign is null) { passengerError = "Select a campaign to generate dated results."; return; }
             var campaign = activeCampaign;
-            var modifier = await CharacterStore.StewardModifierAsync(campaign.Id);
-            if (activeCampaign?.Id != campaign.Id) { passengerError = "Campaign changed. Please roll again."; return; }
+            var modifier = await CharacterStore.StewardModifierAsync();
+            if (activeCampaign?.Key != campaign.Key) { passengerError = "Campaign changed. Please roll again."; return; }
             steward = modifier.Value; hasSteward = modifier.HasSkill; stewardMissingInt = modifier.MissingInt;
             if (stewardMissingInt.Count > 0)
             {
@@ -469,8 +475,8 @@
         {
             if (activeCampaign is null) { freightError = "Select a campaign to generate dated results."; return; }
             var campaign = activeCampaign;
-            var modifiers = await CharacterStore.MailModifiersAsync(campaign.Id);
-            if (activeCampaign?.Id != campaign.Id) { freightError = "Campaign changed. Please roll again."; return; }
+            var modifiers = await CharacterStore.MailModifiersAsync();
+            if (activeCampaign?.Key != campaign.Key) { freightError = "Campaign changed. Please roll again."; return; }
             mailRank = modifiers.Rank; mailSoc = modifiers.SocDm;
             var result = FreightTraffic.RollRoute(system.MainWorld.Uwp, system.MainWorld.Zone,
                 target.System.MainWorld.Uwp, target.System.MainWorld.Zone, target.Distance, target.Sector.Id, target.System.Hex, freightEffect)

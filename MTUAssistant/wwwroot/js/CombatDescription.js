@@ -3,10 +3,17 @@ export function playerDescription(data) {
     const mask = fields => fields.map(field => field.label === 'Hits' ? {...field,value:'**'} : {...field});
     return {...data,overview:mask(data.overview),rows:mask(data.rows)};
 }
+// A campaign key is the campaign's data file name: lowercase letters and digits in hyphen-separated
+// words. It goes into image addresses, so anything else is refused.
+export function validCampaignKey(key) {
+    return typeof key === 'string' && key.length <= 150 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(key);
+}
+// A character id is positive for a campaign character and negative for a shared animal; never 0.
+export function validCharacterId(id) { return Number.isInteger(id) && id !== 0; }
 export function validDescription(data) {
     const fields = rows => Array.isArray(rows) && rows.every(r => typeof r.label === 'string' && typeof r.value === 'string');
-    return data == null || (Number.isInteger(data.id) && data.id > 0 && Number.isInteger(data.campaignId) && data.campaignId > 0
-        && Number.isInteger(data.characterId) && data.characterId > 0 && typeof data.name === 'string'
+    return data == null || (Number.isInteger(data.id) && data.id > 0 && validCampaignKey(data.campaignKey)
+        && validCharacterId(data.characterId) && typeof data.name === 'string'
         && typeof data.hasTokenImage === 'boolean' && typeof data.isAnimal === 'boolean' && typeof data.description === 'string'
         && typeof data.skills === 'string' && fields(data.overview) && fields(data.attributes) && fields(data.rows));
 }
@@ -23,7 +30,7 @@ export class DescriptionDialog {
         const dialog = this.dialog = make('dialog',null,'combat-description-dialog');
         dialog.setAttribute('aria-label', data.name);
         const header = make('header',null,'combat-description-header');
-        if (data.hasTokenImage) { const image=make('img',null,'combat-description-token'); image.src='api/characters/'+data.campaignId+'/'+data.characterId+'/token'; image.alt=data.name+' token'; header.append(image); }
+        if (data.hasTokenImage) { const image=make('img',null,'combat-description-token'); image.src='api/characters/'+data.campaignKey+'/'+data.characterId+'/token'; image.alt=data.name+' token'; header.append(image); }
         else header.append(make('span',data.name.split(/\s+/).slice(0,2).map(w=>w[0]??'').join('').toUpperCase(),'combat-description-token'));
         header.append(make('h2',data.name));
         const close = () => { this.dispose(); this.onClose?.(); };
