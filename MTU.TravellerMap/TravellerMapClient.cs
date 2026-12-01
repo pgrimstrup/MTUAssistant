@@ -6,8 +6,7 @@ namespace MTU.TravellerMap;
 
 internal class TravellerMapClient(HttpClient httpClient) : ITravellerMapClient
 {
-    //public static readonly Uri DefaultBaseAddress = new("https://travellermap.com/");
-    public static readonly Uri DefaultBaseAddress = new("http://localhost:50103/");
+    public static readonly Uri DefaultBaseAddress = new("https://travellermap.com/");
 
     /// <summary>GET /data - all known sectors.</summary>
     public async Task<IReadOnlyList<SectorSummary>> GetSectorsAsync(
@@ -21,6 +20,7 @@ internal class TravellerMapClient(HttpClient httpClient) : ITravellerMapClient
         return response?.Sectors ?? [];
     }
 
+    /// <summary>GET /api/metadata - sector names, subsectors, allegiances, borders and routes.</summary>
     public async Task<SectorMetadata> GetMetadataAsync(
         string sectorName,
         string milieu,
@@ -28,7 +28,7 @@ internal class TravellerMapClient(HttpClient httpClient) : ITravellerMapClient
     )
     {
         var url =
-            $"https://travellermap.com/api/metadata?sector={Uri.EscapeDataString(sectorName)}&milieu={Uri.EscapeDataString(milieu)}";
+            $"api/metadata?sector={Uri.EscapeDataString(sectorName)}&milieu={Uri.EscapeDataString(milieu)}";
         return await httpClient.GetFromJsonAsync<SectorMetadata>(url, cancellationToken)
             ?? throw new InvalidDataException($"Empty metadata response for {sectorName}.");
     }

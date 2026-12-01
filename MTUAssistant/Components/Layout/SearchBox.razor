@@ -18,11 +18,11 @@
                 var result = _results[i];
                 <li class="@(i == _active ? "active" : null)" role="option"
                     @onmousedown="() => Select(result)" @onmousedown:preventDefault>
-                    <span class="result-title">@result.Title</span>
-                    <span class="result-detail">
-                        <span class="result-subtitle">@result.Subtitle</span>
-                        <span class="result-location">@result.Location</span>
+                    <span class="result-heading">
+                        <span class="result-title">@result.Title</span>
+                        <span class="result-kind">@result.Kind</span>
                     </span>
+                    <span class="result-detail">@result.Detail</span>
                 </li>
             }
         </ul>

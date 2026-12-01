@@ -1168,8 +1168,8 @@ Check(
     "Search subsector context preserved"
 );
 Check(
-    regina is { Title: "Regina", Subtitle: "Regina", Location: "Spinward Marches 1910" }
-        && results[0] is { Title: "Regina", Subtitle: "Subsector C", Location: "Spinward Marches" }
+    regina is { Title: "Regina", Kind: "System", Detail: "Spinward Marches 1910 - A788899-C" }
+        && results[0] is { Title: "Regina", Kind: "Subsector", Detail: "Subsector" }
         && new SearchResult
         {
             SectorName = "Spinward Marches",
@@ -1178,8 +1178,8 @@ Check(
             SubsectorLetter = "C",
             SectorHex = "1910",
         }
-            is { Subtitle: "Subsector C" },
-    "Search list title, subtitle and location lines"
+            is { Kind: "System", Detail: "Spinward Marches 1910" },
+    "Search list title, type badge and detail line"
 );
 Check(
     results.Any(r => r.SystemName == "Other Regina"),
@@ -1196,8 +1196,8 @@ Check(
         is {
             SectorName: "Spinward Marches",
             Title: "Spinward Marches",
-            Subtitle: "Sector",
-            Location: ""
+            Kind: "Sector",
+            Detail: "Sector"
         },
     "Sector search"
 );

@@ -49,6 +49,7 @@ public sealed class SearchService(SystemDataProvider provider) : ISearchService
                     SystemId = s.Id,
                     SystemName = s.MainWorld.Name,
                     SectorHex = s.Hex,
+                    Uwp = s.MainWorld.Uwp,
                     SubsectorLetter = s.SubsectorLetter,
                     SubsectorHex = s.SubsectorHex,
                     SubsectorId = subsector?.Id ?? 0,

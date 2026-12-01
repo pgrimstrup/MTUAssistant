@@ -16,6 +16,9 @@ public class SearchResult
     public string SectorHex { get; set; } = string.Empty;
     public string SubsectorHex { get; set; } = string.Empty;
 
+    /// <summary>The main world's UWP, for system results.</summary>
+    public string Uwp { get; set; } = string.Empty;
+
     public string DisplayText
     {
         get
@@ -34,17 +37,20 @@ public class SearchResult
         : SubsectorId > 0 ? SubsectorName
         : SectorName;
 
-    /// <summary>Second line, left: the subsector, or the kind of result for sectors.</summary>
-    public string Subtitle =>
-        SystemId > 0 && !string.IsNullOrWhiteSpace(SubsectorName) ? SubsectorName
-        : SystemId > 0 || SubsectorId > 0 ? $"Subsector {SubsectorLetter}"
+    /// <summary>The type badge at the right of the first line: System, Subsector or Sector.</summary>
+    public string Kind =>
+        SystemId > 0 ? "System"
+        : SubsectorId > 0 ? "Subsector"
         : "Sector";
 
-    /// <summary>Second line, right: the sector, with the sector hex for systems.</summary>
-    public string Location =>
-        SystemId > 0 ? $"{SectorName} {SectorHex}"
-        : SubsectorId > 0 ? SectorName
-        : string.Empty;
+    /// <summary>
+    /// Second line: the sector, sector hex and UWP for a system ("Spinward Marches 1910 - A788899-C"),
+    /// otherwise just the kind of result.
+    /// </summary>
+    public string Detail =>
+        SystemId <= 0 ? Kind
+        : string.IsNullOrWhiteSpace(Uwp) ? $"{SectorName} {SectorHex}"
+        : $"{SectorName} {SectorHex} - {Uwp}";
 
     public override string ToString() => DisplayText;
 }

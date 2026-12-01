@@ -30,31 +30,42 @@
             background: var(--app-accent-soft);
         }
 
+        .results .result-heading {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: .75rem;
+        }
+
         .results .result-title {
-            display: block;
-            font-weight: 600;
+            min-width: 0;
+            font-weight: 700;
             overflow: hidden;
             text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .results .result-kind {
+            flex-shrink: 0;
+            padding: .05rem .4rem;
+            border: 1px solid var(--app-border);
+            border-radius: var(--app-radius);
+            color: var(--app-muted);
+            font-family: var(--sheet-mono);
+            font-size: .62rem;
+            font-weight: 500;
+            letter-spacing: .1em;
+            line-height: 1.5;
+            text-transform: uppercase;
             white-space: nowrap;
         }
 
         .results .result-detail {
-            display: flex;
-            justify-content: space-between;
-            gap: .75rem;
+            display: block;
             color: var(--app-muted);
             font-size: .8rem;
-        }
-
-        .results .result-subtitle {
-            min-width: 0;
             overflow: hidden;
             text-overflow: ellipsis;
-            white-space: nowrap;
-        }
-
-        .results .result-location {
-            flex-shrink: 0;
             white-space: nowrap;
         }
 

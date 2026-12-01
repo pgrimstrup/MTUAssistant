@@ -17,13 +17,13 @@ The app is well advanced. Extend and refine what's here; don't redesign it. If a
 
 ## Scope
 
-- **In scope:** campaigns, Travellers (PCs), Patrons and Enemies (NPCs), animals/creatures, equipment, Starships (the campaign's ships, their systems and the equipped ship), Scenes and the Battlemap (tokens, fog, combat tracker, measuring), the Galaxy Map, trading, cargo and passengers, and the Cast view.
+- **In scope:** campaigns, Travellers (PCs) with their careers, skills and equipment, Patrons and Enemies (NPCs), animals/creatures, equipment (the Supply Catalog) and Cover Protection, Starships (the campaign's ships, their systems and the equipped ship), Scenes and the Battlemap (tokens, fog, polygons and line of sight, measuring, and the Combat Tracker with its encounters and attack resolution), the Galaxy Map (jump measurement and jump routes), Sector Data, trading, cargo and passengers, and the Cast view.
 - **Out of scope for now:**
   - Starship combat, and crew assignments to ship positions. Freight reads its cargo capacity from the equipped Starship; beyond that, trading may treat "the party's ship" as a simple cargo/credits container.
   - Player interaction with the app.
   - Cloud hosting and multi-user access.
   - Rules supplements, except Central Supply Catalogue equipment, which may be added as data, and the High Guard figures the Starships page already uses (standard hull points, the standard-design discount and monthly maintenance).
-- **Not built yet:** Players as separate from Travellers, Encounter Areas, JSON export/import, homebrew world data, and an audit/session log. Raise the design before building any of these.
+- **Not built yet:** Players as separate from Travellers (a Traveller only records its player's name), Encounter Areas, JSON export/import, homebrew world data, and an audit/session log. Raise the design before building any of these.
 
 ## Rules baseline
 
@@ -63,7 +63,7 @@ Use the names already in the code:
 
 - **Domain logic lives in `MTU.Core`,** in plain C# with no Blazor dependencies. Keep Razor pages and JS thin. Put testable JS logic in pure exported functions.
 - **Services** are registered in `ServiceCollectionExtensions.AddMtuDatabase`. Data services are scoped. The catalogue services (`SystemDataProvider`, `SearchService`, `MapDataService`, `WorldSelectionService`) are singletons publishing immutable snapshots, so never mutate them.
-- **Campaign isolation:** every campaign-owned query and command is scoped by `campaignId` and rejects cross-campaign IDs. Shared data is the deliberate exception: the Supply Catalog, Cover Protection and animals marked Shared belong to every campaign.
+- **Campaign isolation:** every campaign-owned query and command is scoped by `campaignId` and rejects cross-campaign IDs. Shared data is the deliberate exception: the Supply Catalog, Cover Protection, animals marked Shared, and saved trade, passenger and freight results (kept by world) belong to every campaign.
 - **Large binaries** (scene images, tokens) go through campaign-scoped endpoints, never Blazor UI state.
 - **Randomness:** follow the existing approach in the class you're changing. Don't add a parallel dice abstraction without discussing it first.
 - **Dependencies:** don't add NuGet or JS packages without saying why.
@@ -114,7 +114,8 @@ The GM's cast icon opens two read-only player pages for a second monitor or TV:
 Each GM tab sends snapshots over a named **BroadcastChannel** and caches them in local storage. Both windows must be in the same browser profile and origin.
 
 - **Read-only.** The GM drives everything, and the presentation has no editing or panning.
-- **No GM-only information.** This is the most important rule. Hidden or unplaced combatants, fogged squares, NPC/creature stats and HP, GM notes, polygons, and anything starting or ending in fog (e.g. measurements) must never enter the player snapshot.
+- **No GM-only information.** This is the most important rule. Hidden combatants, tokens that aren't placed, fogged squares and anything on them, an NPC's or creature's hit points, characteristics, armour, weapons and attack modifiers, the injury applied to it, GM notes, polygons, sight distances, and anything starting or ending in fog (e.g. measurements) must never enter the player snapshot.
+- **What players do see of NPCs and creatures is deliberate:** a health bar (width and colour only), the current combatant's action choices with its Attack Result and Damage Result rows, and whatever the GM shows with **Describe** (never weapon damage or range, armour protection, or current damage). With fog off, the player tracker also lists visible combatants that haven't been placed. Don't widen this list without asking.
 - **Fog soft edge (the one exception).** Players see the map image fade to black over the first 2 hidden squares. The fade is 3 squares wide and starts 1 square inside the revealed area (`fogGradientSquares` and `fogGradientLead` in `FogOfWar.js`). This is deliberate and covers the image only: tokens, trails, ranges, measurements and the pointer still stop at the hard square edge.
 - **Filter when the snapshot is built** (`fogPublicState`, the `player*` helpers in `BattlemapPresentationSync.js`), and validate in `validBattlemapSnapshot`. Never send GM data and hide it in the presentation page.
 - **Every new snapshot field needs a privacy check** in the matching `.test.mjs`.
@@ -122,9 +123,19 @@ Each GM tab sends snapshots over a named **BroadcastChannel** and caches them in
 - It's a UI convenience, not a security boundary.
 - **Future (don't build):** per-player cloud views. Don't deepen same-browser assumptions more than needed, and keep the GM/player split explicit in the snapshot-building code.
 
+## Galaxy Map interaction (current behaviour)
+
+- **Left-click** selects a hex and loads its System Data. **Left- or middle-drag** pans. **Wheel** zooms.
+- **Right-drag** measures a jump, hex centre to hex centre, in whole parsecs. Releasing it sets the **jump destination**; a right-click on the destination clears it, and so does selecting that hex.
+- **Jump routes:** when the campaign's equipped Starship has a J-Drive and the measurement is longer than its Jump rating, the map plots up to four fewest-jump routes through charted systems and lists their stop-overs. The destination keeps its route on the map. With no route, the line turns orange.
+- The viewport, selected world and destination are remembered in browser storage. Passengers and Cargo preselects the destination when it is in range.
+- The Galaxy Map has no GM-only data, so the selection, destination, measurement and routes are all cast to players.
+- The browser context menu is suppressed on the GM map.
+
 ## Battlemap interaction (current behaviour)
 
 - **Left-drag** moves a token or pans the map. **Wheel** zooms.
+- **Double-click** a token, or click its Combat Tracker row, to make it the current combatant. In an encounter, dragging the current combatant's token spends Move actions and leaves a trail.
 - **Fog** is switched on or off per scene by the cloud toolbar button (`Scenes.FogEnabled`, off by default). When fog is off, the map gets `fog = null`.
 - **Fog display:** the GM sees hard-edged squares at 55%. Players see a 3-square fade across the fog edge: it starts 1 square inside the revealed area and is solid 2 squares into the fog.
 - **Fog editing:** Shift+drag clears fog and Ctrl+drag adds it. Shift/Ctrl+wheel changes the brush size (1, 3, 5 or 9).
@@ -133,3 +144,16 @@ Each GM tab sends snapshots over a named **BroadcastChannel** and caches them in
 - **Polygons open and close:** outside Polygon mode, a left-click on a polygon switches it between active (shaded: solid, blocks sight) and inactive (outline only: ignored, like an open door).
 - **Line-of-sight fog (experimental):** with fog on, fog clears from the squares the selected Traveller can see, as far as the higher of the scene's Ambient Light (toolbar, `Scenes.AmbientVisualDistance`) and the Traveller's own Light (Traveller dialog, `Characters.VisualDistance`). Both are in metres and default to 0, and when both are 0 the GM reveals the map by hand. It reveals when the selection, a saved move, a distance or a polygon changes. Active polygons block sight, and squares inside them stay hidden. Seen squares stay seen.
 - The browser context menu is suppressed on the GM map.
+
+## Combat Tracker (current behaviour)
+
+`ARCHITECTURE.md` has the detail under Combat encounters, Attacks and damage, Cover Protection and Combat descriptions. The points that matter when changing it:
+
+- **The GM drives; the app records.** It draws ranges and works out modifiers but enforces very little: tokens can be dropped outside their Move circle, and the three-minor-action guide isn't a limit. Don't add enforcement without asking.
+- **Encounters:** Begin Encounter opens Pre-engagement (who is aware, Traveller Tactics and initiative). Initiative is 2D + the DM of the higher of DEX and INT, plus the side's Tactics Effect, and +6/−6 in round 1 when only one side is aware. Order is initiative, DEX, INT, then Travellers first. Next turn skips the dead, not the unconscious.
+- **Actions:** three columns, Minor Before, Major Action and Minor After. Choices are a draft until **Resolve Actions**; **Reset** clears the draft and puts the token back. Aim adds +1 per Aim up to +6 and is reset by any other action.
+- **Attacks:** every DM is a named row from `AttackModifierCalculator`. The GM confirms the attack roll, damage roll and Actual Injury in the Attack Resolution dialog; a Traveller's dice are typed in and an NPC's or animal's are rolled. Health changes only on that confirmation.
+- **Health:** damage comes off END, then the higher of STR and DEX, then the other; animals have Hits. 0 is dead. Unconscious is a checkbox, never automatic.
+- **Movement:** a Move is Speed metres standing, half crouching and a quarter prone, up to three Moves a turn.
+- **State:** the whole encounter is one `EncounterSnapshot` saved as JSON in `Scenes.EncounterState` on every change. New combat fields usually need no migration, but older saved encounters must still load, so give new fields a default and keep the legacy readers.
+- **Rules:** most combat interpretations (ambush, Dodge and Parry, cover, mishaps, auto fire) are constants in code and aren't yet marked `// RULES-ASSUMPTION:`. Mark them when you touch them, and ask before changing what they do.
