@@ -145,14 +145,14 @@ public static class AnimalCombatChecks
             "One Tactics roll per named species, plus independent animal initiatives"
         );
         Check(
-            encounter.Initiative[first.Id] == 10
-                && encounter.Initiative[second.Id] == 10
-                && encounter.Initiative[sameName.Id] == 10,
+            encounter.Initiative[first.Id] == 2
+                && encounter.Initiative[second.Id] == 2
+                && encounter.Initiative[sameName.Id] == 2,
             "Animal species share Tactics without attribute modifiers or NPC team Tactics"
         );
         Check(
-            encounter.Initiative[otherSpecies.Id] == 8,
-            "Animals without Tactics roll unmodified initiative"
+            encounter.Initiative[otherSpecies.Id] == 0,
+            "Animals without Tactics roll the plain Effect of 2D against 8"
         );
         Check(
             Encounter.MaximumHp(first) == 30 && encounter.Hp(first) == 30,
@@ -326,8 +326,8 @@ public static class AnimalCombatChecks
             () => 8
         );
         Check(
-            flying.Initiative[flyer.Id] == 12,
-            "Initiative adds Fast Metabolism and subtracts Slow Metabolism"
+            flying.Initiative[flyer.Id] == 4,
+            "Initiative Effect adds Fast Metabolism and subtracts Slow Metabolism"
         );
         Check(flying.SpeedFor(flyer) == 6, "Flyer does not change grounded Speed");
         flying.SetFlying(flyer.Id, true, flyingRoster);
@@ -376,7 +376,7 @@ public static class AnimalCombatChecks
             }
         );
         Check(
-            lateCalls == 1 && flyingRestored.Initiative[late.Id] == 11,
+            lateCalls == 1 && flyingRestored.Initiative[late.Id] == 3,
             "Late animals roll initiative with metabolism and the saved species Tactics result"
         );
         Check(
@@ -411,7 +411,7 @@ public static class AnimalCombatChecks
             }
         );
         Check(
-            lateCalls == 2 && flyingRestored.Initiative[newSpecies.Id] == 14,
+            lateCalls == 2 && flyingRestored.Initiative[newSpecies.Id] == 6,
             "First arrival of a species rolls Tactics once and rolls its own initiative"
         );
         var npcReinforcement = new SceneCombatant(
@@ -428,14 +428,14 @@ public static class AnimalCombatChecks
         joinedRoster = joinedRoster.Append(npcReinforcement).ToArray();
         flyingRestored.AddCombatant(npcReinforcement, joinedRoster, () => 7);
         Check(
-            flyingRestored.Initiative[npcReinforcement.Id] == 8,
-            "Late NPC initiative includes its normal characteristic DM"
+            flyingRestored.Initiative[npcReinforcement.Id] == 0,
+            "Late NPC initiative is the Effect of its roll with its characteristic DM"
         );
         await scenes.SaveEncounterAsync(1, scene.Id, flyingRestored.Snapshot());
         var resumed = new Encounter();
         resumed.Restore((await scenes.LoadEncounterAsync(1, scene.Id))!, joinedRoster);
         Check(
-            resumed.Initiative[late.Id] == 11
+            resumed.Initiative[late.Id] == 3
                 && resumed.Snapshot().AnimalTactics!["New Species"] == 3,
             "Reinforcement initiatives and species Tactics persist"
         );

@@ -311,6 +311,78 @@ public static class CombatActionChecks
             Encounter.RollTravellers(new[] { generic }, false, () => 7).Tactics == 0,
             "Unaware Travellers do not use Tactics"
         );
+        // Initiative is the Effect of a DEX or INT check for Travellers and NPCs alike.
+        var quick = new SceneCombatant(41, 41, "Quick", false, false, true, 0, 0, "7A7777");
+        var bright = new SceneCombatant(42, 42, "Bright", false, false, true, 1, 0, "777C77");
+        var guard = new SceneCombatant(43, 43, "Guard", true, false, true, 2, 0, "7A7777");
+        var initiativeRoster = new[] { quick, bright, guard };
+        var rolled = Encounter.RollTravellers(initiativeRoster, false, () => 7);
+        Check(
+            rolled.Initiative.Count == 2
+                && rolled.Initiative[41] == 0
+                && rolled.Initiative[42] == 1
+                && Encounter.InitiativeEffect(quick, 2) == -5
+                && Encounter.InitiativeEffect(quick, 12) == 5,
+            "Auto-rolled Traveller initiative is the Effect: 2D + the better of DEX and INT DM - 8"
+        );
+        var effectEncounter = new Encounter();
+        effectEncounter.Begin(initiativeRoster, true, true, 0, rolled.Initiative, () => 7);
+        Check(
+            effectEncounter.Initiative[43] == 0
+                && effectEncounter.Initiative[41] == 0
+                && effectEncounter.Initiative[42] == 1,
+            "NPC initiative is rolled as an Effect, on the same scale as the Travellers' numbers"
+        );
+        Check(
+            effectEncounter
+                .Order(initiativeRoster)
+                .Select(c => c.Id)
+                .SequenceEqual(new[] { 42, 41, 43 }),
+            "Equal initiative Effects fall back to DEX, INT, then Travellers first"
+        );
+        Check(
+            effectEncounter.Snapshot().InitiativeIsEffect
+                && JsonSerializer
+                    .Serialize(effectEncounter.Snapshot())
+                    .Contains("\"InitiativeIsEffect\":true"),
+            "Saved encounters record that their initiative is an Effect"
+        );
+        // An encounter saved before the change holds 2D + DM for everyone and has no marker.
+        var rawSnapshot = JsonSerializer.Deserialize<EncounterSnapshot>(
+            """{"Active":true,"Round":1,"SelectedId":42,"EnemyTactics":0,"Initiative":{"41":8,"42":9,"43":8},"Ambush":{}}"""
+        )!;
+        var converted = new Encounter();
+        converted.Restore(rawSnapshot, initiativeRoster);
+        Check(
+            !rawSnapshot.InitiativeIsEffect
+                && rawSnapshot.EnemyAware
+                && converted.Initiative[41] == 0
+                && converted.Initiative[42] == 1
+                && converted.Initiative[43] == 0
+                && converted.SelectedId == 42
+                && converted.Snapshot().InitiativeIsEffect,
+            "An encounter saved with raw 2D + DM initiative becomes Effects when restored, keeping its order"
+        );
+        var lateGuard = guard with { Id = 44, CharacterId = 44, Name = "Late Guard" };
+        var grownRoster = initiativeRoster.Append(lateGuard).ToArray();
+        converted.AddCombatant(lateGuard, grownRoster, () => 7);
+        Check(
+            converted.Initiative[44] == converted.Initiative[43],
+            "A combatant joining a converted encounter rolls on the same scale"
+        );
+        var reloadedInitiative = new Encounter();
+        reloadedInitiative.Restore(
+            JsonSerializer.Deserialize<EncounterSnapshot>(
+                JsonSerializer.Serialize(converted.Snapshot())
+            )!,
+            grownRoster
+        );
+        Check(
+            reloadedInitiative
+                .Initiative.OrderBy(p => p.Key)
+                .SequenceEqual(converted.Initiative.OrderBy(p => p.Key)),
+            "Converted initiative is not converted a second time"
+        );
         e = Fresh();
         e.ChooseAction(1, "Draw/Holster", roster, 1);
         e.ChooseAction(1, "Other", roster, 1);
@@ -1173,7 +1245,7 @@ public static class CombatActionChecks
             "Aim buttons show only current per-column selections, excluding carry"
         );
         Console.WriteLine(
-            "Ordered minor/major columns, Aim-Shoot/Shoot-Aim, sequence persistence, shared counts, cycles and generic Tactics passed."
+            "Ordered minor/major columns, Aim-Shoot/Shoot-Aim, sequence persistence, shared counts, cycles, generic Tactics and initiative Effects passed."
         );
     }
 }

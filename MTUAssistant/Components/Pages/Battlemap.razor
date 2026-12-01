@@ -75,7 +75,7 @@
                     <label><input type="checkbox" @bind="travellersAware" /> Travellers aware of the Enemy</label>
                     <label>Traveller Tactics (Military) Effect<input class="form-control" type="number" @bind="travellerTactics" disabled="@(!travellersAware || !TacticsTravellers.Any())" aria-describedby="traveller-tactics-skills" /></label>
                     <p id="traveller-tactics-skills" class="tactics-skills">@(TacticsTravellers.Any() ? string.Join("; ", TacticsTravellers.Select(e => $"{e.Name}: {TacticsSkills(e)}")) : "No Traveller has Tactics or Tactics (Military).")</p>
-                    <p>Enter each Traveller's Initiative (DEX/INT) roll Effect, excluding Tactics and ambush modifiers.</p>
+                    <p>Enter the Effect of each Traveller's Initiative roll.</p>
                     <button type="button" class="btn btn-sm btn-outline-primary auto-initiative" @onclick="AutoRollTravellers">Auto-Roll Initiative &amp; Tactics</button>
                     @foreach (var traveller in entries.Where(e => !e.IsNpc))
                     {

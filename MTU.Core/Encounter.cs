@@ -14,7 +14,9 @@ public sealed record EncounterSnapshot(
     Dictionary<int, CombatHealth>? Attributes = null,
     Dictionary<int, CombatantActionState>? Actions = null,
     Dictionary<string, int>? AnimalTactics = null,
-    bool EnemyAware = true
+    bool EnemyAware = true,
+    // False in encounters saved while initiative was the raw 2D + DM; Restore converts those.
+    bool InitiativeIsEffect = false
 );
 
 public sealed record PlayerCombatant(
@@ -135,6 +137,23 @@ public sealed partial class Encounter
             .ThenBy(e => e.IsNpc)
             .ThenBy(e => e.Id);
 
+    /// <summary>
+    /// Initiative is the Effect of a DEX or INT check: the 2D roll plus the better of the two DMs,
+    /// minus the target of 8. Tactics and ambush modifiers are added separately.
+    /// </summary>
+    // RULES-ASSUMPTION: an animal has no DEX or INT, so its check is 2D plus its Fast Metabolism
+    // trait and minus its Slow Metabolism trait.
+    public static int InitiativeEffect(SceneCombatant entry, int roll) =>
+        roll
+        + (
+            entry.IsAnimal
+                ? AnimalCombat.InitiativeDm(entry)
+                : Dm(Math.Max(Stat(entry, 1), Stat(entry, 3)))
+        )
+        - CheckTarget;
+
+    private const int CheckTarget = 8;
+
     public static int? TravellerTacticsLevel(SceneCombatant entry) =>
         entry.MilitaryTactics is int military ? Math.Clamp(military, 0, 5)
         : entry.Tactics.HasValue ? 0
@@ -148,10 +167,7 @@ public sealed partial class Encounter
     {
         dice ??= () => Random.Shared.Next(1, 7) + Random.Shared.Next(1, 7);
         var travellers = entries.Where(e => !e.IsNpc).ToArray();
-        var rolls = travellers.ToDictionary(
-            e => e.Id,
-            e => dice() + Dm(Math.Max(Stat(e, 1), Stat(e, 3)))
-        );
+        var rolls = travellers.ToDictionary(e => e.Id, e => InitiativeEffect(e, dice()));
         var leader = travellers
             .Where(e => TravellerTacticsLevel(e).HasValue)
             .OrderByDescending(e =>
@@ -215,10 +231,9 @@ public sealed partial class Encounter
                 enemyAware == travellersAware ? 0
                 : aware ? 6
                 : -6;
+            // A Traveller's number comes from the Pre-engagement dialog and is already an Effect.
             var roll =
-                e.IsAnimal ? dice() + AnimalCombat.InitiativeDm(e)
-                : e.IsNpc ? dice() + Dm(Math.Max(Stat(e, 1), Stat(e, 3)))
-                : rolls.GetValueOrDefault(e.Id);
+                e.IsNpc || e.IsAnimal ? InitiativeEffect(e, dice()) : rolls.GetValueOrDefault(e.Id);
             Initiative[e.Id] =
                 roll
                 + ambush[e.Id]
@@ -262,14 +277,7 @@ public sealed partial class Encounter
                 animalTactics[entry.AnimalName] = tactics;
             }
         }
-        Initiative[entry.Id] =
-            dice()
-            + (
-                entry.IsAnimal
-                    ? AnimalCombat.InitiativeDm(entry)
-                    : Dm(Math.Max(Stat(entry, 1), Stat(entry, 3)))
-            )
-            + tactics;
+        Initiative[entry.Id] = InitiativeEffect(entry, dice()) + tactics;
         ambush[entry.Id] = 0;
         EnsureTurnOrigin(entry.Id, entries, true);
         if (SelectedId is null && !IsDead(entry))
@@ -352,7 +360,8 @@ public sealed partial class Encounter
             new(attributes),
             new(actions),
             new(animalTactics, StringComparer.OrdinalIgnoreCase),
-            enemyAwareForEncounter
+            enemyAwareForEncounter,
+            InitiativeIsEffect: true
         );
 
     public void Restore(EncounterSnapshot state, IReadOnlyList<SceneCombatant> entries)
@@ -397,8 +406,11 @@ public sealed partial class Encounter
         Initiative.Clear();
         attributes.Clear();
         ambush.Clear();
+        // An encounter saved before initiative became an Effect holds 2D + DM for everyone. Taking
+        // the check target off each keeps the order and puts later joiners on the same scale.
+        var legacyOffset = state.InitiativeIsEffect ? 0 : CheckTarget;
         foreach (var pair in state.Initiative.Where(p => ids.Contains(p.Key)))
-            Initiative[pair.Key] = pair.Value;
+            Initiative[pair.Key] = pair.Value - legacyOffset;
         foreach (var entry in entries)
         {
             if (state.Attributes?.TryGetValue(entry.Id, out var health) == true)
