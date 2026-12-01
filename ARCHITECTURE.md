@@ -309,4 +309,4 @@ node MTUAssistant/Components/Map/MapGeometry.test.mjs
 node MTUAssistant/Components/Map/WorldSelection.test.mjs
 ```
 
-The standalone `MTU.RuntimeChecks` project still targets .NET 10 and references `MTU.Core`, which targets .NET 11. It needs a compatible target framework before it can run against the current solution.
+Every project targets .NET 10 (`net10.0`) with the EF Core and `Microsoft.Extensions` packages on the matching 10.0.x patch, including the standalone `MTU.RuntimeChecks` project, which is not in the `.slnx` and runs with `dotnet run --project MTU.RuntimeChecks/MTU.RuntimeChecks.csproj`. Keep the target framework and those package versions on the same major version in all five project files. The migration Designers from `CareerTerms` onwards carry `ProductVersion` 11.0.0 because EF Core 11 generated them; that annotation only records the generator, so they are left as they are.

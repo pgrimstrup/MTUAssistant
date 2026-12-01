@@ -14,7 +14,7 @@ MTUAssistant is a browser-based GM assistant for Mongoose Traveller 2nd Edition.
 
 ## Run locally
 
-With the .NET 11 SDK installed, run this command from the repository root and open the local URL printed in the terminal.
+With the .NET 10 SDK (or later) installed, run this command from the repository root and open the local URL printed in the terminal.
 
 ```powershell
 dotnet run --project MTUAssistant/MTUAssistant.csproj
