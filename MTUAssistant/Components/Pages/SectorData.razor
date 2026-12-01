@@ -2,7 +2,7 @@
 @implements IAsyncDisposable
 @using MTUAssistant.Services
 @inject SectorDataService SectorStore
-@inject TileRefreshService Refresh
+@inject TravellerMapRefreshService Refresh
 @inject IJSRuntime JS
 
 <PageTitle>Sector Data</PageTitle>
@@ -77,7 +77,7 @@
     }
     <footer class="refresh-actions">
         <p class="intro">Refresh sector systems and metadata from Traveller Map. Statistics update when the refresh finishes.</p>
-        <button type="button" class="btn btn-primary" @onclick="Refresh.StartAsync" disabled="@loading">@(Refresh.Status == TileRefreshStatus.Running ? "Show Refresh Progress" : "Refresh Sector Data Now")</button>
+        <button type="button" class="btn btn-primary" @onclick="Refresh.StartAsync" disabled="@loading">@(Refresh.Status == TravellerMapRefreshStatus.Running ? "Show Refresh Progress" : "Refresh Sector Data Now")</button>
     </footer>
 </div>
 
@@ -93,7 +93,7 @@
     private readonly CancellationTokenSource cancellation = new();
     protected override async Task OnInitializedAsync()
     {
-        wasRunning = Refresh.Status == TileRefreshStatus.Running;
+        wasRunning = Refresh.Status == TravellerMapRefreshStatus.Running;
         Refresh.Changed += RefreshChanged;
         await LoadStatistics();
     }
@@ -107,7 +107,7 @@
             if (disposed || request != loadVersion) return;
             if (loaded.LastRefreshUtc != statistics?.LastRefreshUtc) { localRefreshDate = localRefreshTime = null; formattedRefresh = null; }
             statistics = loaded;
-            if (!loaded.PopulationByMilieu.Any(p => p.Milieu == populationMilieu)) populationMilieu = loaded.PopulationByMilieu.FirstOrDefault(p => p.Milieu == TileRefreshWorker.Milieu)?.Milieu ?? loaded.PopulationByMilieu.FirstOrDefault()?.Milieu ?? "";
+            if (!loaded.PopulationByMilieu.Any(p => p.Milieu == populationMilieu)) populationMilieu = loaded.PopulationByMilieu.FirstOrDefault(p => p.Milieu == TravellerMapRefreshWorker.Milieu)?.Milieu ?? loaded.PopulationByMilieu.FirstOrDefault()?.Milieu ?? "";
             error = null;
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
@@ -117,7 +117,7 @@
     private void RefreshChanged() => _ = InvokeAsync(async () =>
     {
         if (disposed) return;
-        var running = Refresh.Status == TileRefreshStatus.Running;
+        var running = Refresh.Status == TravellerMapRefreshStatus.Running;
         var finished = wasRunning && !running;
         wasRunning = running;
         if (finished) await LoadStatistics();

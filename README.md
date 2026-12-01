@@ -9,8 +9,8 @@ MTUAssistant is a browser-based GM assistant for Mongoose Traveller 2nd Edition.
 - **Campaign characters** — Manage Travellers, generate patrons and enemies, and prepare animals and creatures. Record each character's career term by term, with ranks and age worked out for you, and track skills and equipment using the shared Supply Catalog. Travellers and NPCs open as a character sheet showing their characteristics with DMs, the current STR, DEX and END after damage, and tabbed career, skills, armour and weapons records. Any character or creature can have several Injury Tolerances (against kinetic, energy, laser or disruptor damage), and the ones that match an attack stack.
 - **Starships** — Keep the campaign's ships with their systems (hull, armour, drives, power plant, fuel, staterooms, cargo and more). Hull Points, M-Drive Thrust, J-Drive Jump, power and cargo space are worked out from the systems. Tick Equipped on the ship the Travellers are using now.
 - **Scenes and Battlemap** — Upload scene images, configure a grid, place tokens, and run encounters with the Combat Tracker, fog of war and cover protection. An experimental Polygon mode lets the GM draw solid areas on the map, snapped to the grid and saved with the scene, and click them open or closed like doors. With fog on, an experimental line-of-sight option clears fog from what the selected Traveller can see, as far as the map's Ambient Light or the Traveller's own Light, whichever is higher, with the closed polygons blocking the view.
-- **Player presentation** — Cast the Galaxy Map or Battlemap to a separate read-only window in the same browser. On the Battlemap, players see revealed areas and visible tokens.
-- **Sector Data** — Refresh Traveller Map data and review loaded sectors, systems and population statistics.
+- **Player presentation (Cast view)** — Cast the Galaxy Map or Battlemap to a separate read-only window in the same browser. On the Battlemap, players see revealed areas and visible tokens.
+- **Sector Data** — Open Refresh Sector Data to refresh Traveller Map data and review loaded sectors, systems and population statistics.
 
 ## Run locally
 

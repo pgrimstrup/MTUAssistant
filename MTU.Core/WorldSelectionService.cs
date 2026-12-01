@@ -23,7 +23,7 @@ public sealed class WorldSelectionService(SystemDataProvider provider)
         var data = provider.Catalogue;
         if (
             !data.SystemsByHex.TryGetValue(
-                (TileRefreshWorker.Milieu, sectorX, sectorY, $"{column:00}{row:00}"),
+                (TravellerMapRefreshWorker.Milieu, sectorX, sectorY, $"{column:00}{row:00}"),
                 out var system
             )
         )

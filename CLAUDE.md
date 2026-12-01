@@ -17,12 +17,12 @@ The app is well advanced. Extend and refine what's here; don't redesign it. If a
 
 ## Scope
 
-- **In scope:** campaigns, Travellers (PCs), Patrons and Enemies (NPCs), animals/creatures, equipment, Scenes and the Battlemap (tokens, fog, combat tracker, measuring), the Galaxy Map, trading, cargo and passengers, and the Cast view.
+- **In scope:** campaigns, Travellers (PCs), Patrons and Enemies (NPCs), animals/creatures, equipment, Starships (the campaign's ships, their systems and the equipped ship), Scenes and the Battlemap (tokens, fog, combat tracker, measuring), the Galaxy Map, trading, cargo and passengers, and the Cast view.
 - **Out of scope for now:**
-  - Ships and starship combat. Trading may treat "the party's ship" as a simple cargo/credits container.
+  - Starship combat, and crew assignments to ship positions. Freight reads its cargo capacity from the equipped Starship; beyond that, trading may treat "the party's ship" as a simple cargo/credits container.
   - Player interaction with the app.
   - Cloud hosting and multi-user access.
-  - Rules supplements, except Central Supply Catalogue equipment, which may be added as data.
+  - Rules supplements, except Central Supply Catalogue equipment, which may be added as data, and the High Guard figures the Starships page already uses (standard hull points, the standard-design discount and monthly maintenance).
 - **Not built yet:** Players as separate from Travellers, Encounter Areas, JSON export/import, homebrew world data, and an audit/session log. Raise the design before building any of these.
 
 ## Rules baseline
@@ -34,7 +34,7 @@ The app is well advanced. Extend and refine what's here; don't redesign it. If a
   - An untrained skill is DM −3, reduced by Jack-of-All-Trades.
   - World profiles use UWP with eHex.
   - Squares are 1.5 m.
-- **Setting:** Third Imperium, milieu **M1105**. Sector data comes from the Traveller Map API, stored locally. A sector refresh replaces a sector's systems in one transaction, so key campaign data attached to worlds by sector + hex.
+- **Setting:** Third Imperium, milieu **M1105**. Sector data comes from the Traveller Map API, stored locally, and keeps Traveller Map's T5 Second Survey definitions (PBG, world counts, population) rather than the Core Rulebook's. A sector refresh replaces a sector's systems in one transaction, so key campaign data attached to worlds by sector + hex.
 - **Unclear rules:** say so rather than guessing, and mark the assumption in code with `// RULES-ASSUMPTION:`.
 - **House rules** must be configurable and labelled, not hard-coded.
 - **Copyright:** don't paste rulebook text. Write short original summaries. Keep the CC BY-NC credit for Tim Heiderich's *Trade Goods Dice Modifiers* in `ARCHITECTURE.md` (Trading section).
@@ -55,7 +55,7 @@ The app is well advanced. Extend and refine what's here; don't redesign it. If a
 | `MTU.RuntimeChecks` | Console app of deterministic checks (the test suite). **Not in the `.slnx`**, so run it explicitly. |
 
 Use the names already in the code:
-- **Travellers** are PCs and **Patrons and Enemies** are NPCs. Both share the `Characters` table, and NPCs add an `NPCs` profile.
+- **Travellers** are PCs and **Patrons and Enemies** are NPCs. Both share the `Characters` table, and NPCs add an `NPCs` profile. **Animals and Creatures** live in `Characters` too, with an `Animals` profile.
 - **Scenes** are battlemap definitions.
 - The **Combat Tracker** holds the per-scene encounter roster.
 
@@ -63,7 +63,7 @@ Use the names already in the code:
 
 - **Domain logic lives in `MTU.Core`,** in plain C# with no Blazor dependencies. Keep Razor pages and JS thin. Put testable JS logic in pure exported functions.
 - **Services** are registered in `ServiceCollectionExtensions.AddMtuDatabase`. Data services are scoped. The catalogue services (`SystemDataProvider`, `SearchService`, `MapDataService`, `WorldSelectionService`) are singletons publishing immutable snapshots, so never mutate them.
-- **Campaign isolation:** every campaign-owned query and command is scoped by `campaignId` and rejects cross-campaign IDs.
+- **Campaign isolation:** every campaign-owned query and command is scoped by `campaignId` and rejects cross-campaign IDs. Shared data is the deliberate exception: the Supply Catalog, Cover Protection and animals marked Shared belong to every campaign.
 - **Large binaries** (scene images, tokens) go through campaign-scoped endpoints, never Blazor UI state.
 - **Randomness:** follow the existing approach in the class you're changing. Don't add a parallel dice abstraction without discussing it first.
 - **Dependencies:** don't add NuGet or JS packages without saying why.
@@ -89,7 +89,7 @@ Use the names already in the code:
 
 There's no xUnit/NUnit project.
 - **C# rules and data:** add checks in `MTU.RuntimeChecks/<Area>Checks.cs` and wire them into `Program.cs`.
-- **JS logic:** add or extend `*.test.mjs` beside the components in `MTUAssistant/Components/Map/`.
+- **JS logic:** add or extend the `*.test.mjs` beside the component it covers. Most are in `MTUAssistant/Components/Map/`; a few sit in `Components/` and `Components/Layout/`.
 
 ```powershell
 dotnet build MTUAssistant.slnx

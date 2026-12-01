@@ -16,8 +16,8 @@
   </ItemGroup>
   <ItemGroup>
     <Compile
-      Include="../MTUAssistant/Services/TileRefreshService.cs"
-      Link="TileRefreshService.cs"
+      Include="../MTUAssistant/Services/TravellerMapRefreshService.cs"
+      Link="TravellerMapRefreshService.cs"
     />
   </ItemGroup>
 </Project>

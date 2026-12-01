@@ -3,21 +3,16 @@ using MTU.Core.Data;
 namespace MTU.Core;
 
 /// <summary>Refreshes sector systems and metadata together, committing each sector atomically.</summary>
-public class TileRefreshWorker(ITravellerMapClient client, SectorImporter importer)
+public class TravellerMapRefreshWorker(ITravellerMapClient client, SectorImporter importer)
 {
     public const string Milieu = "M1105";
     public const int MinX = -8,
         MaxX = 7,
         MinY = -3,
         MaxY = 4;
-    public static string DefaultRootFolder { get; } =
-        Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "MTU"
-        );
 
     public async Task RunAsync(
-        IProgress<TileRefreshProgress> progress,
+        IProgress<TravellerMapRefreshProgress> progress,
         CancellationToken cancellationToken = default
     )
     {

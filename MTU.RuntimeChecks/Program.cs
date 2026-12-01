@@ -1084,7 +1084,8 @@ using (var scope = provider.CreateScope())
         "Database map overview filters milieu"
     );
     Check(
-        overview.Sectors[0].Hexes.Count == 3 && overview.MinSectorX == TileRefreshWorker.MinX,
+        overview.Sectors[0].Hexes.Count == 3
+            && overview.MinSectorX == TravellerMapRefreshWorker.MinX,
         "Overview points and atlas origin without tile files"
     );
     Check(
@@ -2467,9 +2468,9 @@ using (var importConnection = new SqliteConnection("Data Source=:memory:"))
         Names = [new SectorName { Text = "Spinward Marches" }],
     };
     var mock = new RefreshClient(summary);
-    var reports = new List<TileRefreshProgress>();
-    var worker = new TileRefreshWorker(mock, new SectorImporter(db));
-    var progress = new InlineProgress<TileRefreshProgress>(reports.Add);
+    var reports = new List<TravellerMapRefreshProgress>();
+    var worker = new TravellerMapRefreshWorker(mock, new SectorImporter(db));
+    var progress = new InlineProgress<TravellerMapRefreshProgress>(reports.Add);
     await worker.RunAsync(progress);
     var sector = await db.Sectors.SingleAsync();
     var id = sector.Id;
@@ -2545,7 +2546,7 @@ using (var importConnection = new SqliteConnection("Data Source=:memory:"))
             && (await sectorData.GetStatisticsAsync()).LastRefreshUtc == recordedTime.AddHours(1),
         "New refresh overwrites singleton timestamp"
     );
-    var refreshService = new MTUAssistant.Services.TileRefreshService(
+    var refreshService = new MTUAssistant.Services.TravellerMapRefreshService(
         worker,
         reloadProvider,
         sectorData
@@ -2554,7 +2555,7 @@ using (var importConnection = new SqliteConnection("Data Source=:memory:"))
     await refreshService.StartAsync();
     var refreshedStats = await sectorData.GetStatisticsAsync();
     Check(
-        refreshService.Status == MTUAssistant.Services.TileRefreshStatus.Completed
+        refreshService.Status == MTUAssistant.Services.TravellerMapRefreshStatus.Completed
             && refreshedStats.LastRefreshUtc >= refreshStarted
             && refreshedStats.LastRefreshUtc <= DateTime.UtcNow
             && refreshedStats.Systems == 1,
@@ -2563,7 +2564,7 @@ using (var importConnection = new SqliteConnection("Data Source=:memory:"))
     mock.CancelAtStart = true;
     await refreshService.StartAsync();
     Check(
-        refreshService.Status == MTUAssistant.Services.TileRefreshStatus.Cancelled
+        refreshService.Status == MTUAssistant.Services.TravellerMapRefreshStatus.Cancelled
             && (await sectorData.GetStatisticsAsync()).LastRefreshUtc
                 == refreshedStats.LastRefreshUtc,
         "Cancelled refresh retains last completed timestamp"
@@ -2572,7 +2573,7 @@ using (var importConnection = new SqliteConnection("Data Source=:memory:"))
     mock.FailSectorList = true;
     await refreshService.StartAsync();
     Check(
-        refreshService.Status == MTUAssistant.Services.TileRefreshStatus.Faulted
+        refreshService.Status == MTUAssistant.Services.TravellerMapRefreshStatus.Faulted
             && (await sectorData.GetStatisticsAsync()).LastRefreshUtc
                 == refreshedStats.LastRefreshUtc,
         "Failed refresh retains last completed timestamp"

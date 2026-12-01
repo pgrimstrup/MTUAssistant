@@ -52,7 +52,7 @@ public sealed class MapDataService
     private void Update(SystemCatalogue data)
     {
         var sectors = data
-            .Sectors.Where(s => s.Milieu == TileRefreshWorker.Milieu)
+            .Sectors.Where(s => s.Milieu == TravellerMapRefreshWorker.Milieu)
             .OrderBy(s => s.Y)
             .ThenBy(s => s.X)
             .ToArray();
@@ -79,20 +79,20 @@ public sealed class MapDataService
                         .ToImmutableArray()
         );
         var minX = Math.Min(
-            TileRefreshWorker.MinX,
-            sectors.Select(s => s.X).DefaultIfEmpty(TileRefreshWorker.MinX).Min()
+            TravellerMapRefreshWorker.MinX,
+            sectors.Select(s => s.X).DefaultIfEmpty(TravellerMapRefreshWorker.MinX).Min()
         );
         var minY = Math.Min(
-            TileRefreshWorker.MinY,
-            sectors.Select(s => s.Y).DefaultIfEmpty(TileRefreshWorker.MinY).Min()
+            TravellerMapRefreshWorker.MinY,
+            sectors.Select(s => s.Y).DefaultIfEmpty(TravellerMapRefreshWorker.MinY).Min()
         );
         var maxX = Math.Max(
-            TileRefreshWorker.MaxX,
-            sectors.Select(s => s.X).DefaultIfEmpty(TileRefreshWorker.MaxX).Max()
+            TravellerMapRefreshWorker.MaxX,
+            sectors.Select(s => s.X).DefaultIfEmpty(TravellerMapRefreshWorker.MaxX).Max()
         );
         var maxY = Math.Max(
-            TileRefreshWorker.MaxY,
-            sectors.Select(s => s.Y).DefaultIfEmpty(TileRefreshWorker.MaxY).Max()
+            TravellerMapRefreshWorker.MaxY,
+            sectors.Select(s => s.Y).DefaultIfEmpty(TravellerMapRefreshWorker.MaxY).Max()
         );
         _overview = new MapOverview(
             minX,

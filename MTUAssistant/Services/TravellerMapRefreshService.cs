@@ -2,7 +2,7 @@ using MTU.Core;
 
 namespace MTUAssistant.Services;
 
-public enum TileRefreshStatus
+public enum TravellerMapRefreshStatus
 {
     Idle,
     Running,
@@ -11,9 +11,9 @@ public enum TileRefreshStatus
     Faulted,
 }
 
-/// <summary>Per-circuit view model that runs the tile refresh and exposes progress to the UI.</summary>
-public class TileRefreshService(
-    TileRefreshWorker worker,
+/// <summary>Per-circuit view model that runs the TravellerMap refresh and exposes progress to the UI.</summary>
+public class TravellerMapRefreshService(
+    TravellerMapRefreshWorker worker,
     SystemDataProvider dataProvider,
     SectorDataService sectorData
 )
@@ -23,15 +23,15 @@ public class TileRefreshService(
     public event Action? Changed;
 
     public bool IsDialogOpen { get; private set; }
-    public TileRefreshStatus Status { get; private set; }
-    public TileRefreshProgress Progress { get; private set; } = new(0, 0, 0, null);
+    public TravellerMapRefreshStatus Status { get; private set; }
+    public TravellerMapRefreshProgress Progress { get; private set; } = new(0, 0, 0, null);
     public string? Error { get; private set; }
 
     public double Percent => Progress.Total == 0 ? 0 : 100.0 * Progress.Completed / Progress.Total;
 
     public async Task StartAsync()
     {
-        if (Status == TileRefreshStatus.Running)
+        if (Status == TravellerMapRefreshStatus.Running)
         {
             IsDialogOpen = true;
             Changed?.Invoke();
@@ -39,7 +39,7 @@ public class TileRefreshService(
         }
 
         _cts = new CancellationTokenSource();
-        Status = TileRefreshStatus.Running;
+        Status = TravellerMapRefreshStatus.Running;
         Progress = new(0, 0, 0, null);
         Error = null;
         IsDialogOpen = true;
@@ -48,7 +48,7 @@ public class TileRefreshService(
         try
         {
             await worker.RunAsync(
-                new SynchronousProgress<TileRefreshProgress>(p =>
+                new SynchronousProgress<TravellerMapRefreshProgress>(p =>
                 {
                     Progress = p;
                     Changed?.Invoke();
@@ -56,16 +56,16 @@ public class TileRefreshService(
                 cancellationToken: _cts.Token
             );
             await sectorData.RecordCompletedRefreshAsync(DateTime.UtcNow);
-            Status = TileRefreshStatus.Completed;
+            Status = TravellerMapRefreshStatus.Completed;
         }
         catch (OperationCanceledException)
         {
-            Status = TileRefreshStatus.Cancelled;
+            Status = TravellerMapRefreshStatus.Cancelled;
         }
         catch (Exception ex)
         {
             Error = ex.Message;
-            Status = TileRefreshStatus.Faulted;
+            Status = TravellerMapRefreshStatus.Faulted;
         }
         finally
         {
@@ -77,7 +77,7 @@ public class TileRefreshService(
             catch (Exception ex)
             {
                 Error = $"{Error} Unable to reload the in-memory catalogue: {ex.Message}".Trim();
-                Status = TileRefreshStatus.Faulted;
+                Status = TravellerMapRefreshStatus.Faulted;
             }
             _cts.Dispose();
             _cts = null;

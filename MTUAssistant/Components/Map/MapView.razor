@@ -155,7 +155,7 @@
         if (disposed || version != selectionVersion || selected is null) return;
         var data = SystemData.Catalogue;
         if (!data.SectorsById.TryGetValue(selected.SectorId, out var sector)
-            || sector.Milieu != TileRefreshWorker.Milieu
+            || sector.Milieu != TravellerMapRefreshWorker.Milieu
             || !data.SystemsByHex.ContainsKey((sector.Milieu, sector.X, sector.Y, selected.Hex)))
         {
             await PublishWorldSelection(null, version);
@@ -194,7 +194,7 @@
             letter = subsector?.Letter;
         }
         if (sectorId is not { } targetId || !data.SectorsById.TryGetValue(targetId, out var sector)
-            || sector.Milieu != TileRefreshWorker.Milieu)
+            || sector.Milieu != TravellerMapRefreshWorker.Milieu)
         {
             selectionError = "This region is not available on the current map.";
             return;
@@ -226,7 +226,7 @@
         var data = SystemData.Catalogue;
         if (!data.SystemsById.TryGetValue(id, out var system)
             || !data.SectorsById.TryGetValue(system.SectorId, out var sector)
-            || sector.Milieu != TileRefreshWorker.Milieu)
+            || sector.Milieu != TravellerMapRefreshWorker.Milieu)
         {
             selectionError = "This system is not available on the current map.";
             return;

@@ -17,9 +17,8 @@ namespace MTUAssistant
 
             builder.Services.AddTravellerMapClient();
             builder.Services.AddMtuDatabase();
-            builder.Services.AddMtuMapping();
-            builder.Services.AddTransient<TileRefreshWorker>();
-            builder.Services.AddScoped<TileRefreshService>();
+            builder.Services.AddTransient<TravellerMapRefreshWorker>();
+            builder.Services.AddScoped<TravellerMapRefreshService>();
             builder.Services.AddScoped<MapPointerLocation>();
             builder.Services.AddScoped<SelectedWorldState>();
             builder.Services.AddScoped<TradingSelectionState>();
