@@ -1,5 +1,7 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using MTU.Core;
 using MTU.Core.Data;
@@ -27,10 +29,9 @@ await NpcGenerationChecks.RunAsync();
 await SceneChecks.RunAsync();
 await AnimalCombatChecks.RunAsync();
 await AnimalGenerationChecks.RunAsync();
-await BestiaryChecks.RunAsync();
+await SharedAnimalChecks.RunAsync();
 await CombatDescriptionChecks.RunAsync();
 await StarshipChecks.RunAsync();
-await DataFileChecks.RunAsync();
 
 static void Check(bool condition, string message)
 {
@@ -593,7 +594,7 @@ try
 }
 catch (ArgumentException) { }
 
-var dateCampaign = new Campaign("date-check", "Date check", 2, 1105, null, null, true);
+var dateCampaign = new Campaign(1, "Date check", 2, 1105, null, null, true);
 var today = CampaignDates.Today(dateCampaign);
 Check(
     CampaignDates.Status(today, dateCampaign).Text == "Current"
@@ -900,12 +901,21 @@ Check(
     "Stellar luminosity classes and remnants"
 );
 
-// The catalogue is loaded from charted-space.dat, which needs no campaign.
-using var catalogueData = new TestData(campaign: null);
-using var commands = new SqlReadCounter();
-var provider = catalogueData.Provider;
-await using (var db = catalogueData.Space.Write())
+using var connection = new SqliteConnection("Data Source=:memory:");
+await connection.OpenAsync();
+var services = new ServiceCollection();
+var commands = new CatalogueCommandCounter();
+services.AddDbContext<MtuDbContext>(options =>
+    options.UseSqlite(connection).AddInterceptors(commands)
+);
+services.AddMtuCatalogue();
+using var provider = services.BuildServiceProvider(
+    new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
+);
+using (var scope = provider.CreateScope())
 {
+    var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+    await db.Database.EnsureCreatedAsync();
     db.Sectors.AddRange(
         new SectorEntity
         {
@@ -1018,8 +1028,8 @@ Check(
 );
 commands.Reads = 0;
 
-// Take the data file away: every consumer must now work solely from the snapshot.
-File.Delete(catalogueData.Locations.ChartedSpacePath);
+// Destroy the in-memory database: every consumer must now work solely from the snapshot.
+await connection.CloseAsync();
 using (var scope = provider.CreateScope())
 {
     Check(
@@ -1063,7 +1073,7 @@ using (var scope = provider.CreateScope())
     Check(await selection.FindAsync(-4, -1, 0, 10) is null, "Invalid hex");
     await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => selection.FindAsync(-4, -1, 19, 10)));
 }
-Console.WriteLine("UWP parsing and world selection checks passed.");
+Console.WriteLine("UWP parsing and SQLite world selection checks passed.");
 
 using (var scope = provider.CreateScope())
 {
@@ -1099,12 +1109,22 @@ using (var scope = provider.CreateScope())
     var otherEra = snapshot.Sectors.Single(s => s.Milieu == "M1120");
     Check(await service.GetSectorAsync(otherEra.Id) is null, "Sector detail filters milieu");
 }
-Check(commands.Reads == 0, "Selection and map work from the snapshot without the data file");
-using (var emptyData = new TestData(campaign: null))
+using (var emptyConnection = new SqliteConnection("Data Source=:memory:"))
 {
-    var emptyProvider = emptyData.Provider;
+    await emptyConnection.OpenAsync();
+    using var emptyDb = new MtuDbContext(
+        new DbContextOptionsBuilder<MtuDbContext>().UseSqlite(emptyConnection).Options
+    );
+    await emptyDb.Database.EnsureCreatedAsync();
+    var emptyServices = new ServiceCollection();
+    emptyServices.AddDbContext<MtuDbContext>(options => options.UseSqlite(emptyConnection));
+    emptyServices.AddMtuCatalogue();
+    emptyServices.AddScoped<SectorDataService>();
+    using var emptyProvider = emptyServices.BuildServiceProvider();
     await emptyProvider.GetRequiredService<SystemDataProvider>().InitializeAsync();
-    var emptySectorStats = await emptyData.SectorData.GetStatisticsAsync();
+    var emptySectorStats = await emptyProvider
+        .GetRequiredService<SectorDataService>()
+        .GetStatisticsAsync();
     Check(
         emptySectorStats
             is {
@@ -1118,18 +1138,15 @@ using (var emptyData = new TestData(campaign: null))
                 LastRefreshUtc: null
             }
             && emptySectorStats.Milieus.Count == 0,
-        "Sector data statistics handle an empty data file without inventing a refresh date"
+        "Sector data statistics handle an empty database without inventing a refresh date"
     );
     var overview = await emptyProvider.GetRequiredService<MapDataService>().GetOverviewAsync();
     Check(
         overview.Sectors.Count == 0 && overview.Columns > 0 && overview.Rows > 0,
-        "Empty data file has usable atlas bounds"
+        "Empty database has usable atlas bounds"
     );
 }
-
-// The empty-file checks above read their own data file.
-commands.Reads = 0;
-Console.WriteLine("Map overview, sector details and empty data file checks passed.");
+Console.WriteLine("Database-driven map overview, sector details and empty database checks passed.");
 
 var search = provider.GetRequiredService<ISearchService>();
 var results = await search.SearchAsync("  REGina  ");
@@ -1215,7 +1232,7 @@ using (var cancellation = new CancellationTokenSource())
 }
 Check(
     commands.Reads == 0,
-    "Search, map and selection perform no SQL after initialization, even with the data file gone"
+    "Search, map and selection perform no SQL after initialization, even with database unavailable"
 );
 Console.WriteLine(
     "Shared startup catalogue, concurrent initialization, search, snapshot isolation and zero request-time SQL checks passed."
@@ -1539,12 +1556,12 @@ Check(
 );
 
 var tradingSelections = new MTUAssistant.Services.TradingSelectionState();
-var firstSelections = tradingSelections.ForCampaign("first-campaign");
+var firstSelections = tradingSelections.ForCampaign(1);
 firstSelections.BuyingTravellerId = 12;
 firstSelections.BuyingMode = "Streetwise";
 firstSelections.SellingTravellerId = 34;
 Check(
-    tradingSelections.ForCampaign("first-campaign")
+    tradingSelections.ForCampaign(1)
         is {
             BuyingTravellerId: 12,
             BuyingMode: "Streetwise",
@@ -1554,7 +1571,7 @@ Check(
     "Both trade panel selections survive returning to the campaign independently"
 );
 Check(
-    tradingSelections.ForCampaign("second-campaign")
+    tradingSelections.ForCampaign(2)
         is {
             BuyingTravellerId: 0,
             BuyingMode: "Broker",
@@ -1564,13 +1581,12 @@ Check(
     "Trade selections are isolated by campaign"
 );
 Check(
-    new MTUAssistant.Services.TradingSelectionState()
-        .ForCampaign("first-campaign")
-        .BuyingTravellerId == 0,
+    new MTUAssistant.Services.TradingSelectionState().ForCampaign(1).BuyingTravellerId == 0,
     "Trade selections are isolated by user session"
 );
 var brokerExample = new Character(
     0,
+    1,
     "",
     "Broker",
     "",
@@ -1685,83 +1701,180 @@ Check(
     "No active Traveller cannot supply a trading DM"
 );
 
-// Equipment: fractional ranges, Tech Level variants, protections, and what each character carries.
-using (var rangeData = new TestData("Equipment"))
+// Character naming must preserve existing player and NPC data in both directions.
+using (var renameConnection = new SqliteConnection("Data Source=:memory:"))
 {
-    // The catalogue is in core-data.dat; the Traveller and what they carry are in the campaign
-    // file.
-    await using (var core = rangeData.Core.Write())
+    await renameConnection.OpenAsync();
+    var options = new DbContextOptionsBuilder<MtuDbContext>().UseSqlite(renameConnection).Options;
+    await using var renameDb = new MtuDbContext(options);
+    var migrator = renameDb.GetService<IMigrator>();
+    const string previous = "20261103023637_PatronsAndEnemies";
+    await migrator.MigrateAsync(previous);
+    await renameDb.Database.ExecuteSqlRawAsync(
+        """
+        INSERT INTO Campaigns (Id, Name, Day, Year, IsActive) VALUES (1, 'Rename fixture', 1, 1105, 1);
+        INSERT INTO Travellers (Id, CampaignId, PlayerName, TravellerName, Race, Upp, TermsServed, HighestNavalRank, HighestScoutRank, NaturalDr, Inactive, IsNpc, TokenImage)
+          VALUES (1, 1, 'Player', 'Player character', 'Human', '777777', 'Navy 2', 2, 0, 1, 1, 0, X'89504E470D0A1A0A'),
+                 (2, 1, '', 'NPC character', 'Vargr', '888888', 'Scout 1', 0, 1, 2, 0, 1, X'89504E470D0A1A0A');
+        INSERT INTO PatronsAndEnemies (TravellerId, Occupation, Gender, Quirks1, Quirks2, SkillLevel) VALUES (2, 'Fixer', 'Female', 'Alert', 'Quiet', 3);
+        INSERT INTO TravellerSkills (Id, TravellerId, Name, Level) VALUES (1, 1, 'Broker', 2), (2, 2, 'Streetwise', 3);
+        INSERT INTO Equipment (Id, Kind, Name, Protection, Tl, Rad, Kg, Cost, RequiredSkill, Range, Damage, Magazine, MagCost, Traits, Notes)
+          VALUES (1, 1, 'Fixture rifle', 0, 8, 0, '4', '500', '', 100, '3D', '20', '10', 'Auto 2', 'Preserve');
+        INSERT INTO TravellerEquipment (TravellerId, EquipmentId, Quantity, Equipped, Scope, TargetingSystem, LaserSight, HolographicSight, Fof, Phud, SmartTracker)
+          VALUES (1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1), (2, 1, 3, 1, 1, 1, 1, 1, 1, 1, 1);
+        """
+    );
+    for (var pass = 0; pass < 2; pass++)
     {
-        core.Equipment.AddRange(
-            new EquipmentItem
-            {
-                Id = 1,
-                Kind = EquipmentKind.Weapon,
-                Name = "Test rifle",
-                Tl = 7,
-                Kg = 4.5m,
-                Cost = 500,
-                RequiredSkill = "",
-                Range = 150.5,
-                Damage = "3D",
-                Magazine = "20",
-                MagCost = 10,
-                Traits = "Auto 2",
-                Notes = "Keep these notes",
-            },
-            new EquipmentItem
-            {
-                Id = 2,
-                Kind = EquipmentKind.Armour,
-                Name = "Test armour",
-                Protection = 8,
-                Tl = 10,
-                Rad = 5,
-                Kg = 2.5m,
-                Cost = 100,
-                RequiredSkill = "Vacc Suit 0",
-                Notes = "Keep armour notes",
-            }
+        await migrator.MigrateAsync();
+        var characters = new CharacterService(renameDb);
+        var player = (await characters.ListAsync(1)).Single();
+        var npc = (await new NpcService(renameDb, characters).ListAsync(1)).Single();
+        Check(
+            player.Id == 1
+                && player.Name == "Player character"
+                && player.Inactive
+                && CareerRules.Summary(player.Career) == "Navy 2"
+                && CareerRules.HighestRank(player.Career, "Navy") == 2
+                && CareerRules.HighestRank(npc.Character.Career, "Scout") == 1
+                && player.TokenImage is { Length: 8 }
+                && player.Skills!.Single() is { Id: 1, Name: "Broker", Level: 2 },
+            "Rename preserves player details and skills"
         );
-        await core.SaveChangesAsync();
+        Check(
+            npc.Character.Id == 2
+                && npc.Character.IsNpc
+                && npc.Character.Name == "NPC character"
+                && npc.Occupation == "Fixer"
+                && npc.Gender == "Female"
+                && npc.Quirks1 == "Alert"
+                && npc.Quirks2 == "Quiet"
+                && npc.SkillLevel == NpcSkillLevel.Practitioner
+                && npc.Character.Skills!.Single().Level == 3,
+            "Rename preserves NPC profile and skills"
+        );
+        foreach (var id in new[] { 1, 2 })
+        {
+            var equipment = (
+                await new EquipmentService(renameDb).ListDetailsForCharacterAsync(1, id)
+            ).Single();
+            Check(
+                equipment.Quantity == id + 1
+                    && equipment.Equipped
+                    && equipment.Scope
+                    && equipment.TargetingSystem
+                    && equipment.LaserSight
+                    && equipment.HolographicSight
+                    && equipment.Fof
+                    && equipment.Phud
+                    && equipment.SmartTracker,
+                "Rename preserves quantities, equipped state, and every attachment"
+            );
+        }
+        Check(
+            await renameDb
+                .Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM pragma_foreign_key_check")
+                .SingleAsync() == 0,
+            "Renamed foreign keys remain valid"
+        );
+        Check(
+            await renameDb
+                .Database.SqlQueryRaw<int>(
+                    "SELECT COUNT(*) AS Value FROM sqlite_master WHERE type='table' AND name IN ('Travellers','TravellerSkills','TravellerEquipment','PatronsAndEnemies')"
+                )
+                .SingleAsync() == 0,
+            "Only new character table names remain"
+        );
+        if (pass == 0)
+        {
+            await migrator.MigrateAsync(previous);
+            Check(
+                await renameDb
+                    .Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM Travellers")
+                    .SingleAsync() == 2,
+                "Rollback preserves both characters under original names"
+            );
+        }
     }
-    await using (var campaign = rangeData.Campaign.Write())
-    {
-        campaign.Characters.Add(
-            new CharacterEntity
-            {
-                Id = 1,
-                Name = "Test Traveller",
-                Upp = "777777",
-            }
-        );
-        campaign.CharacterEquipment.AddRange(
-            new CharacterEquipmentEntity { CharacterId = 1, EquipmentId = 1 },
-            new CharacterEquipmentEntity { CharacterId = 1, EquipmentId = 2 }
-        );
-        await campaign.SaveChangesAsync();
-    }
-    var variantStore = rangeData.Equipment;
-    // Nothing is kept between calls, so a fresh service stands in for coming back later.
-    EquipmentService ReopenedEquipment() => new(rangeData.Core, rangeData.Campaign);
-    var migratedEquipment = await variantStore.ListForCharacterAsync(1);
+    await renameDb.Database.ExecuteSqlRawAsync("DELETE FROM Characters WHERE Id=2");
+    Check(
+        !await renameDb.NPCs.AnyAsync()
+            && await renameDb.CharacterSkills.CountAsync() == 1
+            && await renameDb.CharacterEquipment.CountAsync() == 1,
+        "Renamed character deletion cascades through NPC profile, skills and equipment"
+    );
+}
+
+// Upgrade an existing numeric Terms Served value without losing Traveller skills or token.
+using (var termsConnection = new SqliteConnection("Data Source=:memory:"))
+{
+    await termsConnection.OpenAsync();
+    var termsOptions = new DbContextOptionsBuilder<MtuDbContext>()
+        .UseSqlite(termsConnection)
+        .Options;
+    await using var termsDb = new MtuDbContext(termsOptions);
+    var termsMigrator = termsDb.GetService<IMigrator>();
+    await termsMigrator.MigrateAsync("20261102103310_TravellerToken");
+    await termsDb.Database.ExecuteSqlRawAsync(
+        "INSERT INTO Campaigns (Id, Name, Day, Year, IsActive) VALUES (1, 'Old', 1, 1105, 1)"
+    );
+    await termsDb.Database.ExecuteSqlRawAsync(
+        "INSERT INTO Travellers (Id, CampaignId, PlayerName, TravellerName, Race, Upp, TermsServed, HighestNavalRank, HighestScoutRank, NaturalDr, TokenImage) VALUES (1, 1, 'P', 'T', '', '', 3, 0, 0, 0, X'89504E470D0A1A0A')"
+    );
+    await termsDb.Database.ExecuteSqlRawAsync(
+        "INSERT INTO TravellerSkills (Id, TravellerId, Name, Level) VALUES (1, 1, 'Pilot', 2)"
+    );
+    await termsMigrator.MigrateAsync();
+    var upgraded = (await new CharacterService(termsDb).ListAsync(1)).Single();
+    Check(!upgraded.Inactive, "Existing Travellers default to active after migration");
+    Check(
+        CareerRules.Summary(upgraded.Career) == "Unknown 3"
+            && upgraded.TokenImage is { Length: 8 }
+            && upgraded.Skills!.Single() is { Name: "Pilot", Level: 2 },
+        "Terms migrations turn a numeric value into that many terms and keep token and skills"
+    );
+}
+
+// Migrate numeric text ranges to REAL without losing item details or assignments.
+using (var rangeConnection = new SqliteConnection("Data Source=:memory:"))
+{
+    await rangeConnection.OpenAsync();
+    var rangeOptions = new DbContextOptionsBuilder<MtuDbContext>()
+        .UseSqlite(rangeConnection)
+        .Options;
+    await using var rangeDb = new MtuDbContext(rangeOptions);
+    var rangeMigrator = rangeDb.GetService<IMigrator>();
+    await rangeMigrator.MigrateAsync("20261102214045_Equipment");
+    await rangeDb.Database.ExecuteSqlRawAsync(
+        """
+        INSERT INTO Campaigns (Id, Name, Day, Year, IsActive) VALUES (1, 'Range migration', 1, 1105, 1);
+        INSERT INTO Travellers (Id, CampaignId, PlayerName, TravellerName, Race, Upp, TermsServed, HighestNavalRank, HighestScoutRank, NaturalDr, Inactive)
+            VALUES (1, 1, '', 'Test Traveller', '', '777777', '0', 0, 0, 0, 0);
+        INSERT INTO Equipment (Id, Kind, Name, Protection, Tl, Rad, Kg, Cost, RequiredSkill, Range, Damage, Magazine, MagCost, Traits, Notes)
+            VALUES (1, 1, 'Test rifle', 0, 7, 0, '4.5', '500', '', '150.5', '3D', '20', '10', 'Auto 2', 'Keep these notes'),
+                   (2, 0, 'Test armour', 8, 10, 5, '2.5', '100', 'Vacc Suit 0', '', '', '', '0', '', 'Keep armour notes');
+        INSERT INTO TravellerEquipment (TravellerId, EquipmentId) VALUES (1, 1), (1, 2);
+        """
+    );
+    await rangeMigrator.MigrateAsync();
+    var migratedEquipment = await new EquipmentService(rangeDb).ListForCharacterAsync(1, 1);
     Check(
         migratedEquipment.Count == 2
             && migratedEquipment.Single(e => e.Id == 1)
                 is { Range: 150.5, Damage: "3D", Magazine: "20", Notes: "Keep these notes" }
             && migratedEquipment.Single(e => e.Id == 2)
                 is { Range: 0, Protection: 8, Notes: "Keep armour notes" },
-        "Fractional numeric ranges, armour and Traveller assignments are stored"
+        "Range migration preserves fractional numeric ranges, armour and Traveller assignments"
     );
-    await using (var core = rangeData.Core.Read())
-        Check(
-            await core
-                .Database.SqlQueryRaw<string>(
-                    "SELECT type AS Value FROM pragma_table_info('Equipment') WHERE name = 'Range'"
-                )
-                .SingleAsync() == "REAL",
-            "Range column has numeric SQLite affinity"
-        );
+    Check(
+        await rangeDb
+            .Database.SqlQueryRaw<string>(
+                "SELECT type AS Value FROM pragma_table_info('Equipment') WHERE name = 'Range'"
+            )
+            .SingleAsync() == "REAL",
+        "Range column has numeric SQLite affinity"
+    );
+    var variantStore = new EquipmentService(rangeDb);
     var highTechArmour = await variantStore.SaveAsync(
         new EquipmentItem
         {
@@ -1809,17 +1922,17 @@ using (var rangeData = new TestData("Equipment"))
             ),
         "Equipment catalogue sorts Name then TL and allows TL variants"
     );
-    await variantStore.AddToCharacterAsync(1, highTechArmour.Id);
-    await variantStore.AddToCharacterAsync(1, lowTechArmour.Id);
+    await variantStore.AddToCharacterAsync(1, 1, highTechArmour.Id);
+    await variantStore.AddToCharacterAsync(1, 1, lowTechArmour.Id);
     Check(
-        (await variantStore.ListForCharacterAsync(1))
+        (await variantStore.ListForCharacterAsync(1, 1))
             .Where(e => e.Kind == EquipmentKind.Armour)
             .Select(e => e.Tl)
             .SequenceEqual(new[] { 9, 10, 12 }),
         "Traveller equipment table sorts same-name TL variants"
     );
     Check(
-        (await rangeData.Characters.ListAsync())
+        (await new CharacterService(rangeDb).ListAsync(1))
             .Single()
             .Equipment!.Where(e => e.Kind == EquipmentKind.Armour)
             .Select(e => e.Tl)
@@ -1854,8 +1967,7 @@ using (var rangeData = new TestData("Equipment"))
     await variantStore.SaveAsync(highTechArmour);
     try
     {
-        await using var duplicateDb = rangeData.Core.Write();
-        await duplicateDb.Database.ExecuteSqlRawAsync(
+        await rangeDb.Database.ExecuteSqlRawAsync(
             """
             INSERT INTO Equipment (Kind, Name, Protection, Tl, Rad, Kg, Cost, RequiredSkill, Range, Damage, Magazine, MagCost, Traits, Notes)
             SELECT Kind, Name, Protection, Tl, Rad, Kg, Cost, RequiredSkill, Range, Damage, Magazine, MagCost, Traits, Notes FROM Equipment WHERE Id = 2;
@@ -1871,7 +1983,7 @@ using (var rangeData = new TestData("Equipment"))
             && e.ProtectionP is null
             && e.ProtectionK is null
         ),
-        "Equipment saved without optional protections has none"
+        "Existing equipment defaults optional protections to null during migration"
     );
     var damageArmour = highTechArmour.Copy();
     damageArmour.Protection = 8;
@@ -1880,10 +1992,11 @@ using (var rangeData = new TestData("Equipment"))
     damageArmour.ProtectionP = 0;
     damageArmour.ProtectionK = 6;
     await variantStore.SaveAsync(damageArmour);
+    await using (var reopenedProtectionDb = new MtuDbContext(rangeOptions))
     {
-        var restored = (await ReopenedEquipment().ListForCharacterAsync(1)).Single(e =>
-            e.Id == highTechArmour.Id
-        );
+        var restored = (
+            await new EquipmentService(reopenedProtectionDb).ListForCharacterAsync(1, 1)
+        ).Single(e => e.Id == highTechArmour.Id);
         Check(
             restored
                 is {
@@ -1907,8 +2020,9 @@ using (var rangeData = new TestData("Equipment"))
         damageArmour.ProtectionK =
             null;
     await variantStore.SaveAsync(damageArmour);
+    await using (var reopenedProtectionDb = new MtuDbContext(rangeOptions))
     {
-        var cleared = (await ReopenedEquipment().ListAsync()).Single(e =>
+        var cleared = (await new EquipmentService(reopenedProtectionDb).ListAsync()).Single(e =>
             e.Id == highTechArmour.Id
         );
         Check(
@@ -1957,7 +2071,7 @@ using (var rangeData = new TestData("Equipment"))
             && cleanWeapon.ProtectionK is null,
         "Weapon saves clear armour-only protection fields"
     );
-    var defaultLoadout = await variantStore.ListDetailsForCharacterAsync(1);
+    var defaultLoadout = await variantStore.ListDetailsForCharacterAsync(1, 1);
     Check(
         defaultLoadout.All(e =>
             e.Quantity == 1
@@ -1969,11 +2083,11 @@ using (var rangeData = new TestData("Equipment"))
             && !e.Phud
             && !e.SmartTracker
         ),
-        "Equipment assigned without options has quantity one and no attachments"
+        "Migration gives existing equipped items quantity one and no attachments"
     );
     Check(
         defaultLoadout.All(e => !e.Equipped),
-        "Equipment assigned without options is not worn or equipped"
+        "Existing equipment migrates to unchecked worn/equipped status"
     );
     var configuredRifle = defaultLoadout.Single(e => e.Equipment.Id == 1).Copy();
     configuredRifle.Quantity = 3;
@@ -1986,11 +2100,12 @@ using (var rangeData = new TestData("Equipment"))
         configuredRifle.Phud =
         configuredRifle.SmartTracker =
             true;
-    await variantStore.SaveCharacterDetailsAsync(1, configuredRifle);
+    await variantStore.SaveCharacterDetailsAsync(1, 1, configuredRifle);
+    await using (var reopenedOptionsDb = new MtuDbContext(rangeOptions))
     {
-        var restored = (await ReopenedEquipment().ListDetailsForCharacterAsync(1)).Single(e =>
-            e.Equipment.Id == 1
-        );
+        var restored = (
+            await new EquipmentService(reopenedOptionsDb).ListDetailsForCharacterAsync(1, 1)
+        ).Single(e => e.Equipment.Id == 1);
         Check(
             restored.Quantity == 3
                 && restored.Scope
@@ -2010,11 +2125,12 @@ using (var rangeData = new TestData("Equipment"))
             "Attachment summary is brief and preserves catalogue traits"
         );
     }
-    await variantStore.SetEquippedAsync(1, 1, false);
+    await variantStore.SetEquippedAsync(1, 1, 1, false);
+    await using (var reopenedEquippedDb = new MtuDbContext(rangeOptions))
     {
-        var unequipped = (await ReopenedEquipment().ListDetailsForCharacterAsync(1)).Single(e =>
-            e.Equipment.Id == 1
-        );
+        var unequipped = (
+            await new EquipmentService(reopenedEquippedDb).ListDetailsForCharacterAsync(1, 1)
+        ).Single(e => e.Equipment.Id == 1);
         Check(
             !unequipped.Equipped
                 && unequipped.Quantity == 3
@@ -2023,14 +2139,18 @@ using (var rangeData = new TestData("Equipment"))
             "Unequipping persists without changing quantity or attachments"
         );
     }
-    await variantStore.SetEquippedAsync(1, 1, true);
-    await variantStore.SetEquippedAsync(1, 2, true);
-    var stillEquipped = (await variantStore.ListDetailsForCharacterAsync(1))
+    await variantStore.SetEquippedAsync(1, 1, 1, true);
+    await variantStore.SetEquippedAsync(1, 1, 2, true);
+    var stillEquipped = (await variantStore.ListDetailsForCharacterAsync(1, 1))
         .Single(e => e.Equipment.Id == 1)
         .Copy();
-    await variantStore.SaveCharacterDetailsAsync(1, stillEquipped);
+    await variantStore.SaveCharacterDetailsAsync(1, 1, stillEquipped);
+    await using (var reopenedEquippedDb = new MtuDbContext(rangeOptions))
     {
-        var equipped = await ReopenedEquipment().ListDetailsForCharacterAsync(1);
+        var equipped = await new EquipmentService(reopenedEquippedDb).ListDetailsForCharacterAsync(
+            1,
+            1
+        );
         Check(
             equipped.Single(e => e.Equipment.Id == 1).Equipped
                 && equipped.Single(e => e.Equipment.Id == 2).Equipped,
@@ -2039,20 +2159,23 @@ using (var rangeData = new TestData("Equipment"))
     }
     try
     {
-        await variantStore.SetEquippedAsync(int.MaxValue, 1, false);
-        throw new Exception("Equipped update for an unknown character accepted");
+        await variantStore.SetEquippedAsync(int.MaxValue, 1, 1, false);
+        throw new Exception("Cross-campaign equipped update accepted");
     }
     catch (ArgumentException) { }
     try
     {
-        await variantStore.SetEquippedAsync(1, int.MaxValue, true);
+        await variantStore.SetEquippedAsync(1, 1, int.MaxValue, true);
         throw new Exception("Missing equipment equipped update accepted");
     }
     catch (ArgumentException) { }
-    var optionsTravellers = rangeData.Characters;
-    await optionsTravellers.SaveAsync(new Character(0, "", "Options Other", "", "777777", 0));
-    var optionsOther = (await optionsTravellers.ListAsync()).Single(t => t.Name == "Options Other");
+    var optionsTravellers = new CharacterService(rangeDb);
+    await optionsTravellers.SaveAsync(new Character(0, 1, "", "Options Other", "", "777777", 0));
+    var optionsOther = (await optionsTravellers.ListAsync(1)).Single(t =>
+        t.Name == "Options Other"
+    );
     await variantStore.AddToCharacterAsync(
+        1,
         optionsOther.Id,
         new CharacterEquipmentDetails
         {
@@ -2061,13 +2184,15 @@ using (var rangeData = new TestData("Equipment"))
             Scope = true,
         }
     );
-    var otherLoadout = (await variantStore.ListDetailsForCharacterAsync(optionsOther.Id)).Single();
+    var otherLoadout = (
+        await variantStore.ListDetailsForCharacterAsync(1, optionsOther.Id)
+    ).Single();
     Check(
         otherLoadout.Quantity == 2
             && !otherLoadout.Equipped
             && otherLoadout.AttachmentSummary == "Scope"
             && !otherLoadout.IntelligentWeapon
-            && (await variantStore.ListDetailsForCharacterAsync(1))
+            && (await variantStore.ListDetailsForCharacterAsync(1, 1))
                 .Single(e => e.Equipment.Id == 1)
                 .Quantity == 3,
         "Quantity and attachments are independent per Traveller"
@@ -2076,7 +2201,7 @@ using (var rangeData = new TestData("Equipment"))
     cancelledOptions.Quantity = 99;
     cancelledOptions.SmartTracker = true;
     Check(
-        (await variantStore.ListDetailsForCharacterAsync(optionsOther.Id)).Single().Quantity == 2
+        (await variantStore.ListDetailsForCharacterAsync(1, optionsOther.Id)).Single().Quantity == 2
             && !otherLoadout.SmartTracker,
         "Editing a copy does not save changes before confirmation"
     );
@@ -2086,15 +2211,15 @@ using (var rangeData = new TestData("Equipment"))
         invalidQuantity.Quantity = quantity;
         try
         {
-            await variantStore.SaveCharacterDetailsAsync(optionsOther.Id, invalidQuantity);
+            await variantStore.SaveCharacterDetailsAsync(1, optionsOther.Id, invalidQuantity);
             throw new Exception("Invalid equipped quantity accepted");
         }
         catch (ArgumentException) { }
     }
     try
     {
-        await variantStore.SaveCharacterDetailsAsync(int.MaxValue, configuredRifle);
-        throw new Exception("Options edit for an unknown character accepted");
+        await variantStore.SaveCharacterDetailsAsync(int.MaxValue, 1, configuredRifle);
+        throw new Exception("Cross-campaign options edit accepted");
     }
     catch (ArgumentException) { }
     var melee = await variantStore.SaveAsync(
@@ -2110,21 +2235,25 @@ using (var rangeData = new TestData("Equipment"))
     {
         await variantStore.AddToCharacterAsync(
             1,
+            1,
             new CharacterEquipmentDetails { Equipment = melee, Scope = true }
         );
         throw new Exception("Melee attachments accepted");
     }
     catch (ArgumentException) { }
     Check(
-        !(await variantStore.ListForCharacterAsync(1)).Any(e => e.Id == melee.Id),
+        !(await variantStore.ListForCharacterAsync(1, 1)).Any(e => e.Id == melee.Id),
         "Invalid equipped options do not add an assignment"
     );
     await variantStore.AddToCharacterAsync(
         1,
+        1,
         new CharacterEquipmentDetails { Equipment = melee, Quantity = 4 }
     );
     Check(
-        (await variantStore.ListDetailsForCharacterAsync(1)).Single(e => e.Equipment.Id == melee.Id)
+        (await variantStore.ListDetailsForCharacterAsync(1, 1)).Single(e =>
+            e.Equipment.Id == melee.Id
+        )
             is {
                 Quantity: 4,
                 SupportsAttachments: false,
@@ -2143,25 +2272,26 @@ using (var rangeData = new TestData("Equipment"))
     {
         await variantStore.SaveCharacterDetailsAsync(
             1,
+            1,
             new CharacterEquipmentDetails { Equipment = forgedArmour, LaserSight = true }
         );
         throw new Exception("Armour attachments accepted via forged category");
     }
     catch (ArgumentException) { }
     otherLoadout.Scope = false;
-    await variantStore.SaveCharacterDetailsAsync(optionsOther.Id, otherLoadout);
+    await variantStore.SaveCharacterDetailsAsync(1, optionsOther.Id, otherLoadout);
     Check(
-        (await variantStore.ListDetailsForCharacterAsync(optionsOther.Id)).Single()
+        (await variantStore.ListDetailsForCharacterAsync(1, optionsOther.Id)).Single()
             is { Quantity: 2, AttachmentSummary: "", Scope: false },
         "Attachment options can be cleared"
     );
-    var npcTravellers = rangeData.Characters;
-    var npcStore = rangeData.Npcs;
-    var playerCountBeforeNpc = (await npcTravellers.ListAsync()).Count;
-    var mailBeforeNpc = await npcTravellers.MailModifiersAsync();
-    var stewardBeforeNpc = await npcTravellers.StewardModifierAsync();
+    var npcTravellers = new CharacterService(rangeDb);
+    var npcStore = new NpcService(rangeDb, npcTravellers);
+    var playerCountBeforeNpc = (await npcTravellers.ListAsync(1)).Count;
+    var mailBeforeNpc = await npcTravellers.MailModifiersAsync(1);
+    var stewardBeforeNpc = await npcTravellers.StewardModifierAsync(1);
     var tradeBeforeNpc = CharacterService.TradingModifier(
-        await npcTravellers.ListAsync(),
+        await npcTravellers.ListAsync(1),
         "Broker"
     );
     var npcToken = Convert.FromBase64String(
@@ -2169,14 +2299,14 @@ using (var rangeData = new TestData("Equipment"))
     );
     await npcStore.SaveAsync(
         new Npc(
-            new Character(0, "", " Zana ", " Human ", "", 0, TokenImage: npcToken),
+            new Character(0, 1, "", " Zana ", " Human ", "", 0, TokenImage: npcToken),
             " Broker ",
             " Female ",
             " Always smiling ",
             " Counts every credit "
         )
     );
-    var npc = (await npcStore.ListAsync()).Single();
+    var npc = (await npcStore.ListAsync(1)).Single();
     Check(
         npc
             is {
@@ -2191,13 +2321,14 @@ using (var rangeData = new TestData("Equipment"))
     );
     await npcStore.SaveAsync(npc with { Character = npc.Character with { Upp = "a98765" } });
     Check(
-        (await npcStore.ListAsync()).Single().Character.Upp == "A98765",
+        (await npcStore.ListAsync(1)).Single().Character.Upp == "A98765",
         "Patron/enemy UPP is uppercase"
     );
     await npcStore.SaveAsync(npc with { Character = npc.Character with { Upp = "FFFFFF" } });
-    await npcTravellers.SaveSkillAsync(new CharacterSkill(0, npc.Character.Id, "Steward", 5));
-    await npcTravellers.SaveSkillAsync(new CharacterSkill(0, npc.Character.Id, "Broker", 5));
+    await npcTravellers.SaveSkillAsync(1, new CharacterSkill(0, npc.Character.Id, "Steward", 5));
+    await npcTravellers.SaveSkillAsync(1, new CharacterSkill(0, npc.Character.Id, "Broker", 5));
     await variantStore.AddToCharacterAsync(
+        1,
         npc.Character.Id,
         new CharacterEquipmentDetails
         {
@@ -2209,74 +2340,73 @@ using (var rangeData = new TestData("Equipment"))
     );
     foreach (var skillRating in Enum.GetValues<NpcSkillLevel>())
     {
-        npc = (await npcStore.ListAsync()).Single();
+        npc = (await npcStore.ListAsync(1)).Single();
         await npcStore.SaveAsync(npc with { SkillLevel = skillRating });
         Check(
-            (await npcStore.ListAsync()).Single().SkillLevel == skillRating,
+            (await npcStore.ListAsync(1)).Single().SkillLevel == skillRating,
             "All NPC skill levels persist without generating skills"
         );
     }
+    await using (var reopenedNpcDb = new MtuDbContext(rangeOptions))
     {
         var restoredNpc = (
-            await new NpcService(
-                rangeData.Campaign,
-                rangeData.Core,
-                new CharacterService(rangeData.Campaign, rangeData.Core)
-            ).ListAsync()
+            await new NpcService(reopenedNpcDb, new CharacterService(reopenedNpcDb)).ListAsync(1)
         ).Single();
         Check(
             restoredNpc.Character.TokenImage!.SequenceEqual(npcToken)
                 && restoredNpc.Character.Skills!.Count == 2
                 && restoredNpc.Character.Equipment!.Single().Id == 1,
-            "NPC token, shared skills and equipment summaries persist"
+            "NPC token, shared skills and equipment summaries persist across contexts"
         );
         Check(
-            (await ReopenedEquipment().ListDetailsForCharacterAsync(npc.Character.Id)).Single()
+            (
+                await new EquipmentService(reopenedNpcDb).ListDetailsForCharacterAsync(
+                    1,
+                    npc.Character.Id
+                )
+            ).Single()
                 is { Quantity: 2, Scope: true, Equipped: true },
             "NPC equipment reuses quantity, attachments and equipped state"
         );
     }
     Check(
-        (await npcTravellers.ListAsync()).Count == playerCountBeforeNpc,
-        "Patrons and enemies are separate from player Travellers"
+        (await npcTravellers.ListAsync(1)).Count == playerCountBeforeNpc
+            && (await npcStore.ListAsync(int.MaxValue)).Count == 0,
+        "Patrons and enemies are separate from player Travellers and other campaigns"
     );
     Check(
-        await npcTravellers.MailModifiersAsync() == mailBeforeNpc
-            && (await npcTravellers.StewardModifierAsync()).Value == stewardBeforeNpc.Value
+        await npcTravellers.MailModifiersAsync(1) == mailBeforeNpc
+            && (await npcTravellers.StewardModifierAsync(1)).Value == stewardBeforeNpc.Value
             && CharacterService.TradingModifier(
-                (await npcTravellers.ListAsync()).Append(
-                    (await npcStore.ListAsync()).Single().Character
+                (await npcTravellers.ListAsync(1)).Append(
+                    (await npcStore.ListAsync(1)).Single().Character
                 ),
                 "Broker"
             ) == tradeBeforeNpc,
         "NPC ranks, characteristics and skills never affect party transport or trading modifiers"
     );
-    var npcCampaigns = rangeData.Campaigns;
-    var npcHomeCampaign = rangeData.Campaign.Key;
-    // A new campaign is a new data file, and becomes the one in use.
-    await npcCampaigns.SaveAsync(
-        new Campaign("", "NPC other campaign", 1, 1105, null, null, false)
-    );
+    var npcCampaigns = new CampaignService(rangeDb);
+    await npcCampaigns.SaveAsync(new Campaign(0, "NPC other campaign", 1, 1105, null, null, false));
     var npcOtherCampaign = (await npcCampaigns.ListAsync()).Single(c =>
         c.Name == "NPC other campaign"
     );
-    Check(
-        npcOtherCampaign.IsActive && (await npcStore.ListAsync()).Count == 0,
-        "Patrons and enemies are not seen from another campaign"
-    );
     try
     {
-        await npcStore.SaveAsync(npc);
+        await npcStore.SaveAsync(
+            npc with
+            {
+                Character = npc.Character with { CampaignId = npcOtherCampaign.Id },
+            }
+        );
         throw new Exception("Cross-campaign NPC edit accepted");
     }
     catch (ArgumentException) { }
     try
     {
-        await npcStore.DeleteAsync(npc.Character.Id);
+        await npcStore.DeleteAsync(npcOtherCampaign.Id, npc.Character.Id);
         throw new Exception("Cross-campaign NPC deletion accepted");
     }
     catch (ArgumentException) { }
-    await npcCampaigns.ActivateAsync(npcHomeCampaign);
     try
     {
         await npcStore.SaveAsync(npc with { Character = npc.Character with { Id = 1 } });
@@ -2291,7 +2421,7 @@ using (var rangeData = new TestData("Equipment"))
     catch (InvalidOperationException) { }
     try
     {
-        await npcTravellers.DeleteAsync(npc.Character.Id);
+        await npcTravellers.DeleteAsync(1, npc.Character.Id);
         throw new Exception("NPC deleted through player service");
     }
     catch (InvalidOperationException) { }
@@ -2301,35 +2431,34 @@ using (var rangeData = new TestData("Equipment"))
         throw new Exception("Invalid NPC skill level accepted");
     }
     catch (ArgumentException) { }
-    await npcStore.DeleteAsync(npc.Character.Id);
-    await using (var campaign = rangeData.Campaign.Read())
-    await using (var core = rangeData.Core.Read())
-        Check(
-            !await campaign.NPCs.AnyAsync(p => p.CharacterId == npc.Character.Id)
-                && !await campaign.CharacterSkills.AnyAsync(p => p.CharacterId == npc.Character.Id)
-                && !await campaign.CharacterEquipment.AnyAsync(p =>
-                    p.CharacterId == npc.Character.Id
-                )
-                && await core.Equipment.AnyAsync(e => e.Id == 1),
-            "Deleting NPC cascades skills and equipment assignments while preserving catalogue"
-        );
-    await npcCampaigns.ActivateAsync(npcOtherCampaign.Key);
-    await npcStore.SaveAsync(new Npc(new Character(0, "", "Other patron", "", "777777", 0)));
-    await npcCampaigns.ActivateAsync(npcHomeCampaign);
-    await npcCampaigns.DeleteAsync(npcOtherCampaign.Key);
+    await npcStore.DeleteAsync(1, npc.Character.Id);
     Check(
-        !File.Exists(rangeData.Locations.CampaignPath(npcOtherCampaign.Key))
-            && rangeData.Campaign.Key == npcHomeCampaign
-            && !(await npcStore.ListAsync()).Any()
-            && (await npcTravellers.ListAsync()).Count == playerCountBeforeNpc,
+        !await rangeDb.NPCs.AnyAsync(p => p.CharacterId == npc.Character.Id)
+            && !await rangeDb.CharacterSkills.AnyAsync(p => p.CharacterId == npc.Character.Id)
+            && !await rangeDb.CharacterEquipment.AnyAsync(p => p.CharacterId == npc.Character.Id)
+            && await rangeDb.Equipment.AnyAsync(e => e.Id == 1),
+        "Deleting NPC cascades skills and equipment assignments while preserving catalogue"
+    );
+    await npcStore.SaveAsync(
+        new Npc(new Character(0, npcOtherCampaign.Id, "", "Other patron", "", "777777", 0))
+    );
+    await npcCampaigns.DeleteAsync(npcOtherCampaign.Id);
+    Check(
+        !await rangeDb.NPCs.AnyAsync()
+            && (await npcTravellers.ListAsync(1)).Count == playerCountBeforeNpc,
         "Deleting NPC campaign preserves other campaign Travellers"
     );
 }
 
-// Import a sector into charted-space.dat, then prove repeated refresh replaces metadata atomically.
-using (var importData = new TestData(campaign: null))
+// Upgrade an existing database, then prove repeated refresh replaces metadata atomically.
+using (var importConnection = new SqliteConnection("Data Source=:memory:"))
 {
-    var space = importData.Space;
+    await importConnection.OpenAsync();
+    var options = new DbContextOptionsBuilder<MtuDbContext>().UseSqlite(importConnection).Options;
+    await using var db = new MtuDbContext(options);
+    var migrator = db.GetService<IMigrator>();
+    await migrator.MigrateAsync("20261020100154_InitialCreate");
+    await migrator.MigrateAsync();
     var summary = new SectorSummary
     {
         X = -4,
@@ -2339,33 +2468,35 @@ using (var importData = new TestData(campaign: null))
     };
     var mock = new RefreshClient(summary);
     var reports = new List<TileRefreshProgress>();
-    var worker = new TileRefreshWorker(mock, new SectorImporter(space));
+    var worker = new TileRefreshWorker(mock, new SectorImporter(db));
     var progress = new InlineProgress<TileRefreshProgress>(reports.Add);
     await worker.RunAsync(progress);
-    int id;
-    await using (var db = space.Read())
-    {
-        id = (await db.Sectors.SingleAsync()).Id;
-        Check((await db.Borders.SingleAsync()).Color == "lightblue", "Stylesheet border colour");
-        var route = await db.Routes.SingleAsync();
-        Check(
-            route.Color == "#006600" && route.EndOffsetX == 1 && route.End == "0208",
-            "Route style and cross-sector offset"
-        );
-        Check(
-            (await db.Allegiances.SingleAsync()).ShortName == "Sword Worlds",
-            "Metadata allegiance fields"
-        );
-        Check((await db.Subsectors.SingleAsync()).Name == "Regina", "Metadata subsector name");
-    }
+    var sector = await db.Sectors.SingleAsync();
+    var id = sector.Id;
+    Check((await db.Borders.SingleAsync()).Color == "lightblue", "Stylesheet border colour");
+    var route = await db.Routes.SingleAsync();
+    Check(
+        route.Color == "#006600" && route.EndOffsetX == 1 && route.End == "0208",
+        "Route style and cross-sector offset"
+    );
+    Check(
+        (await db.Allegiances.SingleAsync()).ShortName == "Sword Worlds",
+        "Metadata allegiance fields"
+    );
+    Check((await db.Subsectors.SingleAsync()).Name == "Regina", "Metadata subsector name");
     Check(
         reports.Last() is { Total: 1, Completed: 1, Failed: 0 },
         "Progress counts sectors, not images"
     );
-    var reloadContainer = importData.Provider;
+    db.ChangeTracker.Clear();
+    var reloadServices = new ServiceCollection();
+    reloadServices.AddDbContext<MtuDbContext>(o => o.UseSqlite(importConnection));
+    reloadServices.AddMtuCatalogue();
+    reloadServices.AddScoped<SectorDataService>();
+    using var reloadContainer = reloadServices.BuildServiceProvider();
     var reloadProvider = reloadContainer.GetRequiredService<SystemDataProvider>();
     await reloadProvider.InitializeAsync();
-    var sectorData = importData.SectorData;
+    var sectorData = reloadContainer.GetRequiredService<SectorDataService>();
     var importedStats = await sectorData.GetStatisticsAsync();
     Check(
         importedStats
@@ -2382,13 +2513,12 @@ using (var importData = new TestData(campaign: null))
             && importedStats.Milieus.SequenceEqual(new[] { "M1105" }),
         "Sector data statistics count all imported metadata and systems"
     );
-    await using (var db = space.Write())
-        await db.Systems.ExecuteUpdateAsync(setters =>
-            setters
-                .SetProperty(s => s.Uwp, "A000800-0")
-                .SetProperty(s => s.Pbg, "500")
-                .SetProperty(s => s.A, "SwCf")
-        );
+    await db.Systems.ExecuteUpdateAsync(setters =>
+        setters
+            .SetProperty(s => s.Uwp, "A000800-0")
+            .SetProperty(s => s.Pbg, "500")
+            .SetProperty(s => s.A, "SwCf")
+    );
     var persistedPopulation = (await sectorData.GetStatisticsAsync()).PopulationByMilieu.Single();
     Check(
         persistedPopulation.TotalPopulation == 500_000_000m
@@ -2410,13 +2540,11 @@ using (var importData = new TestData(campaign: null))
         );
     }
     await sectorData.RecordCompletedRefreshAsync(recordedTime.AddHours(1));
-    await using (var db = space.Read())
-        Check(
-            await db.SectorRefreshState.CountAsync() == 1
-                && (await sectorData.GetStatisticsAsync()).LastRefreshUtc
-                    == recordedTime.AddHours(1),
-            "New refresh overwrites singleton timestamp"
-        );
+    Check(
+        await db.SectorRefreshState.CountAsync() == 1
+            && (await sectorData.GetStatisticsAsync()).LastRefreshUtc == recordedTime.AddHours(1),
+        "New refresh overwrites singleton timestamp"
+    );
     var refreshService = new MTUAssistant.Services.TileRefreshService(
         worker,
         reloadProvider,
@@ -2450,51 +2578,44 @@ using (var importData = new TestData(campaign: null))
         "Failed refresh retains last completed timestamp"
     );
     mock.FailSectorList = false;
-    var campaignService = importData.Campaigns;
-    string CampaignPath(string key) => importData.Locations.CampaignPath(key);
-    // A fresh library and service read the user's folder again, as the app does when it starts.
-    CampaignService Restarted()
-    {
-        var library = new CampaignLibrary(importData.Locations);
-        library.EnsureCurrent();
-        return new CampaignService(library, new CampaignStore(library, importData.Locations));
-    }
-    await campaignService.SaveAsync(new Campaign("", "First Campaign", 1, 1105, id, "1910", false));
+    db.ChangeTracker.Clear();
+    var campaignService = new CampaignService(db);
+    await campaignService.SaveAsync(new Campaign(0, "First Campaign", 1, 1105, id, "1910", false));
     var firstCampaign = (await campaignService.ListAsync()).Single();
     Check(
         firstCampaign.IsActive
-            && firstCampaign.Key == "first-campaign"
-            && File.Exists(CampaignPath("first-campaign"))
             && firstCampaign.LocationSectorId == id
             && firstCampaign.LocationHex == "1910",
-        "New campaign is active with persistent location, in a data file named after it"
+        "New campaign is active with persistent location"
     );
-    await campaignService.AdjustDateAsync(firstCampaign.Key, -1);
+    await campaignService.AdjustDateAsync(firstCampaign.Id, -1);
     Check(
         (await campaignService.ListAsync()).Single() is { Day: 365, Year: 1104 },
         "Subtract one day crosses year"
     );
-    await campaignService.AdjustDateAsync(firstCampaign.Key, 7);
+    await campaignService.AdjustDateAsync(firstCampaign.Id, 7);
     Check(
         (await campaignService.ListAsync()).Single() is { Day: 7, Year: 1105 },
         "Add seven days crosses year"
     );
-    await campaignService.AdjustDateAsync(firstCampaign.Key, -7);
-    await campaignService.AdjustDateAsync(firstCampaign.Key, 1);
-    Check(
-        (await Restarted().ListAsync()).Single() is { Day: 1, Year: 1105 },
-        "Date adjustment persists across restarts"
-    );
+    await campaignService.AdjustDateAsync(firstCampaign.Id, -7);
+    await campaignService.AdjustDateAsync(firstCampaign.Id, 1);
+    await using (var dateReopened = new MtuDbContext(options))
+        Check(
+            (await new CampaignService(dateReopened).ListAsync()).Single()
+                is { Day: 1, Year: 1105 },
+            "Date adjustment persists across contexts"
+        );
     await campaignService.SaveAsync(firstCampaign with { Day = 1, Year = 1 });
     try
     {
-        await campaignService.AdjustDateAsync(firstCampaign.Key, -1);
+        await campaignService.AdjustDateAsync(firstCampaign.Id, -1);
         throw new Exception("Date before year one accepted");
     }
     catch (ArgumentException) { }
     await campaignService.SaveAsync(firstCampaign);
     await campaignService.SaveAsync(
-        new Campaign("", "Second Campaign", 365, 1106, null, null, false)
+        new Campaign(0, "Second Campaign", 365, 1106, null, null, false)
     );
     var campaignList = await campaignService.ListAsync();
     Check(
@@ -2503,75 +2624,49 @@ using (var importData = new TestData(campaign: null))
             && campaignList.Single(c => c.IsActive).Name == "Second Campaign",
         "Creating campaign switches active campaign"
     );
-    await campaignService.ActivateAsync(firstCampaign.Key);
+    await campaignService.ActivateAsync(firstCampaign.Id);
+    await using (var reopened = new MtuDbContext(options))
     {
-        var persisted = (await Restarted().ListAsync()).Single(c => c.IsActive);
+        var persisted = (await new CampaignService(reopened).ListAsync()).Single(c => c.IsActive);
         Check(
-            persisted.Key == firstCampaign.Key
+            persisted.Id == firstCampaign.Id
                 && persisted.Day == 1
                 && persisted.Year == 1105
                 && persisted.LocationHex == "1910",
-            "Active campaign survives restarting"
+            "Active campaign survives reopening"
         );
     }
     await campaignService.SaveAsync(firstCampaign with { Name = "Updated Campaign", Day = 100 });
-    var renamedCampaign = (await campaignService.ListAsync()).Single(c =>
-        c.Name == "Updated Campaign"
-    );
     Check(
-        renamedCampaign is { Key: "updated-campaign", Day: 100, IsActive: true }
-            && !File.Exists(CampaignPath(firstCampaign.Key))
-            && File.Exists(CampaignPath("updated-campaign")),
-        "Campaign editing preserves active status and renames the data file to match"
+        (await campaignService.ListAsync()).Single(c => c.Id == firstCampaign.Id)
+            is { Name: "Updated Campaign", Day: 100, IsActive: true },
+        "Campaign editing preserves active status"
     );
-    firstCampaign = renamedCampaign;
     try
     {
         await campaignService.SaveAsync(firstCampaign with { Day = 366 });
         throw new Exception("Invalid day accepted");
     }
     catch (ArgumentException) { }
-    var secondCampaign = (await campaignService.ListAsync()).Single(c =>
-        c.Key != firstCampaign.Key
+    var characterService = new CharacterService(db);
+    var secondCampaign = (await campaignService.ListAsync()).Single(c => c.Id != firstCampaign.Id);
+    await characterService.SaveAsync(
+        new Character(0, firstCampaign.Id, "Player", "Kira", "Human", "a98765", 4)
     );
-    // Each campaign is its own data file. The first campaign is the one in use; these run a
-    // piece of work with the second in use instead.
-    async Task<T> InSecond<T>(Func<Task<T>> work)
-    {
-        await campaignService.ActivateAsync(secondCampaign.Key);
-        try
-        {
-            return await work();
-        }
-        finally
-        {
-            await campaignService.ActivateAsync(firstCampaign.Key);
-        }
-    }
-    Task InSecondDo(Func<Task> work) =>
-        InSecond(async () =>
-        {
-            await work();
-            return 0;
-        });
-    var characterService = importData.Characters;
-    // Nothing is kept between calls, so a fresh service stands in for coming back later.
-    CharacterService ReopenedCharacters() => new(importData.Campaign, importData.Core);
-    EquipmentService ReopenedEquipment() => new(importData.Core, importData.Campaign);
-    await characterService.SaveAsync(new Character(0, "Player", "Kira", "Human", "a98765", 4));
-    var careerService = importData.Careers;
+    var careerService = new CareerService(db);
     // Each term has a successful Advancement Check, so the rank equals the number of terms.
-    async Task Serve(string name, string service, int terms)
+    async Task Serve(int campaignId, string name, string service, int terms)
     {
-        var characterId = (await characterService.ListAsync()).Single(c => c.Name == name).Id;
+        var id = (await characterService.ListAsync(campaignId)).Single(c => c.Name == name).Id;
         for (var term = 0; term < terms; term++)
             await careerService.SaveAsync(
-                new CareerTerm(0, characterId, 0, service, Advancement: true)
+                campaignId,
+                new CareerTerm(0, id, 0, service, Advancement: true)
             );
     }
-    await Serve("Kira", "Navy", 2);
-    await Serve("Kira", "Scout", 1);
-    var character = (await characterService.ListAsync()).Single();
+    await Serve(firstCampaign.Id, "Kira", "Navy", 2);
+    await Serve(firstCampaign.Id, "Kira", "Scout", 1);
+    var character = (await characterService.ListAsync(firstCampaign.Id)).Single();
     Check(
         character
             is {
@@ -2588,11 +2683,11 @@ using (var importData = new TestData(campaign: null))
         "Traveller fields and career are saved"
     );
     Check(
-        (await InSecond(() => characterService.ListAsync())).Count == 0,
+        (await characterService.ListAsync(secondCampaign.Id)).Count == 0,
         "Travellers are isolated by campaign"
     );
     Check(
-        await InSecond(() => characterService.MailModifiersAsync()) == (0, null),
+        (await characterService.MailModifiersAsync(secondCampaign.Id)) == (0, null),
         "Empty campaign has no mail modifiers"
     );
     Check(
@@ -2603,131 +2698,160 @@ using (var importData = new TestData(campaign: null))
             && CharacterService.SocialDm("123") is null,
         "SOC DM boundaries and incomplete UPP"
     );
-    await characterService.SaveAsync(new Character(0, "", "Second", "", "12345C", 0));
-    await InSecondDo(() =>
-        characterService.SaveAsync(new Character(0, "", "Other", "", "12345F", 0))
+    await characterService.SaveAsync(
+        new Character(0, firstCampaign.Id, "", "Second", "", "12345C", 0)
     );
-    await Serve("Second", "Scout", 4);
-    await InSecondDo(() => Serve("Other", "Navy", 9));
+    await characterService.SaveAsync(
+        new Character(0, secondCampaign.Id, "", "Other", "", "12345F", 0)
+    );
+    await Serve(firstCampaign.Id, "Second", "Scout", 4);
+    await Serve(secondCampaign.Id, "Other", "Navy", 9);
     Check(
-        (await characterService.MailModifiersAsync()) == (4, 2),
+        (await characterService.MailModifiersAsync(firstCampaign.Id)) == (4, 2),
         "Campaign mail modifiers select highest rank and SOC"
     );
     Check(
-        await InSecond(() => characterService.MailModifiersAsync()) == (9, 3),
+        (await characterService.MailModifiersAsync(secondCampaign.Id)) == (9, 3),
         "Mail modifiers exclude other campaigns"
     );
     Check(
-        await characterService.StewardModifierAsync() is { Value: -3, HasSkill: false },
+        await characterService.StewardModifierAsync(firstCampaign.Id)
+            is { Value: -3, HasSkill: false },
         "Unskilled Steward uses highest campaign INT minus three"
     );
     await characterService.SaveSkillAsync(
+        firstCampaign.Id,
         new CharacterSkill(0, character.Id, "Jack-of-All-Trades", 2)
     );
     Check(
-        await characterService.StewardModifierAsync() is { Value: -1, HasSkill: false },
+        await characterService.StewardModifierAsync(firstCampaign.Id)
+            is { Value: -1, HasSkill: false },
         "Untrained Steward uses same Traveller JoaT plus INT"
     );
     await characterService.SaveSkillAsync(
-        (await characterService.ListSkillsAsync(character.Id)).Single() with
+        firstCampaign.Id,
+        (await characterService.ListSkillsAsync(firstCampaign.Id, character.Id)).Single() with
         {
             Level = 3,
         }
     );
     Check(
-        await characterService.StewardModifierAsync() is { Value: 0, HasSkill: false },
+        await characterService.StewardModifierAsync(firstCampaign.Id)
+            is { Value: 0, HasSkill: false },
         "JoaT cap removes penalty without granting Steward training"
     );
     await characterService.DeleteSkillAsync(
+        firstCampaign.Id,
         character.Id,
-        (await characterService.ListSkillsAsync(character.Id)).Single().Id
+        (await characterService.ListSkillsAsync(firstCampaign.Id, character.Id)).Single().Id
     );
-    var secondTraveller = (await characterService.ListAsync()).Single(t => t.Name == "Second");
-    var otherSteward = (await InSecond(() => characterService.ListAsync())).Single();
+    var secondTraveller = (await characterService.ListAsync(firstCampaign.Id)).Single(t =>
+        t.Name == "Second"
+    );
+    var otherSteward = (await characterService.ListAsync(secondCampaign.Id)).Single();
     await characterService.SaveAsync(secondTraveller with { Upp = "123C5C" });
     Check(
-        await characterService.StewardModifierAsync() is { Value: -1, HasSkill: false },
+        await characterService.StewardModifierAsync(firstCampaign.Id)
+            is { Value: -1, HasSkill: false },
         "Unskilled Steward uses best INT in group"
     );
     await characterService.SaveAsync(secondTraveller with { Upp = "123?5C" });
     Check(
-        (await characterService.StewardModifierAsync()).MissingInt.SequenceEqual(
+        (await characterService.StewardModifierAsync(firstCampaign.Id)).MissingInt.SequenceEqual(
             new[] { "Second" }
         ),
         "Unknown unskilled INT is identified"
     );
     await characterService.SaveAsync(secondTraveller);
-    await characterService.SaveSkillAsync(new CharacterSkill(0, secondTraveller.Id, "Steward", 0));
-    await InSecondDo(() =>
-        characterService.SaveSkillAsync(new CharacterSkill(0, otherSteward.Id, "Steward", 5))
+    await characterService.SaveSkillAsync(
+        firstCampaign.Id,
+        new CharacterSkill(0, secondTraveller.Id, "Steward", 0)
+    );
+    await characterService.SaveSkillAsync(
+        secondCampaign.Id,
+        new CharacterSkill(0, otherSteward.Id, "Steward", 5)
     );
     Check(
-        (await characterService.StewardModifierAsync()).Value == -1,
+        (await characterService.StewardModifierAsync(firstCampaign.Id)).Value == -1,
         "Steward zero and negative INT DM are used together"
     );
-    await characterService.SaveSkillAsync(new CharacterSkill(0, character.Id, "Steward", 1));
+    await characterService.SaveSkillAsync(
+        firstCampaign.Id,
+        new CharacterSkill(0, character.Id, "Steward", 1)
+    );
     Check(
-        (await characterService.StewardModifierAsync()).Value == 1,
+        (await characterService.StewardModifierAsync(firstCampaign.Id)).Value == 1,
         "Best same-traveller Steward plus INT excludes other campaigns"
     );
     await characterService.SaveAsync(secondTraveller with { Upp = "123?5C" });
     Check(
-        (await characterService.StewardModifierAsync()).MissingInt.SequenceEqual(
+        (await characterService.StewardModifierAsync(firstCampaign.Id)).MissingInt.SequenceEqual(
             new[] { "Second" }
         ),
         "Unknown Steward intelligence is identified"
     );
     await characterService.SaveAsync(secondTraveller with { Inactive = true, Upp = "123?5C" });
+    using (var reopened = new MtuDbContext(options))
+        Check(
+            (await new CharacterService(reopened).ListAsync(firstCampaign.Id))
+                .Single(t => t.Id == secondTraveller.Id)
+                .Inactive,
+            "Inactive flag persists while Traveller remains listed"
+        );
     Check(
-        (await ReopenedCharacters().ListAsync()).Single(t => t.Id == secondTraveller.Id).Inactive,
-        "Inactive flag persists while Traveller remains listed"
-    );
-    Check(
-        (await characterService.MailModifiersAsync()) == (2, -1),
+        (await characterService.MailModifiersAsync(firstCampaign.Id)) == (2, -1),
         "Inactive Traveller rank and SOC excluded from freight mail modifiers"
     );
     Check(
-        await characterService.StewardModifierAsync()
+        await characterService.StewardModifierAsync(firstCampaign.Id)
             is { Value: 1, HasSkill: true, MissingInt.Count: 0 },
         "Inactive Steward and missing INT excluded from passengers"
     );
     await characterService.SaveAsync(character with { Inactive = true });
     Check(
-        (await characterService.MailModifiersAsync()) == (0, null),
+        (await characterService.MailModifiersAsync(firstCampaign.Id)) == (0, null),
         "All inactive gives no mail modifiers"
     );
     Check(
-        await characterService.StewardModifierAsync()
+        await characterService.StewardModifierAsync(firstCampaign.Id)
             is { Value: null, HasSkill: false, MissingInt.Count: 0 },
         "All inactive gives no passenger Steward modifier"
     );
     await characterService.SaveAsync(character);
     Check(
-        await characterService.StewardModifierAsync() is { Value: 1, HasSkill: true },
+        await characterService.StewardModifierAsync(firstCampaign.Id)
+            is { Value: 1, HasSkill: true },
         "Reactivated Traveller contributes again"
     );
     await characterService.DeleteSkillAsync(
+        firstCampaign.Id,
         character.Id,
-        (await characterService.ListSkillsAsync(character.Id)).Single().Id
+        (await characterService.ListSkillsAsync(firstCampaign.Id, character.Id)).Single().Id
     );
     await characterService.DeleteAsync(
-        (await characterService.ListAsync()).Single(t => t.Name == "Second").Id
+        firstCampaign.Id,
+        (await characterService.ListAsync(firstCampaign.Id)).Single(t => t.Name == "Second").Id
     );
-    await InSecondDo(async () =>
-        await characterService.DeleteAsync((await characterService.ListAsync()).Single().Id)
+    await characterService.DeleteAsync(
+        secondCampaign.Id,
+        (await characterService.ListAsync(secondCampaign.Id)).Single().Id
     );
     await characterService.SaveSkillAsync(
+        firstCampaign.Id,
         new CharacterSkill(0, character.Id, "Pilot (spacecraft)", 0)
     );
-    await characterService.SaveSkillAsync(new CharacterSkill(0, character.Id, "Broker", 2));
-    var savedSkills = await characterService.ListSkillsAsync(character.Id);
+    await characterService.SaveSkillAsync(
+        firstCampaign.Id,
+        new CharacterSkill(0, character.Id, "Broker", 2)
+    );
+    var savedSkills = await characterService.ListSkillsAsync(firstCampaign.Id, character.Id);
     Check(
         savedSkills.Count == 2
             && savedSkills[0] is { Name: "Broker", Level: 2 }
             && savedSkills[1].Level == 0,
         "Skills save and sort with level zero"
     );
-    var listedSkills = (await characterService.ListAsync()).Single().Skills!;
+    var listedSkills = (await characterService.ListAsync(firstCampaign.Id)).Single().Skills!;
     Check(
         listedSkills
             .Select(skill => (skill.Name, skill.Level))
@@ -2736,33 +2860,49 @@ using (var importData = new TestData(campaign: null))
     );
     try
     {
-        await characterService.SaveSkillAsync(new CharacterSkill(0, character.Id, "broker", 1));
+        await characterService.SaveSkillAsync(
+            firstCampaign.Id,
+            new CharacterSkill(0, character.Id, "broker", 1)
+        );
         throw new Exception("Duplicate skill accepted");
     }
     catch (ArgumentException) { }
-    // The second campaign has no Traveller left, so this campaign's Traveller is unknown there.
     try
     {
-        await InSecondDo(() =>
-            characterService.SaveSkillAsync(new CharacterSkill(0, character.Id, "Steward", 1))
+        await characterService.SaveSkillAsync(
+            secondCampaign.Id,
+            new CharacterSkill(0, character.Id, "Steward", 1)
         );
         throw new Exception("Cross-campaign skill accepted");
     }
     catch (ArgumentException) { }
-    await characterService.SaveSkillAsync(savedSkills[0] with { Name = "Brokerage", Level = 3 });
-    Check(
-        (await ReopenedCharacters().ListSkillsAsync(character.Id)).Any(skill =>
-            skill is { Name: "Brokerage", Level: 3 }
-        ),
-        "Skill edits persist"
+    await characterService.SaveSkillAsync(
+        firstCampaign.Id,
+        savedSkills[0] with
+        {
+            Name = "Brokerage",
+            Level = 3,
+        }
     );
-    await characterService.DeleteSkillAsync(character.Id, savedSkills[1].Id);
-    Check((await characterService.ListSkillsAsync(character.Id)).Count == 1, "Skill removal");
+    await using (var reopened = new MtuDbContext(options))
+        Check(
+            (
+                await new CharacterService(reopened).ListSkillsAsync(firstCampaign.Id, character.Id)
+            ).Any(skill => skill is { Name: "Brokerage", Level: 3 }),
+            "Skill edits persist"
+        );
+    await characterService.DeleteSkillAsync(firstCampaign.Id, character.Id, savedSkills[1].Id);
+    Check(
+        (await characterService.ListSkillsAsync(firstCampaign.Id, character.Id)).Count == 1,
+        "Skill removal"
+    );
     await characterService.SaveAsync(character with { Name = "Kira Updated", NaturalDr = 5 });
-    Check(
-        (await ReopenedCharacters().ListAsync()).Single() is { Name: "Kira Updated", NaturalDr: 5 },
-        "Traveller edits persist"
-    );
+    await using (var reopened = new MtuDbContext(options))
+        Check(
+            (await new CharacterService(reopened).ListAsync(firstCampaign.Id)).Single()
+                is { Name: "Kira Updated", NaturalDr: 5 },
+            "Traveller edits persist"
+        );
     var pngToken = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+nL1sAAAAASUVORK5CYII="
     );
@@ -2771,23 +2911,37 @@ using (var importData = new TestData(campaign: null))
             && CharacterToken.ContentType("not an image"u8.ToArray()) is null,
         "Token file type validation"
     );
-    var withToken = (await characterService.ListAsync()).Single() with { TokenImage = pngToken };
-    await characterService.SaveAsync(withToken);
+    var withToken = (await characterService.ListAsync(firstCampaign.Id)).Single() with
     {
-        var restoredToken = (await ReopenedCharacters().ListAsync()).Single();
+        TokenImage = pngToken,
+    };
+    await characterService.SaveAsync(withToken);
+    await using (var reopened = new MtuDbContext(options))
+    {
+        var restoredToken = (
+            await new CharacterService(reopened).ListAsync(firstCampaign.Id)
+        ).Single();
         Check(
             restoredToken.TokenImage!.SequenceEqual(pngToken),
-            "Token image persists in the campaign's data file"
+            "Token image persists across database contexts"
         );
-        await ReopenedCharacters().SaveAsync(restoredToken with { PlayerName = "Renamed player" });
+        await new CharacterService(reopened).SaveAsync(
+            restoredToken with
+            {
+                PlayerName = "Renamed player",
+            }
+        );
     }
-    var unchangedToken = (await characterService.ListAsync()).Single();
+    var unchangedToken = (await characterService.ListAsync(firstCampaign.Id)).Single();
     Check(
         unchangedToken.TokenImage!.SequenceEqual(pngToken),
         "Editing other fields preserves token"
     );
     await characterService.SaveAsync(unchangedToken with { TokenImage = null });
-    Check((await characterService.ListAsync()).Single().TokenImage is null, "Token can be removed");
+    Check(
+        (await characterService.ListAsync(firstCampaign.Id)).Single().TokenImage is null,
+        "Token can be removed"
+    );
     try
     {
         await characterService.SaveAsync(unchangedToken with { TokenImage = "bad"u8.ToArray() });
@@ -2796,17 +2950,13 @@ using (var importData = new TestData(campaign: null))
     catch (ArgumentException) { }
     try
     {
-        await InSecondDo(() => characterService.SaveAsync(character));
+        await characterService.SaveAsync(character with { CampaignId = secondCampaign.Id });
         throw new Exception("Cross-campaign edit allowed");
     }
     catch (InvalidOperationException) { }
-    await InSecondDo(() => characterService.SaveAsync(new Character(0, "P", "Other", "", "", 0)));
-    var otherTraveller = (await InSecond(() => characterService.ListAsync())).Single();
-    Check(
-        otherTraveller.Id != character.Id,
-        "A new Traveller never takes the number of a deleted one"
-    );
-    var equipmentStore = importData.Equipment;
+    await characterService.SaveAsync(new Character(0, secondCampaign.Id, "P", "Other", "", "", 0));
+    var otherTraveller = (await characterService.ListAsync(secondCampaign.Id)).Single();
+    var equipmentStore = new EquipmentService(db);
     var armour = await equipmentStore.SaveAsync(
         new EquipmentItem
         {
@@ -2863,11 +3013,12 @@ using (var importData = new TestData(campaign: null))
         }
         catch (ArgumentException) { }
     }
-    await equipmentStore.AddToCharacterAsync(character.Id, armour.Id);
-    await equipmentStore.AddToCharacterAsync(character.Id, weapon.Id);
-    await InSecondDo(() => equipmentStore.AddToCharacterAsync(otherTraveller.Id, armour.Id));
+    await equipmentStore.AddToCharacterAsync(firstCampaign.Id, character.Id, armour.Id);
+    await equipmentStore.AddToCharacterAsync(firstCampaign.Id, character.Id, weapon.Id);
+    await equipmentStore.AddToCharacterAsync(secondCampaign.Id, otherTraveller.Id, armour.Id);
+    await using (var reopened = new MtuDbContext(options))
     {
-        var restored = await ReopenedEquipment().ListAsync();
+        var restored = (await new EquipmentService(reopened).ListAsync());
         Check(
             restored.Single(e => e.Id == armour.Id)
                 is {
@@ -2898,31 +3049,36 @@ using (var importData = new TestData(campaign: null))
             "All weapon attributes persist"
         );
         Check(
-            (await ReopenedCharacters().ListAsync()).Single().Equipment!.Count == 2,
+            (await new CharacterService(reopened).ListAsync(firstCampaign.Id))
+                .Single()
+                .Equipment!.Count == 2,
             "Traveller list contains persisted equipment"
         );
         Check(
             (
-                await InSecond(() => ReopenedEquipment().ListForCharacterAsync(otherTraveller.Id))
+                await new EquipmentService(reopened).ListForCharacterAsync(
+                    secondCampaign.Id,
+                    otherTraveller.Id
+                )
             ).Count == 1,
             "Equipment assignments isolated by Traveller"
         );
     }
     try
     {
-        await equipmentStore.AddToCharacterAsync(character.Id, armour.Id);
+        await equipmentStore.AddToCharacterAsync(firstCampaign.Id, character.Id, armour.Id);
         throw new Exception("Duplicate equipment accepted");
     }
     catch (ArgumentException) { }
     try
     {
-        await InSecondDo(() => equipmentStore.AddToCharacterAsync(character.Id, weapon.Id));
+        await equipmentStore.AddToCharacterAsync(secondCampaign.Id, character.Id, weapon.Id);
         throw new Exception("Cross-campaign equipment add accepted");
     }
     catch (ArgumentException) { }
     try
     {
-        await InSecondDo(() => equipmentStore.RemoveFromCharacterAsync(character.Id, armour.Id));
+        await equipmentStore.RemoveFromCharacterAsync(secondCampaign.Id, character.Id, armour.Id);
         throw new Exception("Cross-campaign equipment removal accepted");
     }
     catch (ArgumentException) { }
@@ -2940,7 +3096,7 @@ using (var importData = new TestData(campaign: null))
     catch (ArgumentException) { }
     try
     {
-        await equipmentStore.AddToCharacterAsync(character.Id, int.MaxValue);
+        await equipmentStore.AddToCharacterAsync(firstCampaign.Id, character.Id, int.MaxValue);
         throw new Exception("Missing equipment accepted");
     }
     catch (ArgumentException) { }
@@ -2949,95 +3105,69 @@ using (var importData = new TestData(campaign: null))
     revisedArmour.Notes = "Updated notes";
     await equipmentStore.SaveAsync(revisedArmour);
     Check(
-        (await equipmentStore.ListForCharacterAsync(character.Id))
+        (await equipmentStore.ListForCharacterAsync(firstCampaign.Id, character.Id))
             .Single(e => e.Id == armour.Id)
             .Protection == 10
-            && (await InSecond(() => equipmentStore.ListForCharacterAsync(otherTraveller.Id)))
+            && (await equipmentStore.ListForCharacterAsync(secondCampaign.Id, otherTraveller.Id))
                 .Single()
                 .Notes == "Updated notes",
-        "Catalogue edits update all assigned Travellers, in every campaign"
+        "Catalogue edits update all assigned Travellers"
     );
-    await equipmentStore.RemoveFromCharacterAsync(character.Id, weapon.Id);
+    await equipmentStore.RemoveFromCharacterAsync(firstCampaign.Id, character.Id, weapon.Id);
     Check(
         (await equipmentStore.ListAsync()).Any(e => e.Id == weapon.Id)
-            && (await equipmentStore.ListForCharacterAsync(character.Id)).Count == 1,
+            && (await equipmentStore.ListForCharacterAsync(firstCampaign.Id, character.Id)).Count
+                == 1,
         "Traveller removal preserves catalogue item"
     );
-    await equipmentStore.AddToCharacterAsync(character.Id, weapon.Id);
-    await InSecondDo(() => equipmentStore.AddToCharacterAsync(otherTraveller.Id, weapon.Id));
+    await equipmentStore.AddToCharacterAsync(firstCampaign.Id, character.Id, weapon.Id);
     await equipmentStore.DeleteAsync(weapon.Id);
-    await using (var db = importData.Campaign.Read())
-        Check(
-            !await db.CharacterEquipment.AnyAsync(e => e.EquipmentId == weapon.Id),
-            "Deleting equipment removes its assignments in the campaign in use"
-        );
-    // Another campaign's file isn't opened by the delete, so its assignment is left behind there
-    // and is simply not listed any more.
-    await InSecondDo(async () =>
-    {
-        await using var db = importData.Campaign.Read();
-        Check(
-            await db.CharacterEquipment.AnyAsync(e => e.EquipmentId == weapon.Id)
-                && (await equipmentStore.ListForCharacterAsync(otherTraveller.Id))
-                    .Select(e => e.Id)
-                    .SequenceEqual([armour.Id])
-                && (await equipmentStore.ListDetailsForCharacterAsync(otherTraveller.Id)).Count == 1
-                && (await characterService.ListAsync()).Single().Equipment!.Single().Id == armour.Id
-                && await characterService.RecordCountsAsync(otherTraveller.Id)
-                    == new CharacterRecordCounts(0, 0, 1, 0),
-            "An assignment of deleted equipment in another campaign is skipped, not an error"
-        );
-    });
+    Check(
+        !await db.CharacterEquipment.AnyAsync(e => e.EquipmentId == weapon.Id),
+        "Deleting equipment cascades its assignments"
+    );
 
-    await InSecondDo(() => characterService.DeleteAsync(otherTraveller.Id));
-    Check((await InSecond(() => characterService.ListAsync())).Count == 0, "Traveller deletion");
-    await InSecondDo(async () =>
-    {
-        await using var db = importData.Campaign.Read();
-        Check(
-            !await db.CharacterEquipment.AnyAsync(e => e.CharacterId == otherTraveller.Id)
-                && (await equipmentStore.ListAsync()).Count == 1,
-            "Deleting Traveller preserves catalogue and removes assignment"
-        );
-    });
-    var firstCampaignPath = CampaignPath(firstCampaign.Key);
-    await campaignService.DeleteAsync(firstCampaign.Key);
+    await characterService.DeleteAsync(secondCampaign.Id, otherTraveller.Id);
+    Check((await characterService.ListAsync(secondCampaign.Id)).Count == 0, "Traveller deletion");
+    Check(
+        !await db.CharacterEquipment.AnyAsync(e => e.CharacterId == otherTraveller.Id)
+            && (await equipmentStore.ListAsync()).Count == 1,
+        "Deleting Traveller preserves catalogue and removes assignment"
+    );
+    await campaignService.DeleteAsync(firstCampaign.Id);
     Check(
         (await campaignService.ListAsync()).Single() is { Name: "Second Campaign", IsActive: true },
         "Deleting active campaign selects another"
     );
     Check(
-        !File.Exists(firstCampaignPath) && (await characterService.ListAsync()).Count == 0,
-        "Deleting a campaign deletes its data file, and its Travellers and their skills with it"
+        (await characterService.ListAsync(firstCampaign.Id)).Count == 0,
+        "Deleting a campaign deletes its Travellers"
     );
-    await using (var db = importData.Campaign.Read())
-        Check(
-            !await db.CharacterEquipment.AnyAsync()
-                && (await equipmentStore.ListAsync()).Count == 1,
-            "Deleting campaign removes equipment assignments and preserves catalogue"
-        );
-    await campaignService.DeleteAsync((await campaignService.ListAsync()).Single().Key);
     Check(
-        (await campaignService.ListAsync()).Count == 0 && importData.Library.CurrentKey is null,
+        !await db.CharacterSkills.AnyAsync(s => s.CharacterId == character.Id),
+        "Deleting a campaign cascades to Traveller skills"
+    );
+    Check(
+        !await db.CharacterEquipment.AnyAsync() && (await equipmentStore.ListAsync()).Count == 1,
+        "Deleting campaign cascades equipment assignments and preserves catalogue"
+    );
+    await campaignService.DeleteAsync((await campaignService.ListAsync()).Single().Id);
+    Check(
+        (await campaignService.ListAsync()).Count == 0,
         "Deleting last campaign leaves no active campaign"
     );
-    // Markets are campaign data, so they need a campaign.
-    importData.AddCampaign("Markets");
-    var marketService = importData.Trading;
-    await using (var db = importData.Campaign.Write())
-    {
-        db.TradeMarkets.Add(
-            new TradeMarketEntity
-            {
-                SectorId = id,
-                Hex = "0101",
-                Mode = "Broker",
-                ResultJson =
-                    "{\"Mode\":\"Broker\",\"SkillDm\":2,\"RolledUtc\":\"2026-01-01T00:00:00Z\",\"RandomRolls\":1,\"Goods\":[{\"D66\":11,\"Name\":\"Common Electronics\",\"Lots\":2,\"Tons\":40,\"Illegal\":false,\"Stolen\":false}]}",
-            }
-        );
-        await db.SaveChangesAsync();
-    }
+    var marketService = new TradingService(db);
+    db.TradeMarkets.Add(
+        new TradeMarketEntity
+        {
+            SectorId = id,
+            Hex = "0101",
+            Mode = "Broker",
+            ResultJson =
+                "{\"Mode\":\"Broker\",\"SkillDm\":2,\"RolledUtc\":\"2026-01-01T00:00:00Z\",\"RandomRolls\":1,\"Goods\":[{\"D66\":11,\"Name\":\"Common Electronics\",\"Lots\":2,\"Tons\":40,\"Illegal\":false,\"Stolen\":false}]}",
+        }
+    );
+    await db.SaveChangesAsync();
     var legacy = await marketService.GetAsync(id, "0101", "Broker", "In Ht");
     Check(
         legacy is { PricingVersion: 1 }
@@ -3096,19 +3226,16 @@ using (var importData = new TestData(campaign: null))
         BuyerDm = null,
         Goods = savedSales.Goods.Select(g => g with { Tons = null }).ToArray(),
     };
-    await using (var db = importData.Campaign.Write())
-    {
-        db.TradeMarkets.Add(
-            new TradeMarketEntity
-            {
-                SectorId = id,
-                Hex = "1912",
-                Mode = "Sale:Broker",
-                ResultJson = System.Text.Json.JsonSerializer.Serialize(legacySale),
-            }
-        );
-        await db.SaveChangesAsync();
-    }
+    db.TradeMarkets.Add(
+        new TradeMarketEntity
+        {
+            SectorId = id,
+            Hex = "1912",
+            Mode = "Sale:Broker",
+            ResultJson = System.Text.Json.JsonSerializer.Serialize(legacySale),
+        }
+    );
+    await db.SaveChangesAsync();
     var upgradedSale = await marketService.GetSalesAsync(id, "1912", "Broker");
     Check(
         upgradedSale is { IsOutdated: true, DemandVersion: 1, BuyerDm: null }
@@ -3144,7 +3271,7 @@ using (var importData = new TestData(campaign: null))
     var savedMarket = await marketService.RollAsync(id, "1910", "Broker", 3, "Ht");
     Check(!savedMarket.IsOutdated, "Newly rolled market is current");
     var reloadedMarket = await marketService.GetAsync(id, "1910", "Broker");
-    Check(reloadedMarket!.IsOutdated, "Market loaded from the data file is outdated");
+    Check(reloadedMarket!.IsOutdated, "Market loaded from database is outdated");
     Check(
         reloadedMarket.SupplierDm == -2 && reloadedMarket.Goods.SequenceEqual(savedMarket.Goods),
         "Saved market restores supplier DM and generated goods"
@@ -3154,17 +3281,15 @@ using (var importData = new TestData(campaign: null))
             && await marketService.GetAsync(id, "1910", "Streetwise") is null,
         "Markets isolated by world and mode"
     );
-    var passengerService = importData.Passengers;
+    var passengerService = new PassengerMarketService(db);
     Check(
         await passengerService.GetAsync(id, "1910") is null,
         "No passenger roll before generation"
     );
     await passengerService.SaveAsync(id, "1910", routePassengers);
+    await using (var reopenedRoute = new MtuDbContext(options))
     {
-        var loadedRoute = await new PassengerMarketService(importData.Campaign).GetAsync(
-            id,
-            "1910"
-        );
+        var loadedRoute = await new PassengerMarketService(reopenedRoute).GetAsync(id, "1910");
         Check(
             loadedRoute is { DestinationSectorId: 42, DestinationHex: "0101", Distance: 3 }
                 && loadedRoute.Destination == routePassengers.Destination
@@ -3174,11 +3299,9 @@ using (var importData = new TestData(campaign: null))
     }
     var passengerRoll = PassengerTraffic.Roll("A788899-C", "A", 2, 1, () => 1);
     await passengerService.SaveAsync(id, "1910", passengerRoll);
+    await using (var reopened = new MtuDbContext(options))
     {
-        var loadedPassengers = await new PassengerMarketService(importData.Campaign).GetAsync(
-            id,
-            "1910"
-        );
+        var loadedPassengers = await new PassengerMarketService(reopened).GetAsync(id, "1910");
         Check(
             loadedPassengers is not null
                 && loadedPassengers.Effect == 2
@@ -3187,7 +3310,7 @@ using (var importData = new TestData(campaign: null))
             "Passenger roll and inputs survive reopening"
         );
         Check(
-            await new PassengerMarketService(importData.Campaign).GetAsync(id, "1911") is null,
+            await new PassengerMarketService(reopened).GetAsync(id, "1911") is null,
             "Passenger rolls are isolated by world"
         );
     }
@@ -3199,8 +3322,9 @@ using (var importData = new TestData(campaign: null))
     );
     var selectedPassengerRoll = PassengerTraffic.Select(passengerRoll, "High", 1);
     await passengerService.SaveAsync(id, "1910", selectedPassengerRoll);
+    await using (var reopened = new MtuDbContext(options))
     {
-        var selection = await new PassengerMarketService(importData.Campaign).GetAsync(id, "1910");
+        var selection = await new PassengerMarketService(reopened).GetAsync(id, "1910");
         Check(
             selection!.Lines.Single(line => line.Passage == "High").Taken == 1,
             "Passenger selection persists"
@@ -3208,22 +3332,20 @@ using (var importData = new TestData(campaign: null))
     }
     var replacementRoll = PassengerTraffic.Roll("A788899-C", "A", -1, 3, () => 2);
     await passengerService.SaveAsync(id, "1910", replacementRoll);
-    await using (var db = importData.Campaign.Read())
-        Check(
-            (await passengerService.GetAsync(id, "1910"))!.Lines.SequenceEqual(
-                replacementRoll.Lines
-            )
-                && await db.TransportMarkets.CountAsync() == 1,
-            "Reroll replaces the saved passenger market"
-        );
-    var freightService = importData.Freight;
+    Check(
+        (await passengerService.GetAsync(id, "1910"))!.Lines.SequenceEqual(replacementRoll.Lines)
+            && await db.TransportMarkets.CountAsync() == 1,
+        "Reroll replaces the saved passenger market"
+    );
+    var freightService = new FreightMarketService(db);
     Check(
         await freightService.GetAsync(id, "1910") is null,
         "Freight is separate from passenger results"
     );
     await freightService.SaveAsync(id, "1910", routeFreight);
+    await using (var reopenedRoute = new MtuDbContext(options))
     {
-        var loadedRoute = await new FreightMarketService(importData.Campaign).GetAsync(id, "1910");
+        var loadedRoute = await new FreightMarketService(reopenedRoute).GetAsync(id, "1910");
         Check(
             loadedRoute is { DestinationSectorId: 42, DestinationHex: "0101", Distance: 3 }
                 && loadedRoute.Destination == routeFreight.Destination
@@ -3232,11 +3354,9 @@ using (var importData = new TestData(campaign: null))
         );
     }
     await freightService.SaveAsync(id, "1910", freight);
+    await using (var reopened = new MtuDbContext(options))
     {
-        var restoredFreight = await new FreightMarketService(importData.Campaign).GetAsync(
-            id,
-            "1910"
-        );
+        var restoredFreight = await new FreightMarketService(reopened).GetAsync(id, "1910");
         Check(
             restoredFreight is not null
                 && restoredFreight.Effect == 1
@@ -3244,7 +3364,7 @@ using (var importData = new TestData(campaign: null))
             "Freight results persist"
         );
         Check(
-            await new FreightMarketService(importData.Campaign).GetAsync(id, "1911") is null,
+            await new FreightMarketService(reopened).GetAsync(id, "1911") is null,
             "Freight isolated by world"
         );
     }
@@ -3270,11 +3390,9 @@ using (var importData = new TestData(campaign: null))
         "Freight target date persists"
     );
     await freightService.SaveAsync(id, "1910", loadedCargo);
+    await using (var reopened = new MtuDbContext(options))
     {
-        var restoredCargo = await new FreightMarketService(importData.Campaign).GetAsync(
-            id,
-            "1910"
-        );
+        var restoredCargo = await new FreightMarketService(reopened).GetAsync(id, "1910");
         Check(
             restoredCargo?.CargoCapacity == 16
                 && restoredCargo.Lines.SequenceEqual(loadedCargo.Lines),
@@ -3287,8 +3405,9 @@ using (var importData = new TestData(campaign: null))
         "Unarmed choice persists with mail roll"
     );
     await freightService.SaveAsync(id, "1910", acceptedMail);
+    await using (var reopened = new MtuDbContext(options))
     {
-        var savedMail = await new FreightMarketService(importData.Campaign).GetAsync(id, "1910");
+        var savedMail = await new FreightMarketService(reopened).GetAsync(id, "1910");
         Check(
             savedMail?.Mail is { Rank: 2, SocDm: 1, Containers: 3, CargoTaken: 15 },
             "Mail result and cargo persist"
@@ -3315,19 +3434,17 @@ using (var importData = new TestData(campaign: null))
     reloadProvider.Reloaded += () => notifications++;
     mock.Version = 2;
     await worker.RunAsync(progress);
-    await using (var db = space.Read())
-    {
-        Check(
-            (await db.Sectors.SingleAsync()).Id == id
-                && (await db.Systems.SingleAsync()).Name == "Updated",
-            "Existing sector fully refreshed with stable sector ID"
-        );
-        Check(
-            (await db.Borders.SingleAsync()).Color == "red"
-                && (await db.Routes.SingleAsync()).Color == "orange",
-            "Explicit colours override stylesheet"
-        );
-    }
+    db.ChangeTracker.Clear();
+    Check(
+        (await db.Sectors.SingleAsync()).Id == id
+            && (await db.Systems.SingleAsync()).Name == "Updated",
+        "Existing sector fully refreshed with stable sector ID"
+    );
+    Check(
+        (await db.Borders.SingleAsync()).Color == "red"
+            && (await db.Routes.SingleAsync()).Color == "orange",
+        "Explicit colours override stylesheet"
+    );
     Check(
         (await marketService.GetAsync(id, "1910", "Broker"))!.Goods.SequenceEqual(
             savedMarket.Goods
@@ -3374,18 +3491,17 @@ using (var importData = new TestData(campaign: null))
     );
     mock.FailMetadata = true;
     await worker.RunAsync(progress);
-    await using (var db = space.Read())
-        Check(
-            (await db.Systems.SingleAsync()).Name == "Updated" && reports.Last().Failed == 1,
-            "Failed metadata fetch retains previous sector"
-        );
+    db.ChangeTracker.Clear();
+    Check(
+        (await db.Systems.SingleAsync()).Name == "Updated" && reports.Last().Failed == 1,
+        "Failed metadata fetch retains previous sector"
+    );
     var validSnapshot = reloadProvider.Catalogue;
-    // Take the data file away: a failed reload must leave the published snapshot alone.
-    File.Delete(importData.Locations.ChartedSpacePath);
+    await importConnection.CloseAsync();
     try
     {
         await reloadProvider.ReloadAsync();
-        throw new Exception("Reload unexpectedly succeeded without the data file");
+        throw new Exception("Reload unexpectedly succeeded without database");
     }
     catch (Microsoft.Data.Sqlite.SqliteException) { }
     Check(
@@ -3402,7 +3518,7 @@ using (var importData = new TestData(campaign: null))
     );
 }
 Console.WriteLine(
-    "Sector import, full refresh, styles, cross-sector routes and failed-fetch preservation passed."
+    "Metadata migration, full refresh, styles, cross-sector routes and failed-fetch preservation passed."
 );
 
 sealed class InlineProgress<T>(Action<T> action) : IProgress<T>
@@ -3481,5 +3597,22 @@ sealed class RefreshClient(SectorSummary sector) : ITravellerMapClient
                 ],
             }
         );
+    }
+}
+
+sealed class CatalogueCommandCounter
+    : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+{
+    public int Reads;
+
+    public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
+        System.Data.Common.DbCommand command,
+        Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+        Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result,
+        CancellationToken cancellationToken = default
+    )
+    {
+        Interlocked.Increment(ref Reads);
+        return ValueTask.FromResult(result);
     }
 }

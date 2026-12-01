@@ -4,12 +4,12 @@ import { scrollCurrentRow } from './CombatTrackerScroll.js';
 const rendered = new WeakMap();
 export function renderPlayerTracker(host,state,doc = globalThis.document) {
     if (!host) return;
-    const key = state === null ? 'closed' : JSON.stringify([state.scene.campaignKey,state.scene.id,state.combatMode,state.round,state.tracker ?? []]);
+    const key = state === null ? 'closed' : JSON.stringify([state.scene.campaignId,state.scene.id,state.combatMode,state.round,state.tracker ?? []]);
 
     const previous = rendered.get(host);
     if (previous?.key === key) return;
     const currentId = state?.tracker?.find(e => e.isCurrent)?.id ?? null;
-    const turn = currentId == null ? null : `${state.scene.campaignKey}.${state.scene.id}.${state.round}.${currentId}`;
+    const turn = currentId == null ? null : `${state.scene.campaignId}.${state.scene.id}.${state.round}.${currentId}`;
     rendered.set(host,{key,turn});
     const scrollTop = host.scrollTop;
     host.replaceChildren(); host.hidden = state === null;
@@ -36,7 +36,7 @@ export function renderPlayerTracker(host,state,doc = globalThis.document) {
         frame.setAttribute('aria-hidden','true'); row.appendChild(frame);
         if (entry.hasTokenImage) {
             const portrait = doc.createElement('img'); portrait.className = 'portrait'; portrait.alt = '';
-            portrait.src = new URL(`api/characters/${state.scene.campaignKey}/${entry.characterId}/token`,doc.baseURI).href;
+            portrait.src = new URL(`api/characters/${state.scene.campaignId}/${entry.characterId}/token`,doc.baseURI).href;
             portrait.onerror = () => portrait.replaceWith(fallback);
             frame.appendChild(portrait);
         } else frame.appendChild(fallback);

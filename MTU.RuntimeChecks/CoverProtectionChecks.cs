@@ -1,5 +1,8 @@
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using MTU.Core;
+using MTU.Core.Data;
 
 public static class CoverProtectionChecks
 {
@@ -11,9 +14,13 @@ public static class CoverProtectionChecks
 
     public static async Task RunAsync()
     {
-        // The cover table is in core-data.dat and needs no campaign.
-        using var data = new TestData(campaign: null);
-        var store = data.Cover;
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        using var db = new MtuDbContext(
+            new DbContextOptionsBuilder<MtuDbContext>().UseSqlite(connection).Options
+        );
+        await db.Database.MigrateAsync();
+        var store = new CoverProtectionService(db);
         var seeds = await store.ListAsync();
         Check(
             seeds.Count == 21
@@ -104,15 +111,11 @@ public static class CoverProtectionChecks
             "Cover survives encounter JSON persistence"
         );
         await store.DeleteAsync(custom.Id);
-        var vegetation = seeds.Single(c => c.Name == "Vegetation");
-        await store.DeleteAsync(vegetation.Id);
-        // What the app does to core-data.dat at every start.
-        data.Core.EnsureReady();
+        await db.Database.MigrateAsync();
         Check(
-            !(await store.ListAsync()).Any(c => c.Id == custom.Id || c.Id == vegetation.Id)
-                && (await store.ListAsync()).Count == 20
+            !(await store.ListAsync()).Any(c => c.Id == custom.Id)
                 && restored.ActionFor(1).CoverProtection == cover,
-            "Delete preserves saved encounter and a restart does not reseed deleted covers"
+            "Delete preserves saved encounter and migration does not reseed deleted covers"
         );
         restored.ResetActions(1, roster);
         Check(restored.ActionFor(1).CoverProtection == cover, "Reset preserves resolved cover");

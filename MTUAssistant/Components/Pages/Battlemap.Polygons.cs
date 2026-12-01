@@ -21,7 +21,7 @@ public partial class Battlemap
 
     [JSInvokable]
     public async Task<bool> SavePolygons(
-        string campaignKey,
+        int campaignId,
         int sceneId,
         long revision,
         int gridSize,
@@ -33,7 +33,7 @@ public partial class Battlemap
             disposed
             || BattlemapState.Current is not { } scene
             || scene.Id != sceneId
-            || scene.CampaignKey != campaignKey
+            || scene.CampaignId != campaignId
             || scene.Revision != revision
             || scene.GridSize != gridSize
         )
@@ -46,7 +46,7 @@ public partial class Battlemap
                     stream,
                     new JsonSerializerOptions(JsonSerializerDefaults.Web)
                 ) ?? throw new ArgumentException("Invalid polygon data.");
-            await ScenesStore.SavePolygonsAsync(sceneId, revision, gridSize, polygons);
+            await ScenesStore.SavePolygonsAsync(campaignId, sceneId, revision, gridSize, polygons);
             error = null;
             return true;
         }

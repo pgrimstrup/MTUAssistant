@@ -1,4 +1,7 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using MTU.Core;
 using MTU.Core.Data;
 
@@ -11,50 +14,50 @@ public static class WeaponSkillChecks
             if (!value)
                 throw new Exception(message);
         }
-        using var data = new TestData("Weapon skills");
-        // The catalogue is in core-data.dat; who carries what is in the campaign file. A weapon
-        // saved before weapons had a skill category has a blank one.
-        await using (var core = data.Core.Write())
-        {
-            core.Equipment.AddRange(
-                new EquipmentItem
-                {
-                    Id = 1,
-                    Name = "Existing rifle",
-                    Kind = EquipmentKind.Weapon,
-                    RequiredSkill = "",
-                    Range = 100,
-                },
-                new EquipmentItem
-                {
-                    Id = 2,
-                    Name = "Existing suit",
-                    Kind = EquipmentKind.Armour,
-                    RequiredSkill = "Vacc Suit 1",
-                }
-            );
-            await core.SaveChangesAsync();
-        }
-        await using (var campaign = data.Campaign.Write())
-        {
-            campaign.Characters.Add(new CharacterEntity { Id = 1, Name = "Traveller" });
-            campaign.CharacterEquipment.Add(
-                new CharacterEquipmentEntity
-                {
-                    CharacterId = 1,
-                    EquipmentId = 1,
-                    Equipped = true,
-                }
-            );
-            await campaign.SaveChangesAsync();
-        }
-        async Task<EquipmentItem> Item(int id)
-        {
-            await using var core = data.Core.Read();
-            return await core.Equipment.SingleAsync(e => e.Id == id);
-        }
-        var store = data.Equipment;
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new MtuDbContext(
+            new DbContextOptionsBuilder<MtuDbContext>().UseSqlite(connection).Options
+        );
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261103221959_EncounterPersistence");
+        db.Campaigns.Add(new CampaignEntity { Id = 1, Name = "Weapon skills" });
+        await db.SaveChangesAsync();
+        // Use the historical schema before new character columns are migrated.
+        await db.Database.ExecuteSqlRawAsync(
+            "INSERT INTO Characters (Id, CampaignId, Name, PlayerName, Race, Upp, TermsServed, HighestNavalRank, HighestScoutRank, NaturalDr, Inactive, IsNpc) VALUES (1,1,'Traveller','','','','0',0,0,0,0,0)"
+        );
+        db.Equipment.AddRange(
+            new EquipmentItem
+            {
+                Id = 1,
+                Name = "Existing rifle",
+                Kind = EquipmentKind.Weapon,
+                RequiredSkill = "",
+                Range = 100,
+            },
+            new EquipmentItem
+            {
+                Id = 2,
+                Name = "Existing suit",
+                Kind = EquipmentKind.Armour,
+                RequiredSkill = "Vacc Suit 1",
+            }
+        );
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlRawAsync(
+            "INSERT INTO CharacterEquipment (CharacterId, EquipmentId, Equipped) VALUES (1, 1, 1)"
+        );
+        await migrator.MigrateAsync();
+        Check(
+            await db.CharacterEquipment.CountAsync() == 1
+                && (await db.Equipment.AsNoTracking().SingleAsync(e => e.Id == 2)).RequiredSkill
+                    == "Vacc Suit 1",
+            "Nullable skill migration preserves loadouts and armour requirements"
+        );
+        var store = new EquipmentService(db);
         await store.SaveCharacterDetailsAsync(
+            1,
             1,
             new CharacterEquipmentDetails
             {
@@ -64,10 +67,10 @@ public static class WeaponSkillChecks
             }
         );
         Check(
-            (await store.ListDetailsForCharacterAsync(1)).Single().XRayOutliningAid,
+            (await store.ListDetailsForCharacterAsync(1, 1)).Single().XRayOutliningAid,
             "X-Ray Outlining Aid persists and reloads"
         );
-        var weapon = await Item(1);
+        var weapon = await db.Equipment.AsNoTracking().SingleAsync(e => e.Id == 1);
         Check(
             string.IsNullOrEmpty(weapon.RequiredSkill),
             "Existing weapons are not automatically categorized"
@@ -92,7 +95,8 @@ public static class WeaponSkillChecks
             weapon.RequiredSkill = required;
             weapon = await store.SaveAsync(weapon);
             Check(
-                (await Item(1)).RequiredSkill == required,
+                (await db.Equipment.AsNoTracking().SingleAsync(e => e.Id == 1)).RequiredSkill
+                    == required,
                 "Weapon category persists: " + required
             );
         }
@@ -100,7 +104,11 @@ public static class WeaponSkillChecks
         {
             weapon.RequiredSkill = empty;
             weapon = await store.SaveAsync(weapon);
-            Check((await Item(1)).RequiredSkill is null, "Clearing weapon category stores null");
+            Check(
+                (await db.Equipment.AsNoTracking().SingleAsync(e => e.Id == 1)).RequiredSkill
+                    is null,
+                "Clearing weapon category stores null"
+            );
         }
         var legacy = new CharacterEquipmentDetails
         {
@@ -189,7 +197,7 @@ public static class WeaponSkillChecks
             "Exact matching is case and spacing tolerant"
         );
         Console.WriteLine(
-            "Weapon skill categories, existing loadouts, category validation, save/clear and explicit skill checks passed."
+            "Nullable weapon skill migration, existing loadouts, category validation, save/clear and explicit skill checks passed."
         );
     }
 }

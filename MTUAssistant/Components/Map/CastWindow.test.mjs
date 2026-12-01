@@ -31,7 +31,7 @@ assert.throws(()=>castUrl('bad',true,baseURI));
 const values=new Map(),ports=new Set();
 const storage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};
 const createChannel=name=>{const p={name,postMessage(data){for(const q of ports)if(q!==p&&q.name===name)q.onmessage?.({data});},close(){ports.delete(p);}};ports.add(p);return p;};
-const state={scene:{id:1,campaignKey:'spinward-run',revision:1,gridSize:100,gridColour:'#000000',gridOpacity:50,gridlineWidth:2},tokens:[],view:{x:0,y:0,scale:1,width:1000,height:600,imageWidth:2000,imageHeight:2000}};
+const state={scene:{id:1,campaignId:1,revision:1,gridSize:100,gridColour:'#000000',gridOpacity:50,gridlineWidth:2},tokens:[],view:{x:0,y:0,scale:1,width:1000,height:600,imageWidth:2000,imageHeight:2000}};
 const opts={storage,createChannel};
 const routes=[];
 const viewer=watchBattlemap(session,{...opts,navigate:route=>routes.push(route)});

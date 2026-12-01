@@ -49,20 +49,18 @@ public sealed record Npc(
     NpcType Type = NpcType.AllyEnemy
 );
 
-/// <summary>The current campaign's Patrons and Enemies.</summary>
-public sealed class NpcService(
-    CampaignStore campaign,
-    CoreDataStore core,
-    CharacterService characterStore
-)
+public sealed class NpcService(MtuDbContext db, CharacterService characterStore)
 {
-    public async Task<IReadOnlyList<Npc>> ListAsync(bool equippedOnly = false)
+    public async Task<IReadOnlyList<Npc>> ListAsync(int campaignId, bool equippedOnly = false)
     {
-        var characters = await characterStore.ListAsync(npcs: true, equippedOnly: equippedOnly);
-        await using var db = campaign.Read();
+        var characters = await characterStore.ListAsync(
+            campaignId,
+            npcs: true,
+            equippedOnly: equippedOnly
+        );
         var details = await db
             .NPCs.AsNoTracking()
-            .Where(p => p.Character.IsNpc)
+            .Where(p => p.Character.CampaignId == campaignId && p.Character.IsNpc)
             .ToDictionaryAsync(p => p.CharacterId);
         return characters
             .Where(c => details.ContainsKey(c.Id))
@@ -142,12 +140,12 @@ public sealed class NpcService(
         )
             throw new ArgumentException("Choose a PNG, JPEG, GIF or WebP image up to 2 MB.");
         initialSkills = NpcGenerator.RecordedSkills(initialSkills);
+        if (!await db.Campaigns.AnyAsync(c => c.Id == actor.CampaignId))
+            throw new ArgumentException("The selected campaign no longer exists.");
         IReadOnlyList<EquipmentItem> initialEquipment = [];
         if (actor.Id == 0 && character.Type == NpcType.Combatant)
         {
-            EquipmentItem[] catalogue;
-            await using (var shared = core.Read())
-                catalogue = await shared.Equipment.ToArrayAsync();
+            var catalogue = await db.Equipment.AsNoTracking().ToArrayAsync();
             var selected = actor.Equipment ?? CombatantLoadouts.Select(character, catalogue);
             var ids = selected.Select(e => e.Id).Distinct().ToArray();
             initialEquipment = catalogue.Where(e => ids.Contains(e.Id)).ToArray();
@@ -156,12 +154,11 @@ public sealed class NpcService(
                     "Selected equipment is no longer in the Supply Catalog. Generate the NPC again."
                 );
         }
-        await using var db = campaign.Write();
         CharacterEntity entity;
         NpcEntity details;
         if (actor.Id == 0)
         {
-            entity = new CharacterEntity { IsNpc = true };
+            entity = new CharacterEntity { CampaignId = actor.CampaignId, IsNpc = true };
             details = new NpcEntity { Character = entity };
             db.NPCs.Add(details);
             foreach (var item in initialEquipment)
@@ -189,7 +186,11 @@ public sealed class NpcService(
             details =
                 await db
                     .NPCs.Include(p => p.Character)
-                    .SingleOrDefaultAsync(p => p.CharacterId == actor.Id && p.Character.IsNpc)
+                    .SingleOrDefaultAsync(p =>
+                        p.CharacterId == actor.Id
+                        && p.Character.CampaignId == actor.CampaignId
+                        && p.Character.IsNpc
+                    )
                 ?? throw new ArgumentException(
                     "This character is not a patron or enemy in the current campaign."
                 );
@@ -246,11 +247,12 @@ public sealed class NpcService(
         return entity.Id;
     }
 
-    public async Task DeleteAsync(int characterId)
+    public async Task DeleteAsync(int campaignId, int characterId)
     {
-        await using var db = campaign.Write();
         var entity =
-            await db.Characters.SingleOrDefaultAsync(t => t.Id == characterId && t.IsNpc)
+            await db.Characters.SingleOrDefaultAsync(t =>
+                t.Id == characterId && t.CampaignId == campaignId && t.IsNpc
+            )
             ?? throw new ArgumentException(
                 "This character is not a patron or enemy in the current campaign."
             );

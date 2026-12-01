@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
 using System.Collections.Immutable;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using MTU.Core.Data;
 
 namespace MTU.Core;
@@ -105,11 +106,11 @@ public sealed class SystemCatalogue
 }
 
 /// <summary>
-/// Loads charted-space.dat once at startup, publishing only a complete immutable snapshot. The
-/// file is opened read-only and closed again once loaded. Search, map and selection share this
-/// instance across requests/circuits. Reloads publish a complete replacement snapshot.
+/// Loads once at startup, publishing only a complete immutable snapshot. Owns no DbContext
+/// after initialization. Search, map and selection share this instance across requests/circuits.
+/// Reloads publish a complete replacement snapshot.
 /// </summary>
-public sealed class SystemDataProvider(ChartedSpaceStore space)
+public sealed class SystemDataProvider(IServiceScopeFactory scopeFactory)
 {
     private readonly object _initializationLock = new();
     private Task? _initialization;
@@ -149,7 +150,8 @@ public sealed class SystemDataProvider(ChartedSpaceStore space)
 
     private async Task LoadAsync()
     {
-        await using var db = space.Read();
+        using var scope = scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
         var sectors = await db
             .Sectors.AsNoTracking()
             .Select(s => new CatalogueSector(s.Id, s.Name, s.X, s.Y, s.Milieu))

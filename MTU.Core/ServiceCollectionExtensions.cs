@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using MTU.Core.Data;
 
@@ -5,23 +6,22 @@ namespace MTU.Core;
 
 public static class ServiceCollectionExtensions
 {
-    /// <summary>Registers the three data stores and the services that use them. The stores open a
-    /// data file afresh for each operation: read-only for a query, read/write for a command.</summary>
+    public static string ConnectionString(string path) => $"Data Source={path}";
+
+    /// <summary>Registers the scoped <see cref="MtuDbContext"/> backed by a SQLite file.</summary>
     public static IServiceCollection AddMtuDatabase(
         this IServiceCollection services,
-        DataLocations locations
+        string? databasePath = null
     )
     {
-        services.AddSingleton(locations);
-        services.AddSingleton<ChartedSpaceStore>();
-        services.AddSingleton<CoreDataStore>();
-        services.AddSingleton<CampaignLibrary>();
-        services.AddSingleton<CampaignStore>();
-        // The campaign in use is shared by every tab, so its change event has to be too.
-        services.AddSingleton<CampaignService>();
+        databasePath ??= MtuDbContext.DefaultDatabasePath;
+        Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
+
+        services.AddDbContext<MtuDbContext>(o => o.UseSqlite(ConnectionString(databasePath)));
         services.AddScoped<SectorImporter>();
         services.AddScoped<SectorDataService>();
         services.AddScoped<TradingService>();
+        services.AddScoped<CampaignService>();
         services.AddScoped<SceneService>();
         services.AddScoped<CharacterService>();
         services.AddScoped<CareerService>();
@@ -36,8 +36,7 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>Registers the shared read-only catalogue and its consumers; initialize it after
-    /// <see cref="PrepareMtuData"/>.</summary>
+    /// <summary>Registers the shared read-only catalogue and its consumers; initialize it after migration.</summary>
     public static IServiceCollection AddMtuCatalogue(this IServiceCollection services)
     {
         services.AddSingleton<SystemDataProvider>();
@@ -47,13 +46,10 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>Makes the data files ready at startup: creates a shared file that is missing,
-    /// applies pending migrations, and selects the campaign to use, creating the Default Campaign
-    /// when the user has none.</summary>
-    public static void PrepareMtuData(this IServiceProvider services)
+    /// <summary>Creates the database if needed and applies pending migrations.</summary>
+    public static void MigrateMtuDatabase(this IServiceProvider services)
     {
-        services.GetRequiredService<ChartedSpaceStore>().EnsureReady();
-        services.GetRequiredService<CoreDataStore>().EnsureReady();
-        services.GetRequiredService<CampaignLibrary>().EnsureCurrent();
+        using var scope = services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<MtuDbContext>().Database.Migrate();
     }
 }

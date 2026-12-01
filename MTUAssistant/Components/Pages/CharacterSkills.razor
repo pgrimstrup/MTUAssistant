@@ -1,5 +1,4 @@
 @inject CharacterService CharacterStore
-@inject AnimalService AnimalStore
 
 <section class="skills-panel @(Embedded ? "embedded" : null)" aria-label="@($"{Character.Name} skills")">
     @if (!Embedded)
@@ -46,12 +45,7 @@
     [Parameter] public EventCallback OnChanged { get; set; }
     /// <summary>Shown inside another panel (a Traveller dialog tab): no heading, Close button or frame.</summary>
     [Parameter] public bool Embedded { get; set; }
-    /// <summary>The skills belong to an animal of the shared bestiary, not to a campaign character.</summary>
-    [Parameter] public bool Animal { get; set; }
     private IReadOnlyList<CharacterSkill> skills = [];
-    private Task<IReadOnlyList<CharacterSkill>> ListSkills() => Animal ? AnimalStore.ListSkillsAsync(Character.Id) : CharacterStore.ListSkillsAsync(Character.Id);
-    private Task SaveSkill(CharacterSkill skill) => Animal ? AnimalStore.SaveSkillAsync(skill) : CharacterStore.SaveSkillAsync(skill);
-    private Task DeleteSkill(int skillId) => Animal ? AnimalStore.DeleteSkillAsync(Character.Id, skillId) : CharacterStore.DeleteSkillAsync(Character.Id, skillId);
     private const string Custom = "__custom__";
     private string selectedSkill = "", speciality = "", customSkill = "", customSpeciality = "";
     private int level, editingId;
@@ -60,7 +54,7 @@
     protected override async Task OnInitializedAsync()
     {
         loading = true;
-        try { skills = await ListSkills(); }
+        try { skills = await CharacterStore.ListSkillsAsync(Character.CampaignId, Character.Id); }
         catch (Exception) { error = "Unable to load skills."; }
         finally { loading = false; }
     }
@@ -90,8 +84,8 @@
         busy = true;
         try
         {
-            await SaveSkill(new CharacterSkill(editingId, Character.Id, SkillName(), level));
-            skills = await ListSkills();
+            await CharacterStore.SaveSkillAsync(Character.CampaignId, new CharacterSkill(editingId, Character.Id, SkillName(), level));
+            skills = await CharacterStore.ListSkillsAsync(Character.CampaignId, Character.Id);
             CancelEdit();
             await OnChanged.InvokeAsync();
         }
@@ -105,8 +99,8 @@
         busy = true;
         try
         {
-            await DeleteSkill(skill.Id);
-            skills = await ListSkills();
+            await CharacterStore.DeleteSkillAsync(Character.CampaignId, Character.Id, skill.Id);
+            skills = await CharacterStore.ListSkillsAsync(Character.CampaignId, Character.Id);
             if (editingId == skill.Id) CancelEdit();
             error = null;
             await OnChanged.InvokeAsync();

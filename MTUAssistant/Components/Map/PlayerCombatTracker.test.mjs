@@ -17,7 +17,7 @@ const npc={...traveller,id:2,characterId:12,name:'Enemy',isNpc:true,initiative:9
 const hidden={...npc,id:3,name:'Secret captain',isVisible:false};
 const tracker=playerCombatants([traveller,npc,hidden]);
 assert.equal(tracker.length,2); assert.equal(tracker[1].currentHp,undefined);
-const state={combatMode:true,round:3,tracker,scene:{id:1,campaignKey:'spinward-run',gridSize:100,gridColour:'#000000',gridOpacity:50,gridlineWidth:2},tokens:[],view:{x:0,y:0,scale:2,width:1000,height:600,imageWidth:2000,imageHeight:2000}};
+const state={combatMode:true,round:3,tracker,scene:{id:1,campaignId:4,gridSize:100,gridColour:'#000000',gridOpacity:50,gridlineWidth:2},tokens:[],view:{x:0,y:0,scale:2,width:1000,height:600,imageWidth:2000,imageHeight:2000}};
 assert.ok(validBattlemapSnapshot(state));
 assert.equal(validBattlemapSnapshot({...state,tracker:[hidden]}),false);
 assert.equal(validBattlemapSnapshot({...state,tracker:[{...tracker[1],currentHp:-5}]}),false);
@@ -28,7 +28,7 @@ const list=host.children[1], rows=list.children;
 assert.equal(rows[0].children[0].className,'portrait-frame friend');
 assert.equal(rows[1].children[0].className,'portrait-frame foe');
 assert.equal(rows.length,2); assert.equal(rows[0].attributes['aria-current'],'true');
-assert.equal(rows[0].children[0].children[0].tag,'img'); assert.equal(rows[0].children[0].children[0].src,'https://example.test/app/api/characters/spinward-run/11/token');
+assert.equal(rows[0].children[0].children[0].tag,'img'); assert.equal(rows[0].children[0].children[0].src,'https://example.test/app/api/characters/4/11/token');
 assert.equal(rows[0].children[1].textContent,traveller.name,'names are assigned as text, not HTML');
 assert.equal(rows[0].children[2].textContent,'12');
 assert.equal(rows[0].children.some(e=>e.className==='hp'),false,'Traveller HP totals are not displayed');

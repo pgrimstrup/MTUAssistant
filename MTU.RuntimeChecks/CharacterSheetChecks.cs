@@ -1,5 +1,7 @@
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using MTU.Core;
 using MTU.Core.Data;
 
@@ -46,32 +48,37 @@ public static class CharacterSheetChecks
             "A character on the map more than once has no single current value"
         );
 
-        // Two campaigns are two data files; "Home" is the one in use.
-        using var data = new TestData("Away");
-        var away = data.Campaign.Key;
-        data.AddCampaign("Home");
-        var characters = data.Characters;
-        var npcs = data.Npcs;
-        var scenes = data.Scenes;
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var services = new ServiceCollection();
+        services.AddDbContext<MtuDbContext>(o => o.UseSqlite(connection));
+        services.AddScoped<SceneService>();
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await db.Database.MigrateAsync();
+        db.Campaigns.AddRange(
+            new CampaignEntity { Id = 1, Name = "Home" },
+            new CampaignEntity { Id = 2, Name = "Away" }
+        );
+        await db.SaveChangesAsync();
+        var characters = new CharacterService(db);
+        var npcs = new NpcService(db, characters);
+        var scenes = scope.ServiceProvider.GetRequiredService<SceneService>();
 
         // Record counts for the tab badges.
         var scout = await characters.SaveAsync(
-            new Character(0, "Player", "Scout", "", "7A8B96", 0)
+            new Character(0, 1, "Player", "Scout", "", "7A8B96", 0)
         );
         Check(
-            await characters.RecordCountsAsync(scout) == new CharacterRecordCounts(0, 0, 0, 0),
+            await characters.RecordCountsAsync(1, scout) == new CharacterRecordCounts(0, 0, 0, 0),
             "A new Traveller has no records"
         );
         var vest = new EquipmentItem { Kind = EquipmentKind.Armour, Name = "Sheet check vest" };
         var pistol = new EquipmentItem { Kind = EquipmentKind.Weapon, Name = "Sheet check pistol" };
         var knife = new EquipmentItem { Kind = EquipmentKind.Weapon, Name = "Sheet check knife" };
-        // The catalogue is in core-data.dat; the Traveller's records are in the campaign file.
-        await using (var core = data.Core.Write())
-        {
-            core.Equipment.AddRange(vest, pistol, knife);
-            await core.SaveChangesAsync();
-        }
-        await using var db = data.Campaign.Write();
+        db.Equipment.AddRange(vest, pistol, knife);
+        await db.SaveChangesAsync();
         db.CareerTerms.AddRange(
             new CareerTermEntity
             {
@@ -113,39 +120,38 @@ public static class CharacterSheetChecks
         );
         await db.SaveChangesAsync();
         Check(
-            await characters.RecordCountsAsync(scout) == new CharacterRecordCounts(2, 3, 1, 2),
+            await characters.RecordCountsAsync(1, scout) == new CharacterRecordCounts(2, 3, 1, 2),
             "Career terms, skills, armour and weapons are counted"
         );
-        await data.InCampaignAsync(
-            away,
-            async () =>
-                Check(
-                    await characters.RecordCountsAsync(scout)
-                        == new CharacterRecordCounts(0, 0, 0, 0),
-                    "Counting another campaign's character gives nothing"
-                )
+        Check(
+            await characters.RecordCountsAsync(2, scout) == new CharacterRecordCounts(0, 0, 0, 0),
+            "Counting another campaign's character gives nothing"
         );
 
         // Current STR, DEX and END from the Combat Tracker.
         var scene = await scenes.SaveAsync(
-            new SceneInput { Name = "Sheet", GridSize = 100 },
+            new SceneInput
+            {
+                CampaignId = 1,
+                Name = "Sheet",
+                GridSize = 100,
+            },
             SceneImageChecks.Png(200, 200)
         );
         Check(
-            await scenes.CurrentCharacteristicsAsync(scout) == CurrentCharacteristics.None,
+            await scenes.CurrentCharacteristicsAsync(1, scout) == CurrentCharacteristics.None,
             "A Traveller who is in no scene has no recorded damage"
         );
-        await scenes.MoveTravellersHereAsync(scene.Id);
-        var token = (await scenes.CombatantsAsync(scene.Id)).Single(c => c.CharacterId == scout);
+        await scenes.MoveTravellersHereAsync(1, scene.Id);
+        var token = (await scenes.CombatantsAsync(1, scene.Id)).Single(c => c.CharacterId == scout);
         Check(
-            await scenes.CurrentCharacteristicsAsync(scout) is { Instances: 1, Health: null },
+            await scenes.CurrentCharacteristicsAsync(1, scout) is { Instances: 1, Health: null },
             "A Traveller who has not been hurt is at full"
         );
         async Task SetState(EncounterSnapshot state)
         {
             var json = JsonSerializer.Serialize(state);
-            await using var write = data.Campaign.Write();
-            await write
+            await db
                 .Scenes.Where(s => s.Id == scene.Id)
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.EncounterState, json));
         }
@@ -161,22 +167,18 @@ public static class CharacterSheetChecks
                 new Dictionary<int, CombatHealth> { [token.Id] = new(7, 4, 0) }
             )
         );
-        var current = await scenes.CurrentCharacteristicsAsync(scout);
+        var current = await scenes.CurrentCharacteristicsAsync(1, scout);
         Check(
             current.Value(0, 7) == 7 && current.Value(1, 10) == 4 && current.Value(2, 8) == 0,
             "Damage saved by the Combat Tracker gives the current values"
         );
-        await data.InCampaignAsync(
-            away,
-            async () =>
-                Check(
-                    await scenes.CurrentCharacteristicsAsync(scout) == CurrentCharacteristics.None,
-                    "Current values respect campaigns"
-                )
+        Check(
+            await scenes.CurrentCharacteristicsAsync(2, scout) == CurrentCharacteristics.None,
+            "Current values respect campaigns"
         );
         // An older scene with only a hit point total: END goes first, as in the Combat Tracker.
         await SetState(new EncounterSnapshot(false, 0, null, 0, [], new() { [token.Id] = 20 }, []));
-        current = await scenes.CurrentCharacteristicsAsync(scout);
+        current = await scenes.CurrentCharacteristicsAsync(1, scout);
         Check(
             current.Value(0, 7) == 7 && current.Value(1, 10) == 10 && current.Value(2, 8) == 3,
             "A stored hit point total is spread over the characteristics"
@@ -184,27 +186,27 @@ public static class CharacterSheetChecks
 
         // Patrons and Enemies: Natural DR, and no single value when placed more than once.
         var guardId = await npcs.SaveAsync(
-            new Npc(new Character(0, "", "Guard", "", "888777", 2), Type: NpcType.Combatant)
+            new Npc(new Character(0, 1, "", "Guard", "", "888777", 2), Type: NpcType.Combatant)
         );
         Check(
-            (await npcs.ListAsync()).Single(n => n.Character.Id == guardId).Character.NaturalDr
+            (await npcs.ListAsync(1)).Single(n => n.Character.Id == guardId).Character.NaturalDr
                 == 2,
             "An NPC's Natural DR is saved"
         );
-        var guard = (await npcs.ListAsync()).Single(n => n.Character.Id == guardId);
+        var guard = (await npcs.ListAsync(1)).Single(n => n.Character.Id == guardId);
         await Reject(
             () =>
                 npcs.SaveAsync(guard with { Character = guard.Character with { NaturalDr = -1 } }),
             "A negative NPC Natural DR is rejected"
         );
-        await scenes.AddNpcInstanceAsync(scene.Id, guardId);
+        await scenes.AddNpcInstanceAsync(1, scene.Id, guardId);
         Check(
-            await scenes.CurrentCharacteristicsAsync(guardId) is { Instances: 1 },
+            await scenes.CurrentCharacteristicsAsync(1, guardId) is { Instances: 1 },
             "One NPC instance has its own current values"
         );
-        await scenes.AddNpcInstanceAsync(scene.Id, guardId);
+        await scenes.AddNpcInstanceAsync(1, scene.Id, guardId);
         Check(
-            await scenes.CurrentCharacteristicsAsync(guardId) is { Instances: 2, Health: null },
+            await scenes.CurrentCharacteristicsAsync(1, guardId) is { Instances: 2, Health: null },
             "Several NPC instances have no single current value"
         );
         Console.WriteLine(

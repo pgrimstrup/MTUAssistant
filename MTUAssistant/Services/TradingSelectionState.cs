@@ -3,12 +3,12 @@ namespace MTUAssistant.Services;
 /// <summary>Independent trade selections per campaign within the current user circuit.</summary>
 public sealed class TradingSelectionState
 {
-    private readonly Dictionary<string, TradingSelections> campaigns = [];
+    private readonly Dictionary<int, TradingSelections> campaigns = [];
 
-    public TradingSelections ForCampaign(string campaignKey)
+    public TradingSelections ForCampaign(int campaignId)
     {
-        if (!campaigns.TryGetValue(campaignKey, out var selections))
-            campaigns[campaignKey] = selections = new TradingSelections();
+        if (!campaigns.TryGetValue(campaignId, out var selections))
+            campaigns[campaignId] = selections = new TradingSelections();
         return selections;
     }
 }

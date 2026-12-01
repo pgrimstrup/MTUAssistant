@@ -65,36 +65,7 @@ public sealed class EquipmentItem
             : $"{Name} ({string.Join(", ", new[] { SummaryRange(), Damage }.Where(s => !string.IsNullOrWhiteSpace(s)))})";
 }
 
-/// <summary>Reads the Equipment catalogue of core-data.dat for the campaign rows that refer to it
-/// by Id. An Id that is no longer in the catalogue is simply not returned.</summary>
-internal static class EquipmentCatalogue
-{
-    /// <summary>The order equipment is listed in: armour before weapons, then by name and Tech Level.</summary>
-    public static IComparer<EquipmentItem> Order { get; } =
-        Comparer<EquipmentItem>.Create(
-            (a, b) =>
-                a.Kind != b.Kind ? a.Kind.CompareTo(b.Kind)
-                : string.CompareOrdinal(a.Name, b.Name) is var name and not 0 ? name
-                : a.Tl != b.Tl ? a.Tl.CompareTo(b.Tl)
-                : a.Id.CompareTo(b.Id)
-        );
-
-    public static async Task<Dictionary<int, EquipmentItem>> FindAsync(
-        CoreDataStore core,
-        IEnumerable<int> ids
-    )
-    {
-        var wanted = ids.Distinct().ToArray();
-        if (wanted.Length == 0)
-            return [];
-        await using var db = core.Read();
-        return await db.Equipment.Where(e => wanted.Contains(e.Id)).ToDictionaryAsync(e => e.Id);
-    }
-}
-
-/// <summary>The shared Equipment catalogue in core-data.dat, and the equipment each character of
-/// the current campaign carries.</summary>
-public sealed class EquipmentService(CoreDataStore core, CampaignStore campaign)
+public sealed class EquipmentService(MtuDbContext db)
 {
     public static IReadOnlyList<string> WeaponRequiredSkills { get; } =
         CharacterSkillCatalogue
@@ -109,16 +80,14 @@ public sealed class EquipmentService(CoreDataStore core, CampaignStore campaign)
             )
             .ToArray();
 
-    public async Task<IReadOnlyList<EquipmentItem>> ListAsync()
-    {
-        await using var db = core.Read();
-        return await db
-            .Equipment.OrderBy(e => e.Kind)
+    public async Task<IReadOnlyList<EquipmentItem>> ListAsync() =>
+        await db
+            .Equipment.AsNoTracking()
+            .OrderBy(e => e.Kind)
             .ThenBy(e => e.Name)
             .ThenBy(e => e.Tl)
             .ThenBy(e => e.Id)
             .ToArrayAsync();
-    }
 
     public async Task<EquipmentItem> SaveAsync(EquipmentItem item)
     {
@@ -179,7 +148,6 @@ public sealed class EquipmentService(CoreDataStore core, CampaignStore campaign)
                     "Choose Gun Combat, Athletics (Dexterity), or a Melee specialization (except Natural), or leave Required Skill blank."
                 );
         }
-        await using var db = core.Write();
         if (
             await db.Equipment.AnyAsync(e =>
                 e.Id != value.Id && e.Kind == value.Kind && e.Name == value.Name && e.Tl == value.Tl
@@ -201,45 +169,49 @@ public sealed class EquipmentService(CoreDataStore core, CampaignStore campaign)
         return entity.Copy();
     }
 
-    /// <summary>Removes an item from the catalogue, and from the characters of the current
-    /// campaign. Other campaigns' files aren't opened: there the item just stops being listed.</summary>
     public async Task DeleteAsync(int equipmentId)
     {
-        await using (var db = core.Write())
-        {
-            var entity = await db.Equipment.SingleAsync(e => e.Id == equipmentId);
-            db.Equipment.Remove(entity);
-            await db.SaveChangesAsync();
-        }
-        if (!campaign.HasCampaign)
-            return;
-        await using var owners = campaign.Write();
-        await owners
-            .CharacterEquipment.Where(e => e.EquipmentId == equipmentId)
-            .ExecuteDeleteAsync();
+        var entity = await db.Equipment.SingleAsync(e => e.Id == equipmentId);
+        db.Equipment.Remove(entity);
+        await db.SaveChangesAsync();
     }
 
-    public async Task<IReadOnlyList<EquipmentItem>> ListForCharacterAsync(int characterId) =>
-        (await ListDetailsForCharacterAsync(characterId)).Select(d => d.Equipment).ToArray();
-
-    public async Task<IReadOnlyList<CharacterEquipmentDetails>> ListDetailsForCharacterAsync(
+    public async Task<IReadOnlyList<EquipmentItem>> ListForCharacterAsync(
+        int campaignId,
         int characterId
     )
     {
-        await using var db = campaign.Read();
-        await RequireCharacter(db, characterId);
-        var entries = await db
-            .CharacterEquipment.Where(e => e.CharacterId == characterId)
+        await RequireCharacter(campaignId, characterId);
+        return await db
+            .CharacterEquipment.AsNoTracking()
+            .Where(e => e.CharacterId == characterId)
+            .OrderBy(e => e.Equipment.Kind)
+            .ThenBy(e => e.Equipment.Name)
+            .ThenBy(e => e.Equipment.Tl)
+            .ThenBy(e => e.EquipmentId)
+            .Select(e => e.Equipment)
             .ToArrayAsync();
-        var catalogue = await EquipmentCatalogue.FindAsync(
-            core,
-            entries.Select(e => e.EquipmentId)
-        );
+    }
+
+    public async Task<IReadOnlyList<CharacterEquipmentDetails>> ListDetailsForCharacterAsync(
+        int campaignId,
+        int characterId
+    )
+    {
+        await RequireCharacter(campaignId, characterId);
+        var entries = await db
+            .CharacterEquipment.AsNoTracking()
+            .Include(e => e.Equipment)
+            .Where(e => e.CharacterId == characterId)
+            .OrderBy(e => e.Equipment.Kind)
+            .ThenBy(e => e.Equipment.Name)
+            .ThenBy(e => e.Equipment.Tl)
+            .ThenBy(e => e.EquipmentId)
+            .ToArrayAsync();
         return entries
-            .Where(e => catalogue.ContainsKey(e.EquipmentId))
             .Select(e => new CharacterEquipmentDetails
             {
-                Equipment = catalogue[e.EquipmentId],
+                Equipment = e.Equipment,
                 Quantity = e.Quantity,
                 Equipped = e.Equipped,
                 Scope = e.Scope,
@@ -251,24 +223,28 @@ public sealed class EquipmentService(CoreDataStore core, CampaignStore campaign)
                 SmartTracker = e.SmartTracker,
                 XRayOutliningAid = e.XRayOutliningAid,
             })
-            .OrderBy(d => d.Equipment, EquipmentCatalogue.Order)
             .ToArray();
     }
 
-    public Task AddToCharacterAsync(int characterId, int equipmentId) =>
+    public Task AddToCharacterAsync(int campaignId, int characterId, int equipmentId) =>
         AddToCharacterAsync(
+            campaignId,
             characterId,
             new CharacterEquipmentDetails { Equipment = new EquipmentItem { Id = equipmentId } }
         );
 
-    public async Task AddToCharacterAsync(int characterId, CharacterEquipmentDetails details)
+    public async Task AddToCharacterAsync(
+        int campaignId,
+        int characterId,
+        CharacterEquipmentDetails details
+    )
     {
+        await RequireCharacter(campaignId, characterId);
         var equipment =
-            (await EquipmentCatalogue.FindAsync(core, [details.Equipment.Id])).GetValueOrDefault(
-                details.Equipment.Id
-            ) ?? throw new ArgumentException("Select equipment from the catalogue.");
-        await using var db = campaign.Write();
-        await RequireCharacter(db, characterId);
+            await db
+                .Equipment.AsNoTracking()
+                .SingleOrDefaultAsync(e => e.Id == details.Equipment.Id)
+            ?? throw new ArgumentException("Select equipment from the catalogue.");
         if (
             await db.CharacterEquipment.AnyAsync(e =>
                 e.CharacterId == characterId && e.EquipmentId == equipment.Id
@@ -287,27 +263,32 @@ public sealed class EquipmentService(CoreDataStore core, CampaignStore campaign)
         await db.SaveChangesAsync();
     }
 
-    public async Task SaveCharacterDetailsAsync(int characterId, CharacterEquipmentDetails details)
+    public async Task SaveCharacterDetailsAsync(
+        int campaignId,
+        int characterId,
+        CharacterEquipmentDetails details
+    )
     {
-        var equipment = (
-            await EquipmentCatalogue.FindAsync(core, [details.Equipment.Id])
-        ).GetValueOrDefault(details.Equipment.Id);
-        await using var db = campaign.Write();
-        await RequireCharacter(db, characterId);
+        await RequireCharacter(campaignId, characterId);
         var entity =
-            await db.CharacterEquipment.SingleOrDefaultAsync(e =>
-                e.CharacterId == characterId && e.EquipmentId == details.Equipment.Id
-            ) ?? throw new ArgumentException("This Traveller no longer has this equipment.");
-        if (equipment is null)
-            throw new ArgumentException("This equipment is no longer in the catalogue.");
-        ApplyDetails(entity, equipment, details);
+            await db
+                .CharacterEquipment.Include(e => e.Equipment)
+                .SingleOrDefaultAsync(e =>
+                    e.CharacterId == characterId && e.EquipmentId == details.Equipment.Id
+                )
+            ?? throw new ArgumentException("This Traveller no longer has this equipment.");
+        ApplyDetails(entity, entity.Equipment, details);
         await db.SaveChangesAsync();
     }
 
-    public async Task SetEquippedAsync(int characterId, int equipmentId, bool equipped)
+    public async Task SetEquippedAsync(
+        int campaignId,
+        int characterId,
+        int equipmentId,
+        bool equipped
+    )
     {
-        await using var db = campaign.Write();
-        await RequireCharacter(db, characterId);
+        await RequireCharacter(campaignId, characterId);
         var entity =
             await db.CharacterEquipment.SingleOrDefaultAsync(e =>
                 e.CharacterId == characterId && e.EquipmentId == equipmentId
@@ -353,10 +334,9 @@ public sealed class EquipmentService(CoreDataStore core, CampaignStore campaign)
         entity.XRayOutliningAid = details.XRayOutliningAid;
     }
 
-    public async Task RemoveFromCharacterAsync(int characterId, int equipmentId)
+    public async Task RemoveFromCharacterAsync(int campaignId, int characterId, int equipmentId)
     {
-        await using var db = campaign.Write();
-        await RequireCharacter(db, characterId);
+        await RequireCharacter(campaignId, characterId);
         var link = await db.CharacterEquipment.SingleAsync(e =>
             e.CharacterId == characterId && e.EquipmentId == equipmentId
         );
@@ -364,9 +344,9 @@ public sealed class EquipmentService(CoreDataStore core, CampaignStore campaign)
         await db.SaveChangesAsync();
     }
 
-    private static async Task RequireCharacter(CampaignDbContext db, int characterId)
+    private async Task RequireCharacter(int campaignId, int characterId)
     {
-        if (!await db.Characters.AnyAsync(t => t.Id == characterId))
+        if (!await db.Characters.AnyAsync(t => t.Id == characterId && t.CampaignId == campaignId))
             throw new ArgumentException("This Traveller is not in the current campaign.");
     }
 }

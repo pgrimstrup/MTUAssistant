@@ -184,7 +184,7 @@ assert.equal(tickerCleanup.panAnimation,null,'leaving the map stops the camera a
 console.log('Turn animation cleanup passed.');
 
 const panFrames=[];
-const panMap=new Battlemap({style:{}},{id:1,campaignKey:'spinward-run',gridSize:100,gridColour:'#000000',gridlineWidth:2,gridOpacity:50},'turn-pan');
+const panMap=new Battlemap({style:{}},{id:1,campaignId:1,gridSize:100,gridColour:'#000000',gridlineWidth:2,gridOpacity:50},'turn-pan');
 panMap.width=1000; panMap.height=600; panMap.imageWidth=panMap.imageHeight=2000;
 panMap.view={x:10,y:20,scale:2};
 panMap.tokenAppearance=token=>{token.isDead=panMap.deadIds.has(token.id);};

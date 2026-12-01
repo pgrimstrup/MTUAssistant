@@ -136,7 +136,7 @@
     private Campaign? activeCampaign;
     private void CampaignChanged(Campaign? campaign) => _ = InvokeAsync(async () =>
     {
-        selections = campaign is null ? new() : TradingState.ForCampaign(campaign.Key);
+        selections = campaign is null ? new() : TradingState.ForCampaign(campaign.Id);
         activeCampaign = campaign;
         await LoadTravellers();
         await LoadMarket();
@@ -148,12 +148,12 @@
     private async Task LoadTravellers()
     {
         travellers = [];
-        var campaignKey = activeCampaign?.Key;
-        if (campaignKey is null) return;
+        var campaignId = activeCampaign?.Id;
+        if (campaignId is null) return;
         try
         {
-            var loaded = await CharacterStore.ListAsync();
-            if (activeCampaign?.Key == campaignKey)
+            var loaded = await CharacterStore.ListAsync(campaignId.Value);
+            if (activeCampaign?.Id == campaignId)
             {
                 travellers = loaded;
                 if (!loaded.Any(t => t.Id == buyTravellerId && !t.Inactive)) buyTravellerId = 0;
@@ -202,7 +202,7 @@
     {
         Campaigns.Changed += CampaignChanged;
         activeCampaign = (await Campaigns.ListAsync()).FirstOrDefault(c => c.IsActive);
-        selections = activeCampaign is null ? new() : TradingState.ForCampaign(activeCampaign.Key);
+        selections = activeCampaign is null ? new() : TradingState.ForCampaign(activeCampaign.Id);
         await LoadTravellers();
         world = WorldState.World;
         if (world is not null) destinations = TradeDestinations.Within(SystemData.Catalogue, world.SectorId, world.Hex);
@@ -211,9 +211,7 @@
     }
     private async Task LoadMarket()
     {
-        // Saved markets are the campaign's own, so there is nothing to show without one.
-        market = null;
-        if (world is null || activeCampaign is null) return;
+        if (world is null) return;
         busy = true;
         try { market = await TradeService.GetAsync(world.SectorId, world.Hex, mode, CurrentPricingCodes()); supplierDm = market?.SupplierDm ?? -2; error = null; }
         catch (Exception) { error = "Unable to load the saved market."; }
@@ -227,8 +225,7 @@
     }
     private async Task LoadSales()
     {
-        sales = null;
-        if (world is null || activeCampaign is null) return;
+        if (world is null) return;
         busy = true;
         try
         {

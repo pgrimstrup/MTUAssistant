@@ -19,7 +19,7 @@ assert.deepEqual(measureCell({x:480,y:399},100,450,380),{column:4,row:3},'partia
 let captured=null,released=null;
 const host={style:{},getBoundingClientRect:()=>({left:0,top:0}),clientLeft:0,clientTop:0,
     setPointerCapture:id=>captured=id,hasPointerCapture:id=>captured===id,releasePointerCapture:id=>{released=id;captured=null;}};
-const scene={id:1,campaignKey:'spinward-run',revision:1,gridSize:100,gridColour:'#000000',gridlineWidth:2,gridOpacity:50};
+const scene={id:1,campaignId:1,revision:1,gridSize:100,gridColour:'#000000',gridlineWidth:2,gridOpacity:50};
 const map=new Battlemap(host,scene,'measure');
 map.view={x:0,y:0,scale:1};map.width=500;map.height=400;map.imageWidth=500;map.imageHeight=400;
 map.characterTokens=new Map();map.movementTrails=new Map();map.movementRanges=[];map.revealedFog=null;

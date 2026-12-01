@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using MTU.Core;
 using MTU.Core.Data;
@@ -134,13 +135,14 @@ public static class NpcGenerationChecks
         for (var tens = 1; tens <= 6; tens++)
         for (var units = 1; units <= 6; units++)
         {
-            var npc = NpcGenerator.Generate(d6: GenerationDice(tens, units, 1, 1));
+            var npc = NpcGenerator.Generate(1, d6: GenerationDice(tens, units, 1, 1));
             Check(
                 npc.Occupation
                     == NpcGenerator.Archetypes.Single(a => a.D66 == $"{tens}{units}").Occupation,
                 "Occupation still uses ordered D66 dice"
             );
             var patron = NpcGenerator.Generate(
+                1,
                 d6: GenerationDice(tens, units, 1, 1),
                 type: NpcType.PatronCivilian
             );
@@ -153,7 +155,7 @@ public static class NpcGenerationChecks
         for (var race = 1; race <= 6; race++)
         for (var gender = 1; gender <= 6; gender++)
         {
-            var npc = NpcGenerator.Generate(d6: GenerationDice(1, 1, race, gender));
+            var npc = NpcGenerator.Generate(1, d6: GenerationDice(1, 1, race, gender));
             Check(
                 npc.Character.Race
                     == (
@@ -181,7 +183,7 @@ public static class NpcGenerationChecks
         );
         foreach (var level in Enum.GetValues<NpcSkillLevel>())
         {
-            var npc = NpcGenerator.Generate(level, GenerationDice(1, 1, 1, 1, level));
+            var npc = NpcGenerator.Generate(1, level, GenerationDice(1, 1, 1, 1, level));
             Check(
                 npc.Character.Skills!.Sum(s => s.Level + 1) == 2 * ((int)level + 1)
                     && npc.Character.Skills!.All(s => s.Level <= 5),
@@ -242,7 +244,7 @@ public static class NpcGenerationChecks
         );
         try
         {
-            NpcGenerator.Generate(d6: () => 7);
+            NpcGenerator.Generate(1, d6: () => 7);
             throw new Exception("Invalid die accepted");
         }
         catch (ArgumentException) { }
@@ -302,6 +304,7 @@ public static class NpcGenerationChecks
             "Different trained specialities share one base entry without merging ranks"
         );
         var combatant = NpcGenerator.Generate(
+            1,
             d6: Dice(
                 new[] { 4, 6, 3, 4, 3, 4, 4, 4, 4, 4, 6 }.Concat(Enumerable.Repeat(1, 32)).ToArray()
             ),
@@ -480,21 +483,23 @@ public static class NpcGenerationChecks
                 == ("Loyal", "Possesses telepathy or other unusual quality"),
             "Quirk table endpoints match the supplied image"
         );
-        // Two campaigns are two data files; "NPC generation" is the one in use.
-        using var data = new TestData("Other campaign");
-        var otherCampaign = data.Campaign.Key;
-        data.AddCampaign("NPC generation");
-        var store = data.Npcs;
-        async Task<(int Characters, int Skills)> Rows()
-        {
-            await using var read = data.Campaign.Read();
-            return (await read.Characters.CountAsync(), await read.CharacterSkills.CountAsync());
-        }
-        var draft = NpcGenerator.Generate(d6: GenerationDice(1, 1, 4, 6));
-        Check((await Rows()).Characters == 0, "Generating and cancelling a draft writes nothing");
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<MtuDbContext>().UseSqlite(connection).Options;
+        await using var db = new MtuDbContext(options);
+        await db.Database.MigrateAsync();
+        db.Campaigns.AddRange(
+            new CampaignEntity { Id = 1, Name = "NPC generation" },
+            new CampaignEntity { Id = 2, Name = "Other campaign" }
+        );
+        await db.SaveChangesAsync();
+        var store = new NpcService(db, new CharacterService(db));
+        var draft = NpcGenerator.Generate(1, d6: GenerationDice(1, 1, 4, 6));
+        Check(!await db.Characters.AnyAsync(), "Generating and cancelling a draft writes nothing");
         draft = draft with { Character = draft.Character with { Name = "Generated officer" } };
         await store.SaveAsync(draft);
-        var saved = (await store.ListAsync()).Single();
+        db.ChangeTracker.Clear();
+        var saved = (await store.ListAsync(1)).Single();
         Check(
             saved.Occupation == "Naval Officer"
                 && saved.Gender == "Female"
@@ -523,16 +528,9 @@ public static class NpcGenerationChecks
             "Initial skills persist with the new character ID"
         );
         Check(
-            !(await data.Characters.ListAsync()).Any(),
-            "Generated NPC is not a player Traveller"
-        );
-        await data.InCampaignAsync(
-            otherCampaign,
-            async () =>
-                Check(
-                    !(await store.ListAsync()).Any(),
-                    "Generated NPC is isolated from other campaigns"
-                )
+            !(await store.ListAsync(2)).Any()
+                && !(await new CharacterService(db).ListAsync(1)).Any(),
+            "Generated NPC is isolated from other campaigns and the player list"
         );
         await store.SaveAsync(
             saved with
@@ -542,10 +540,13 @@ public static class NpcGenerationChecks
             }
         );
         Check(
-            (await store.ListAsync()).Single().Character.Skills!.Count == 4,
+            (await store.ListAsync(1)).Single().Character.Skills!.Count == 4,
             "Editing profile leaves existing skills intact"
         );
-        Check((await store.ListAsync()).Single().Age == 27, "Profile edits preserve generated age");
+        Check(
+            (await store.ListAsync(1)).Single().Age == 27,
+            "Profile edits preserve generated age"
+        );
         var invalidAge = draft with { Age = -1 };
         try
         {
@@ -576,10 +577,14 @@ public static class NpcGenerationChecks
             throw new Exception("Negative skill accepted");
         }
         catch (ArgumentException) { }
-        Check(await Rows() == (1, 4), "Validation failure leaves no partial NPC or skills");
-        await store.DeleteAsync(saved.Character.Id);
-        Check((await Rows()).Skills == 0, "Generated skills cascade with NPC deletion");
+        Check(
+            await db.Characters.CountAsync() == 1 && await db.CharacterSkills.CountAsync() == 4,
+            "Validation failure leaves no partial NPC or skills"
+        );
+        await store.DeleteAsync(1, saved.Character.Id);
+        Check(!await db.CharacterSkills.AnyAsync(), "Generated skills cascade with NPC deletion");
         var legendary = NpcGenerator.Generate(
+            1,
             NpcSkillLevel.Legendary,
             GenerationDice(1, 1, 1, 1, NpcSkillLevel.Legendary)
         );
@@ -589,7 +594,8 @@ public static class NpcGenerationChecks
                 Character = legendary.Character with { Name = "Legendary NPC" },
             }
         );
-        var savedLegendary = (await store.ListAsync()).Single();
+        db.ChangeTracker.Clear();
+        var savedLegendary = (await store.ListAsync(1)).Single();
         Check(
             savedLegendary.SkillLevel == NpcSkillLevel.Legendary
                 && savedLegendary.Age == 67
@@ -614,7 +620,8 @@ public static class NpcGenerationChecks
                 },
             }
         );
-        var savedSpecialist = (await store.ListAsync()).Single(n =>
+        db.ChangeTracker.Clear();
+        var savedSpecialist = (await store.ListAsync(1)).Single(n =>
             n.Character.Name == "Specialist NPC"
         );
         Check(
@@ -630,7 +637,7 @@ public static class NpcGenerationChecks
                 Character = combatant.Character with { Name = "Combatant test" },
             }
         );
-        var savedCombatant = (await store.ListAsync()).Single(n =>
+        var savedCombatant = (await store.ListAsync(1)).Single(n =>
             n.Character.Name == "Combatant test"
         );
         Check(
@@ -644,8 +651,9 @@ public static class NpcGenerationChecks
                 Occupation = "Scout",
             }
         );
+        db.ChangeTracker.Clear();
         Check(
-            (await store.ListAsync()).Single(n => n.Character.Name == "Combatant test").Type
+            (await store.ListAsync(1)).Single(n => n.Character.Name == "Combatant test").Type
                 == NpcType.PatronCivilian,
             "NPC type can be edited without replacing skills"
         );
@@ -687,10 +695,12 @@ public static class NpcGenerationChecks
         }
         catch (ArgumentException) { }
         var manual = new Npc(
-            new Character(0, "", "Manual robot", "Robot", "", 0, Skills: [], IsNpc: true)
+            new Character(0, 1, "", "Manual robot", "Robot", "", 0, Skills: [], IsNpc: true)
         );
         await store.SaveAsync(manual);
-        var manualSaved = (await store.ListAsync()).Single(n => n.Character.Name == "Manual robot");
+        var manualSaved = (await store.ListAsync(1)).Single(n =>
+            n.Character.Name == "Manual robot"
+        );
         Check(
             manualSaved.Character.Upp == ""
                 && manualSaved.Character.Skills!.Count == 0
@@ -719,7 +729,8 @@ public static class NpcGenerationChecks
             },
         };
         await store.SaveAsync(replacement, replaceSkills: true);
-        var rerolled = (await store.ListAsync()).Single(n =>
+        db.ChangeTracker.Clear();
+        var rerolled = (await store.ListAsync(1)).Single(n =>
             n.Character.Id == savedSpecialist.Character.Id
         );
         Check(
@@ -740,7 +751,7 @@ public static class NpcGenerationChecks
             replaceSkills: true
         );
         Check(
-            (await store.ListAsync())
+            (await store.ListAsync(1))
                 .Single(n => n.Character.Id == rerolled.Character.Id)
                 .Character.Skills!.Single(s => s.Name == "Medic")
                 .Level == 3,
@@ -758,14 +769,8 @@ public static class NpcGenerationChecks
             Kind = EquipmentKind.Armour,
             Protection = 2,
         };
-        var player = new CharacterEntity { Name = "Equipment player" };
-        // The catalogue is in core-data.dat; who carries what is in the campaign file.
-        await using (var core = data.Core.Write())
-        {
-            core.Equipment.AddRange(worn, carried);
-            await core.SaveChangesAsync();
-        }
-        await using var db = data.Campaign.Write();
+        var player = new CharacterEntity { CampaignId = 1, Name = "Equipment player" };
+        db.Equipment.AddRange(worn, carried);
         db.Characters.Add(player);
         await db.SaveChangesAsync();
         foreach (var id in new[] { player.Id, savedSpecialist.Character.Id })
@@ -784,26 +789,26 @@ public static class NpcGenerationChecks
                 }
             );
         await db.SaveChangesAsync();
-        var characterStore = data.Characters;
+        var characterStore = new CharacterService(db);
         Check(
-            (await characterStore.ListAsync(equippedOnly: true)).Single().Equipment!.Single().Id
+            (await characterStore.ListAsync(1, equippedOnly: true)).Single().Equipment!.Single().Id
                 == worn.Id,
             "Traveller table summary excludes equipment not worn or equipped"
         );
         Check(
-            (await store.ListAsync(equippedOnly: true))
+            (await store.ListAsync(1, equippedOnly: true))
                 .Single(n => n.Character.Id == savedSpecialist.Character.Id)
                 .Character.Equipment!.Single()
                 .Id == worn.Id,
             "NPC table summary excludes equipment not worn or equipped"
         );
         Check(
-            (await data.Equipment.ListDetailsForCharacterAsync(player.Id)).Count == 2,
+            (await new EquipmentService(db).ListDetailsForCharacterAsync(1, player.Id)).Count == 2,
             "Equipment editor retains all carried and equipped items"
         );
-        await data.Equipment.SetEquippedAsync(player.Id, worn.Id, false);
+        await new EquipmentService(db).SetEquippedAsync(1, player.Id, worn.Id, false);
         Check(
-            (await characterStore.ListAsync(equippedOnly: true)).Single().Equipment!.Count == 0,
+            (await characterStore.ListAsync(1, equippedOnly: true)).Single().Equipment!.Count == 0,
             "Summary clears after the last item is unequipped"
         );
         var cloth = new EquipmentItem
@@ -874,18 +879,26 @@ public static class NpcGenerationChecks
             },
         };
         await store.SaveAsync(autoNpc);
-        var autoSaved = (await store.ListAsync()).Single(n =>
+        var autoSaved = (await store.ListAsync(1)).Single(n =>
             n.Character.Name == "Auto-equipped NPC"
         );
-        var autoDetails = await data.Equipment.ListDetailsForCharacterAsync(autoSaved.Character.Id);
+        var autoDetails = await new EquipmentService(db).ListDetailsForCharacterAsync(
+            1,
+            autoSaved.Character.Id
+        );
         Check(
             autoDetails.Count == 2 && autoDetails.All(e => e.Equipped && e.Quantity == 1),
             "New Combatant assignments are automatically worn/equipped with quantity one"
         );
-        await data.Equipment.SetEquippedAsync(autoSaved.Character.Id, worn.Id, false);
+        await new EquipmentService(db).SetEquippedAsync(1, autoSaved.Character.Id, worn.Id, false);
         await store.SaveAsync(autoSaved);
         Check(
-            !(await data.Equipment.ListDetailsForCharacterAsync(autoSaved.Character.Id))
+            !(
+                await new EquipmentService(db).ListDetailsForCharacterAsync(
+                    1,
+                    autoSaved.Character.Id
+                )
+            )
                 .Single(e => e.Equipment.Id == worn.Id)
                 .Equipped,
             "Editing saved Combatants never resets their equipment"
@@ -899,13 +912,16 @@ public static class NpcGenerationChecks
             },
         };
         await store.SaveAsync(fallbackNpc);
-        var fallbackSaved = (await store.ListAsync()).Single(n =>
+        var fallbackSaved = (await store.ListAsync(1)).Single(n =>
             n.Character.Name == "Automatic catalogue NPC"
         );
         Check(
-            (await data.Equipment.ListDetailsForCharacterAsync(fallbackSaved.Character.Id)).Any(e =>
-                e.Equipped
-            ),
+            (
+                await new EquipmentService(db).ListDetailsForCharacterAsync(
+                    1,
+                    fallbackSaved.Character.Id
+                )
+            ).Any(e => e.Equipped),
             "Combatant creation outside the UI also selects a catalogue loadout automatically"
         );
         Console.WriteLine(

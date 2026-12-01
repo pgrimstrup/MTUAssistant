@@ -10,7 +10,11 @@ public class TileRefreshWorker(ITravellerMapClient client, SectorImporter import
         MaxX = 7,
         MinY = -3,
         MaxY = 4;
-    public static string DefaultRootFolder => DataLocations.DefaultUserDirectory;
+    public static string DefaultRootFolder { get; } =
+        Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "MTU"
+        );
 
     public async Task RunAsync(
         IProgress<TileRefreshProgress> progress,

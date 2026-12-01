@@ -46,7 +46,7 @@
             <div class="table-wrap"><table class="table scenes-table"><thead><tr><th>Name</th><th>Grid Size</th><th>Colour</th><th>Opacity</th><th>Line Width</th><th>Ambient Light</th><th>Image</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
                 <tbody>@foreach (var scene in scenes)
                 {
-                    <tr @key="scene.Id"><th scope="row">@scene.Name @if (Battlemap.Current?.Id == scene.Id && Battlemap.Current.CampaignKey == scene.CampaignKey) { <span class="badge text-bg-success ms-2">Open</span> } @if (scene.HasTravellers) { <span class="badge text-bg-info ms-2">Travellers</span> }</th>
+                    <tr @key="scene.Id"><th scope="row">@scene.Name @if (Battlemap.Current?.Id == scene.Id && Battlemap.Current.CampaignId == scene.CampaignId) { <span class="badge text-bg-success ms-2">Open</span> } @if (scene.HasTravellers) { <span class="badge text-bg-info ms-2">Travellers</span> }</th>
                         <td>@scene.GridSize px</td><td><span class="colour-swatch" style="background:@scene.GridColour"></span> @scene.GridColour</td><td>@scene.GridOpacity%</td><td>@scene.GridlineWidth px</td><td>@scene.AmbientVisualDistance m</td><td>@((scene.ImageBytes / 1048576d).ToString("0.##")) MB</td>
                         <td class="row-actions"><button class="btn btn-sm btn-primary" @onclick="() => Open(scene)" disabled="@busy">Open</button> <button class="btn btn-sm btn-outline-secondary" @onclick="() => Edit(scene)" disabled="@busy">Edit</button> <button class="btn btn-sm btn-outline-danger" @onclick="() => ConfirmDelete(scene)" disabled="@busy">Delete</button></td>
                     </tr>
@@ -74,7 +74,7 @@
     private void CampaignChanged(Campaign? value) => _ = InvokeAsync(async () => { await SetCampaign(value); if (!disposed) StateHasChanged(); });
     private async Task SetCampaign(Campaign? value)
     {
-        if (campaign?.Key == value?.Key) return;
+        if (campaign?.Id == value?.Id) return;
         campaign = value; scenes = []; editing = null; pendingDelete = null; image = null; uploadName = null; error = null; version++;
         await Reload();
     }
@@ -82,14 +82,14 @@
     {
         if (campaign is not { } current) return;
         var request = ++version; loading = true;
-        try { var result = await ScenesStore.ListAsync(); if (!disposed && request == version && campaign?.Key == current.Key) scenes = result; }
+        try { var result = await ScenesStore.ListAsync(current.Id); if (!disposed && request == version) scenes = result; }
         catch (Exception) { if (!disposed && request == version) error = "Unable to load scenes."; }
         finally { if (request == version) loading = false; }
     }
-    private void Add() { if (campaign is not null) { Cancel(); editing = new SceneInput(); ambientLight = 0; } }
+    private void Add() { if (campaign is { } current) { Cancel(); editing = new SceneInput { CampaignId = current.Id }; ambientLight = 0; } }
     private void Edit(SceneSummary scene)
     {
-        Cancel(); editing = new SceneInput { Id = scene.Id, Name = scene.Name, GridSize = scene.GridSize,
+        Cancel(); editing = new SceneInput { Id = scene.Id, CampaignId = scene.CampaignId, Name = scene.Name, GridSize = scene.GridSize,
             GridColour = scene.GridColour, GridOpacity = scene.GridOpacity, GridlineWidth = scene.GridlineWidth };
         ambientLight = scene.AmbientVisualDistance; editingName = scene.Name;
     }
@@ -114,14 +114,13 @@
     }
     private async Task Save()
     {
-        // Switching campaigns clears the form, so what is being saved belongs to the campaign in use.
-        if (busy || editing is not { } current || campaign is not { } owner) return;
+        if (busy || editing is not { } current || campaign?.Id != current.CampaignId) return;
         busy = true;
         try
         {
             current.AmbientVisualDistance = ambientLight;
             var saved = await ScenesStore.SaveAsync(current, image);
-            if (!disposed && campaign?.Key == owner.Key) { Battlemap.Update(saved); Cancel(); await Reload(); }
+            if (!disposed && campaign?.Id == current.CampaignId) { Battlemap.Update(saved); Cancel(); await Reload(); }
         }
         catch (ArgumentException ex) { error = ex.Message; }
         catch (Exception) { error = "Unable to save this scene."; }
@@ -129,18 +128,18 @@
     }
     private async Task Open(SceneSummary scene)
     {
-        if (busy || campaign?.Key != scene.CampaignKey) return;
+        if (busy || campaign?.Id != scene.CampaignId) return;
         busy = true;
-        try { var current = await ScenesStore.FindAsync(scene.Id); if (current is null) throw new ArgumentException("This scene no longer exists."); if (!disposed && campaign?.Key == current.CampaignKey) { Battlemap.Open(current); Navigation.NavigateTo("battlemap"); } }
+        try { var current = await ScenesStore.FindAsync(scene.CampaignId, scene.Id); if (current is null) throw new ArgumentException("This scene no longer exists."); if (!disposed && campaign?.Id == scene.CampaignId) { Battlemap.Open(current); Navigation.NavigateTo("battlemap"); } }
         catch (ArgumentException ex) { error = ex.Message; }
         catch (Exception) { error = "Unable to open this scene."; }
         finally { busy = false; }
     }
     private async Task Delete()
     {
-        if (busy || pendingDelete is not { } current || campaign?.Key != current.CampaignKey) return;
+        if (busy || pendingDelete is not { } current || campaign?.Id != current.CampaignId) return;
         busy = true;
-        try { await ScenesStore.DeleteAsync(current.Id); if (Battlemap.Current?.Id == current.Id && Battlemap.Current.CampaignKey == current.CampaignKey) Battlemap.Close(); if (editing?.Id == current.Id) Cancel(); pendingDelete = null; await Reload(); }
+        try { await ScenesStore.DeleteAsync(current.CampaignId, current.Id); if (Battlemap.Current?.Id == current.Id && Battlemap.Current.CampaignId == current.CampaignId) Battlemap.Close(); if (editing?.Id == current.Id) Cancel(); pendingDelete = null; await Reload(); }
         catch (ArgumentException ex) { error = ex.Message; }
         catch (Exception) { error = "Unable to delete this scene."; }
         finally { busy = false; }

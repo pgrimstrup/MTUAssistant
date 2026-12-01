@@ -12,7 +12,7 @@ class Element {
 }
 globalThis.document={body:new Element('body'),createElement:tag=>new Element(tag)};
 const all=e=>[e,...e.children.flatMap(all)];
-const data={id:1,campaignKey:'spinward-run',characterId:3,name:'Guard <script>',hasTokenImage:true,isAnimal:false,overview:[{label:'Species',value:'Human'}],attributes:[{label:'STR',value:'9'}],skills:'Recon 1',rows:[{label:'Weapons',value:'Rifle'},{label:'Armour',value:'Cloth'}],description:'Line one\nLine two <script>'};
+const data={id:1,campaignId:2,characterId:3,name:'Guard <script>',hasTokenImage:true,isAnimal:false,overview:[{label:'Species',value:'Human'}],attributes:[{label:'STR',value:'9'}],skills:'Recon 1',rows:[{label:'Weapons',value:'Rifle'},{label:'Armour',value:'Cloth'}],description:'Line one\nLine two <script>'};
 let closed=0;const admin=new DescriptionDialog(false,()=>closed++); admin.show(data);
 assert.ok(admin.dialog.open); assert.equal(all(admin.dialog).find(e=>e.tag==='h2').textContent,data.name);
 assert.equal(all(admin.dialog).find(e=>e.tag==='img').className,'combat-description-token');
@@ -25,12 +25,6 @@ cast.show({...data,isAnimal:true,attributes:[],rows:[{label:'Hits',value:'20'},{
 assert.ok(!all(cast.dialog).some(e=>e.className==='combat-description-body'),'animals use their own layout');
 cast.show(null);assert.equal(cast.dialog,null,'closing or clearing on admin closes cast dialog');
 assert.equal(validDescription({...data,rows:[{label:'Weapons',value:123}]}),false);
-for (const campaignKey of [2,'','../spinward-run','Spinward Run',undefined]) assert.equal(validDescription({...data,campaignKey}),false,'only a campaign file slug is accepted in the token address');
-assert.ok(validDescription({...data,characterId:-3,isAnimal:true}),'a shared animal has a negative character id');
-assert.equal(validDescription({...data,characterId:0}),false);
-admin.show({...data,characterId:-3,isAnimal:true});
-assert.equal(all(admin.dialog).find(e=>e.tag==='img').src,'api/characters/spinward-run/-3/token','the token address is built from the campaign key and character id');
-admin.dispose();
 console.log('Combat description dialog rendering, literal text, animal layout, Admin close and read-only Cast lifecycle passed.');
 import { connectBattlemapPresentation } from '../../wwwroot/js/BattlemapPresentationSync.js';
 const channels=[];
@@ -38,7 +32,7 @@ const createChannel=()=>{ const channel={postMessage(message){ for(const other o
 const saved=new Map(); const storage={setItem:(k,v)=>saved.set(k,v),getItem:k=>saved.get(k)??null};
 const session='description-test-session';
 const publisher=connectBattlemapPresentation({session,readOnly:false,createChannel,storage});
-const snapshot={description:data,combatMode:false,round:0,scene:{id:1,campaignKey:'spinward-run',gridSize:100,gridColour:'#000000',gridlineWidth:1,gridOpacity:50},tokens:[],view:{x:0,y:0,scale:1,width:800,height:600,imageWidth:1000,imageHeight:1000}};
+const snapshot={description:data,combatMode:false,round:0,scene:{id:1,campaignId:2,gridSize:100,gridColour:'#000000',gridlineWidth:1,gridOpacity:50},tokens:[],view:{x:0,y:0,scale:1,width:800,height:600,imageWidth:1000,imageHeight:1000}};
 assert.ok(validBattlemapSnapshot(snapshot));
 publisher.publish(snapshot);
 const received=[];

@@ -3,10 +3,8 @@ using MTU.Core.Data;
 
 namespace MTU.Core;
 
-/// <summary>A campaign. Key is its data file's name without the extension, the slug of its name;
-/// a campaign that has not been saved yet has an empty Key. IsActive marks the campaign in use.</summary>
 public sealed record Campaign(
-    string Key,
+    int Id,
     string Name,
     int Day,
     int Year,
@@ -15,49 +13,21 @@ public sealed record Campaign(
     bool IsActive
 );
 
-/// <summary>Lists, adds, edits, switches and deletes campaigns. Each campaign is one data file in
-/// the user's folder, and the campaign in use is shared by every open tab, so this service is a
-/// singleton and <see cref="Changed"/> reaches all of them.</summary>
-public sealed class CampaignService(CampaignLibrary library, CampaignStore store)
+public sealed class CampaignService(MtuDbContext db)
 {
-    /// <summary>Raised with the campaign now in use after any change to it or to which one it is.
-    /// It can be raised from another tab's thread, so handlers must marshal to their own.</summary>
     public event Action<Campaign?>? Changed;
 
-    private async Task PublishAsync()
-    {
-        var active = await CurrentAsync();
-        foreach (var handler in Changed?.GetInvocationList() ?? [])
-            try
-            {
-                ((Action<Campaign?>)handler)(active);
-            }
-            catch (Exception)
-            {
-                // One tab failing to react must not stop the others from hearing of the change.
-            }
-    }
+    private async Task PublishAsync() =>
+        Changed?.Invoke((await ListAsync()).FirstOrDefault(c => c.IsActive));
 
-    private Campaign ToCampaign(CampaignFile file) =>
-        new(
-            file.Key,
-            file.Name,
-            file.Day,
-            file.Year,
-            file.LocationSectorId,
-            file.LocationHex,
-            file.Key == library.CurrentKey
-        );
+    private static Campaign ToCampaign(CampaignEntity e) =>
+        new(e.Id, e.Name, e.Day, e.Year, e.LocationSectorId, e.LocationHex, e.IsActive);
 
-    public Task<IReadOnlyList<Campaign>> ListAsync() =>
-        Task.FromResult<IReadOnlyList<Campaign>>(library.List().Select(ToCampaign).ToArray());
+    public async Task<IReadOnlyList<Campaign>> ListAsync() =>
+        (await db.Campaigns.AsNoTracking().OrderBy(c => c.Name).ThenBy(c => c.Id).ToListAsync())
+            .Select(ToCampaign)
+            .ToArray();
 
-    /// <summary>The campaign in use, or null when there is none.</summary>
-    public async Task<Campaign?> CurrentAsync() =>
-        (await ListAsync()).FirstOrDefault(c => c.IsActive);
-
-    /// <summary>Adds a campaign (empty Key) and makes it the one in use, or updates an existing
-    /// one. Renaming a campaign renames its data file to match.</summary>
     public async Task SaveAsync(Campaign campaign)
     {
         var name = campaign.Name?.Trim();
@@ -69,63 +39,78 @@ public sealed class CampaignService(CampaignLibrary library, CampaignStore store
             throw new ArgumentException("Year must be at least 1.");
         if ((campaign.LocationSectorId is null) != (campaign.LocationHex is null))
             throw new ArgumentException("Select a valid current location.");
-        if (campaign.Key.Length == 0)
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var entity =
+            campaign.Id == 0
+                ? new CampaignEntity()
+                : await db.Campaigns.SingleAsync(c => c.Id == campaign.Id);
+        if (campaign.Id == 0)
         {
-            var created = library.Create(
-                name,
-                campaign.Day,
-                campaign.Year,
-                campaign.LocationSectorId,
-                campaign.LocationHex
-            );
-            library.Select(created.Key);
+            foreach (var active in await db.Campaigns.Where(c => c.IsActive).ToListAsync())
+                active.IsActive = false;
+            await db.SaveChangesAsync();
+            entity.IsActive = true;
+            db.Campaigns.Add(entity);
         }
-        else
+        entity.Name = name;
+        entity.Day = campaign.Day;
+        entity.Year = campaign.Year;
+        entity.LocationSectorId = campaign.LocationSectorId;
+        entity.LocationHex = campaign.LocationHex;
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+        await PublishAsync();
+    }
+
+    public async Task AdjustDateAsync(int id, int days)
+    {
+        var campaign = await db.Campaigns.SingleAsync(c => c.Id == id);
+        var absoluteDay = ((long)campaign.Year - 1) * 365 + campaign.Day - 1 + days;
+        if (absoluteDay < 0 || absoluteDay >= (long)int.MaxValue * 365)
+            throw new ArgumentException(
+                "The resulting campaign date is outside the supported range."
+            );
+        campaign.Year = (int)(absoluteDay / 365) + 1;
+        campaign.Day = (int)(absoluteDay % 365) + 1;
+        await db.SaveChangesAsync();
+        await PublishAsync();
+    }
+
+    public async Task ActivateAsync(int id)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var target = await db.Campaigns.SingleAsync(c => c.Id == id);
+        foreach (
+            var active in await db.Campaigns.Where(c => c.IsActive && c.Id != id).ToListAsync()
+        )
+            active.IsActive = false;
+        await db.SaveChangesAsync();
+        target.IsActive = true;
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+        await PublishAsync();
+    }
+
+    public async Task DeleteAsync(int id)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var target = await db.Campaigns.SingleAsync(c => c.Id == id);
+        var wasActive = target.IsActive;
+        db.Campaigns.Remove(target);
+        await db.SaveChangesAsync();
+        if (wasActive)
         {
-            library.RequireFreeName(campaign.Key, name);
-            await using (var db = store.Write(campaign.Key))
+            var next = await db
+                .Campaigns.OrderBy(c => c.Name)
+                .ThenBy(c => c.Id)
+                .FirstOrDefaultAsync();
+            if (next is not null)
             {
-                var entity = await db.Campaigns.OrderBy(c => c.Id).FirstAsync();
-                entity.Name = name;
-                entity.Day = campaign.Day;
-                entity.Year = campaign.Year;
-                entity.LocationSectorId = campaign.LocationSectorId;
-                entity.LocationHex = campaign.LocationHex;
+                next.IsActive = true;
                 await db.SaveChangesAsync();
             }
-            library.Rename(campaign.Key, name);
         }
-        await PublishAsync();
-    }
-
-    public async Task AdjustDateAsync(string key, int days)
-    {
-        await using (var db = store.Write(key))
-        {
-            var campaign = await db.Campaigns.OrderBy(c => c.Id).FirstAsync();
-            var absoluteDay = ((long)campaign.Year - 1) * 365 + campaign.Day - 1 + days;
-            if (absoluteDay < 0 || absoluteDay >= (long)int.MaxValue * 365)
-                throw new ArgumentException(
-                    "The resulting campaign date is outside the supported range."
-                );
-            campaign.Year = (int)(absoluteDay / 365) + 1;
-            campaign.Day = (int)(absoluteDay % 365) + 1;
-            await db.SaveChangesAsync();
-        }
-        await PublishAsync();
-    }
-
-    /// <summary>Switches to another campaign: from now on its data file is the one in use.</summary>
-    public async Task ActivateAsync(string key)
-    {
-        library.Select(key);
-        await PublishAsync();
-    }
-
-    /// <summary>Deletes a campaign and its data file.</summary>
-    public async Task DeleteAsync(string key)
-    {
-        library.Delete(key);
+        await transaction.CommitAsync();
         await PublishAsync();
     }
 }

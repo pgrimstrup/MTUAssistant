@@ -1,3 +1,6 @@
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using MTU.Core;
 using MTU.Core.Data;
 
@@ -10,7 +13,7 @@ public static class SkillChecks
             if (!condition)
                 throw new Exception(message);
         }
-        var character = new Character(1, "", "Tester", "Human", "777777", 0);
+        var character = new Character(1, 1, "", "Tester", "Human", "777777", 0);
         int Dm(string required, params CharacterSkill[] skills) =>
             CharacterService.SkillDm(character with { Skills = skills }, required);
         CharacterSkill Skill(string name, int rank) => new(0, 1, name, rank);
@@ -168,8 +171,14 @@ public static class SkillChecks
         await ArmourRequirementStorageAsync();
         static async Task ArmourRequirementStorageAsync()
         {
-            using var armourData = new TestData(campaign: null);
-            var equipment = armourData.Equipment;
+            using var armourConnection = new SqliteConnection("Data Source=:memory:");
+            await armourConnection.OpenAsync();
+            var armourOptions = new DbContextOptionsBuilder<MtuDbContext>()
+                .UseSqlite(armourConnection)
+                .Options;
+            await using var armourDb = new MtuDbContext(armourOptions);
+            await armourDb.Database.EnsureCreatedAsync();
+            var equipment = new EquipmentService(armourDb);
             async Task<string?> Saved(string name, string? required) =>
                 (
                     await equipment.SaveAsync(
@@ -236,45 +245,58 @@ public static class SkillChecks
             !EquipmentSkillRules.LacksEquippedWeaponSkill([], ranged),
             "Unequipped weapons have no skill warning"
         );
-        using var data = new TestData("Skills");
-        await using (var db = data.Campaign.Write())
-        {
-            db.Characters.AddRange(
-                new CharacterEntity { Id = 1, Name = "Tester" },
-                new CharacterEntity
-                {
-                    Id = 2,
-                    Name = "Naval tactician",
-                    IsNpc = true,
-                    Upp = "777777",
-                }
-            );
-            db.Scenes.Add(
-                new SceneEntity
-                {
-                    Id = 1,
-                    Name = "Skills",
-                    Image = [1],
-                    ContentType = "image/png",
-                    GridSize = 100,
-                }
-            );
-            db.CharacterSkills.Add(
-                new CharacterSkillEntity
-                {
-                    CharacterId = 2,
-                    Name = "Tactics (Naval)",
-                    Level = 2,
-                }
-            );
-            await db.SaveChangesAsync();
-        }
-        var store = data.Characters;
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var services = new ServiceCollection();
+        services.AddDbContext<MtuDbContext>(o => o.UseSqlite(connection));
+        services.AddScoped<SceneService>();
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await db.Database.EnsureCreatedAsync();
+        db.Campaigns.Add(new CampaignEntity { Id = 1, Name = "Skills" });
+        db.Characters.AddRange(
+            new CharacterEntity
+            {
+                Id = 1,
+                CampaignId = 1,
+                Name = "Tester",
+            },
+            new CharacterEntity
+            {
+                Id = 2,
+                CampaignId = 1,
+                Name = "Naval tactician",
+                IsNpc = true,
+                Upp = "777777",
+            }
+        );
+        db.Scenes.Add(
+            new SceneEntity
+            {
+                Id = 1,
+                CampaignId = 1,
+                Name = "Skills",
+                Image = [1],
+                ContentType = "image/png",
+                GridSize = 100,
+            }
+        );
+        db.CharacterSkills.Add(
+            new CharacterSkillEntity
+            {
+                CharacterId = 2,
+                Name = "Tactics (Naval)",
+                Level = 2,
+            }
+        );
+        await db.SaveChangesAsync();
+        var store = new CharacterService(db);
         async Task Reject(string name, int rank)
         {
             try
             {
-                await store.SaveSkillAsync(Skill(name, rank));
+                await store.SaveSkillAsync(1, Skill(name, rank));
             }
             catch (ArgumentException)
             {
@@ -285,21 +307,21 @@ public static class SkillChecks
         await Reject("Broker", 6);
         await Reject("Jack-of-All-Trades", 4);
         await Reject("Gun Combat", 1);
-        await store.SaveSkillAsync(Skill("Gun Combat (Slug)", 0));
+        await store.SaveSkillAsync(1, Skill("Gun Combat (Slug)", 0));
         Check(
-            (await store.ListSkillsAsync(1)).Single().Name == "Gun Combat",
+            (await store.ListSkillsAsync(1, 1)).Single().Name == "Gun Combat",
             "Rank zero saved as generic family"
         );
-        await store.SaveSkillAsync(Skill("Gun Combat (Slug)", 2));
-        await store.SaveSkillAsync(Skill("Broker", 5));
-        await store.SaveSkillAsync(Skill("Jack-of-All-Trades", 3));
-        var scenes = data.Scenes;
-        var token = await scenes.AddNpcInstanceAsync(1, 2);
+        await store.SaveSkillAsync(1, Skill("Gun Combat (Slug)", 2));
+        await store.SaveSkillAsync(1, Skill("Broker", 5));
+        await store.SaveSkillAsync(1, Skill("Jack-of-All-Trades", 3));
+        var scenes = scope.ServiceProvider.GetRequiredService<SceneService>();
+        var token = await scenes.AddNpcInstanceAsync(1, 1, 2);
         Check(token.MilitaryTactics == 0, "NPC insertion applies other-specialization fallback");
-        var placed = await scenes.PositionCombatantAsync(1, token.Id, 2, 3);
+        var placed = await scenes.PositionCombatantAsync(1, 1, token.Id, 2, 3);
         Check(
             placed.MilitaryTactics == 0
-                && (await scenes.CombatantsAsync(1)).Single().MilitaryTactics == 0,
+                && (await scenes.CombatantsAsync(1, 1)).Single().MilitaryTactics == 0,
             "Scene updates and reloads preserve inferred skill rank"
         );
         var encounter = new Encounter();

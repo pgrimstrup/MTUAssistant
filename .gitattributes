@@ -61,8 +61,3 @@
 #*.PDF   diff=astextplain
 #*.rtf   diff=astextplain
 #*.RTF   diff=astextplain
-
-###############################################################################
-# SQLite data files (data/charted-space.dat, data/core-data.dat) are binary.
-###############################################################################
-*.dat   binary

@@ -9,7 +9,7 @@ The app is well advanced. Extend and refine what's here; don't redesign it. If a
 - **Never change git state.** Paul handles all commits, pushes and pulls. Don't run `commit`, `push`, `pull`, `fetch`, `merge`, `rebase`, `checkout`/`switch`, `branch`, `stash`, `reset`, `restore`, `clean` or `add`. Read-only commands (`status`, `diff`, `log`) are fine.
 - **Check `git status` before starting.** If there's uncommitted work, ask whether to wait or build on top of it.
 - **When a change is ready**, list the changed files and suggest a one-line commit message.
-- **Don't touch Paul's real data** (SQLite files): his campaign files in `%LOCALAPPDATA%\mtu` (`~/.local/share/mtu` on Linux), and the shared `data/charted-space.dat` and `data/core-data.dat` in the repo, which he commits himself when they change. Never create, regenerate or rewrite a `data/*.dat` file yourself. The app applies EF migrations to these files automatically at startup, so **don't launch the app after adding a migration** without asking first. The RuntimeChecks make their own files in a temporary folder, so they're safe.
+- **Don't touch Paul's real database** in `%LOCALAPPDATA%\MTU` (SQLite). The app applies EF migrations to it automatically at startup, so **don't launch the app after adding a migration** without asking first. The RuntimeChecks use their own in-memory databases, so they're safe.
 - **Don't run the app.** Don't start it, including through a preview or dev server, to verify a change, and never leave a copy running. A running copy locks the build output. Paul runs the app himself, outside the agent.
 - **Ask before:** migrations or other changes that could lose campaign data, deleting files or data, swapping frameworks or libraries, changing a rules interpretation, or building anything out of scope.
 - **Otherwise, decide.** For routine or easily reversible choices, go with sensible defaults and list the choices you made at the end.
@@ -34,26 +34,25 @@ The app is well advanced. Extend and refine what's here; don't redesign it. If a
   - An untrained skill is DM −3, reduced by Jack-of-All-Trades.
   - World profiles use UWP with eHex.
   - Squares are 1.5 m.
-- **Setting:** Third Imperium, milieu **M1105**. Sector data comes from the Traveller Map API and is stored in `data/charted-space.dat`, so the app works without a network connection. A sector refresh replaces a sector's systems in one transaction, so key campaign data attached to worlds by sector + hex.
+- **Setting:** Third Imperium, milieu **M1105**. Sector data comes from the Traveller Map API, stored locally. A sector refresh replaces a sector's systems in one transaction, so key campaign data attached to worlds by sector + hex.
 - **Unclear rules:** say so rather than guessing, and mark the assumption in code with `// RULES-ASSUMPTION:`.
 - **House rules** must be configurable and labelled, not hard-coded.
 - **Copyright:** don't paste rulebook text. Write short original summaries. Keep the CC BY-NC credit for Tim Heiderich's *Trade Goods Dice Modifiers* in `ARCHITECTURE.md` (Trading section).
 
 ## Stack and layout
 
-- **.NET 11** with nullable enabled. A **Blazor Web App** with Interactive Server rendering applied globally. It must run on Windows, Linux and WSL: build paths with `Path.Combine`, and keep file and folder names lowercase where the app creates them.
-- **EF Core 11 + SQLite**, in three kinds of data file (see **Data files** below). Migrations are applied automatically at startup.
+- **.NET 10** with nullable enabled. A **Blazor Web App** with Interactive Server rendering applied globally.
+- **EF Core 10 + SQLite.** Migrations are applied automatically at startup.
 - **UI:** Bootstrap 5 dark theme with no component library; use plain Razor components with scoped `.razor.css`.
 - **Maps:** PixiJS + pixi-viewport in JS modules under `MTUAssistant/wwwroot/js`, called through `IJSRuntime` imports.
 
 | Project | Purpose |
 |---|---|
-| `MTU.Core` | Rules, services, EF entities, the three DbContexts and their data stores, migrations, generators, combat, trade, map projections |
+| `MTU.Core` | Rules, services, EF entities, `MtuDbContext`, migrations, generators, combat, trade, map projections |
 | `MTU.Mapping` | Minimal-API map endpoints |
 | `MTU.TravellerMap` | travellermap.com client |
 | `MTUAssistant` | Blazor app: pages, layout, map components, UI state services |
 | `MTU.RuntimeChecks` | Console app of deterministic checks (the test suite). **Not in the `.slnx`**, so run it explicitly. |
-| `MTU.DataTools` | One-off console tools: `convert-legacy` splits the old single-file `mtu.dat`. **Not in the `.slnx`.** |
 
 Use the names already in the code:
 - **Travellers** are PCs and **Patrons and Enemies** are NPCs. Both share the `Characters` table, and NPCs add an `NPCs` profile.
@@ -63,29 +62,19 @@ Use the names already in the code:
 ## Code conventions
 
 - **Domain logic lives in `MTU.Core`,** in plain C# with no Blazor dependencies. Keep Razor pages and JS thin. Put testable JS logic in pure exported functions.
-- **Services** are registered in `ServiceCollectionExtensions.AddMtuDatabase`. Data services are scoped. The data stores, `CampaignLibrary` and `CampaignService` are singletons, because the campaign in use is shared by every tab. The catalogue services (`SystemDataProvider`, `SearchService`, `MapDataService`, `WorldSelectionService`) are singletons publishing immutable snapshots, so never mutate them.
-- **Large binaries** (scene images, tokens) go through endpoints addressed by campaign key, never Blazor UI state.
+- **Services** are registered in `ServiceCollectionExtensions.AddMtuDatabase`. Data services are scoped. The catalogue services (`SystemDataProvider`, `SearchService`, `MapDataService`, `WorldSelectionService`) are singletons publishing immutable snapshots, so never mutate them.
+- **Campaign isolation:** every campaign-owned query and command is scoped by `campaignId` and rejects cross-campaign IDs.
+- **Large binaries** (scene images, tokens) go through campaign-scoped endpoints, never Blazor UI state.
 - **Randomness:** follow the existing approach in the class you're changing. Don't add a parallel dice abstraction without discussing it first.
 - **Dependencies:** don't add NuGet or JS packages without saying why.
 
-## Data files
-
-`ARCHITECTURE.md` (Data files) is the full description. The rules to work by:
-
-- **Three kinds of file.** `data/charted-space.dat` (sector data; only Refresh Sector Data Now writes to it) and `data/core-data.dat` (animals, equipment, cover; written only when one of those records is added, edited or deleted) are shared by every campaign and live in the repo. Each campaign has its own `<slug>.dat` in the user's `mtu` folder, and `CampaignLibrary` owns finding, naming, creating, renaming and deleting those files.
-- **Queries read, commands write.** A service method opens its file through a store and disposes the context when it is done: `Read()` for a query (read-only connection, so it cannot change the file) and `Write()` for a command. Don't inject or keep a DbContext, don't open `Write()` for something that only reads, and don't hold a context across operations. A method that reads and then needs to write reads first and opens `Write()` only when there is something to save.
-- **No campaign ids.** A campaign file holds one campaign, so its rows and the campaign services take no campaign id: they act on the campaign in use. Only the image endpoints name a campaign, by key.
-- **No foreign keys across files.** A campaign row refers to a sector, an equipment item or an animal by plain Id, joined in code. Skip a reference whose target is gone; don't throw. In a scene, a combatant's `CharacterId` is negative for an animal (`SceneActor`).
-- **Keep the files single and clean.** No WAL, no pooled connections, no writes on a read path: a `-wal` file or a changed `data/*.dat` after a read is a bug.
-
 ## Migrations
 
-- Each kind of file has its own context and migration chain under `MTU.Core/Data/Migrations/ChartedSpace`, `CoreData` and `Campaigns`. Every schema change needs a new migration in the right chain that preserves existing data. Pass `--context` and `--output-dir` to `dotnet ef` (the commands are in `ARCHITECTURE.md`).
-- **IDs:** migration IDs are hand-picked timestamps (the baselines are `20261201000000`, `20261201010000` and `20261201020000`). Rename a generated migration's ID (file names and the `[Migration("…")]` attribute) so it sorts after the latest one in its chain.
-- **Model snapshots** are as EF generates them. Confirm with `dotnet ef migrations has-pending-model-changes --context <context> --project MTU.Core --startup-project MTU.Core`.
-- **`CampaignDbContext.BaselineMigration`** is how a `.dat` file is recognised as a campaign. Never rename or remove the campaign baseline.
-- **Shared files change in git.** A `ChartedSpace` or `CoreData` migration rewrites a file Paul commits. Say so when you add one, and leave running it against `data/` to him.
-- **`Down()`:** SQLite can't drop or alter a column through EF without a table rebuild. If `DropColumn` fails, use `migrationBuilder.Sql("ALTER TABLE … DROP COLUMN …;")`.
+- Every schema change needs a new migration in `MTU.Core/Data/Migrations` that preserves existing data.
+- **IDs:** existing migrations use hand-picked timestamps (e.g. `20261107050000_SceneFogEnabled`), some later than the real time. Rename a generated migration's ID (file names and the `[Migration("…")]` attribute) so it sorts after the latest one.
+- **Model snapshot:** `MtuDbContextModelSnapshot.cs` has been hand-edited and isn't in EF's canonical order. Don't replace it with a regenerated one; add only the new lines. Then confirm with `dotnet ef migrations has-pending-model-changes --project MTU.Core --startup-project MTU.Core`.
+- **`Down()`:** EF can't rebuild SQLite tables when the previous migration has no Designer file (e.g. `TrackerInstanceNames`). Use `migrationBuilder.Sql("ALTER TABLE … DROP COLUMN …;")` instead of `DropColumn`. The RuntimeChecks roll migrations back, so they'll catch this.
+- **Migration-history checks** (e.g. `InstanceNameChecks`, the rename rollback in `RuntimeChecks/Program.cs`) migrate to an older schema and then insert data. Insert that data with raw SQL, not with current services or entities, or every new column breaks them.
 
 ## Formatting: CSharpier
 
@@ -109,7 +98,7 @@ Get-ChildItem MTUAssistant -Recurse -Filter *.test.mjs | ForEach-Object { node $
 csharpier check .
 ```
 
-**Baseline (1 Dec 2026):** 0 warnings, 0 errors, all RuntimeChecks pass, all 24 `.mjs` tests pass. A new warning counts as a regression. When you add or remove a test file, update this count and date in the same change. If you can't run something, say so plainly. Paul checks the UI in a browser himself, so finish by telling him what to look at.
+**Baseline (28 Nov 2026):** 0 warnings, 0 errors, all RuntimeChecks pass, all 24 `.mjs` tests pass. A new warning counts as a regression. When you add or remove a test file, update this count and date in the same change. If you can't run something, say so plainly. Paul checks the UI in a browser himself, so finish by telling him what to look at.
 
 ## Documentation
 
@@ -127,7 +116,7 @@ Each GM tab sends snapshots over a named **BroadcastChannel** and caches them in
 - **Read-only.** The GM drives everything, and the presentation has no editing or panning.
 - **No GM-only information.** This is the most important rule. Hidden or unplaced combatants, fogged squares, NPC/creature stats and HP, GM notes, polygons, and anything starting or ending in fog (e.g. measurements) must never enter the player snapshot.
 - **Fog soft edge (the one exception).** Players see the map image fade to black over the first 2 hidden squares. The fade is 3 squares wide and starts 1 square inside the revealed area (`fogGradientSquares` and `fogGradientLead` in `FogOfWar.js`). This is deliberate and covers the image only: tokens, trails, ranges, measurements and the pointer still stop at the hard square edge.
-- **Filter when the snapshot is built** (`fogPublicState`, the `player*` helpers in `BattlemapPresentationSync.js`), and validate in `validBattlemapSnapshot`. Never send GM data and hide it in the presentation page. The snapshot's campaign key goes into image addresses, so it is validated as a slug (`validCampaignKey`).
+- **Filter when the snapshot is built** (`fogPublicState`, the `player*` helpers in `BattlemapPresentationSync.js`), and validate in `validBattlemapSnapshot`. Never send GM data and hide it in the presentation page.
 - **Every new snapshot field needs a privacy check** in the matching `.test.mjs`.
 - **Display-friendly:** large, high-contrast text with no hover-only information, and it should work full-screen on a TV.
 - It's a UI convenience, not a security boundary.

@@ -5,6 +5,7 @@ namespace MTU.Core;
 
 public sealed record Character(
     int Id,
+    int CampaignId,
     string PlayerName,
     string Name,
     string Race,
@@ -32,23 +33,22 @@ public sealed record CharacterSkill(int Id, int CharacterId, string Name, int Le
 
 public sealed record StewardModifier(int? Value, bool HasSkill, IReadOnlyList<string> MissingInt);
 
-/// <summary>The current campaign's Travellers, and the character data that Patrons and Enemies
-/// share with them.</summary>
-public sealed class CharacterService(CampaignStore campaign, CoreDataStore core)
+public sealed class CharacterService(MtuDbContext db)
 {
     public async Task<IReadOnlyList<Character>> ListAsync(
+        int campaignId,
         bool npcs = false,
         bool equippedOnly = false
     )
     {
-        await using var db = campaign.Read();
         var characters = await db
             .Characters.AsNoTracking()
-            .Where(t => t.IsNpc == npcs)
+            .Where(t => t.CampaignId == campaignId && t.IsNpc == npcs && !t.IsAnimal)
             .OrderBy(t => t.Name)
             .ThenBy(t => t.Id)
             .Select(t => new Character(
                 t.Id,
+                t.CampaignId,
                 t.PlayerName,
                 t.Name,
                 t.Race,
@@ -70,33 +70,37 @@ public sealed class CharacterService(CampaignStore campaign, CoreDataStore core)
         var career = (
             await db
                 .CareerTerms.AsNoTracking()
-                .Where(t => t.Character.IsNpc == npcs)
+                .Where(t => t.Character.CampaignId == campaignId && t.Character.IsNpc == npcs)
                 .OrderBy(t => t.Sequence)
                 .ThenBy(t => t.Id)
                 .ToArrayAsync()
         ).ToLookup(t => t.CharacterId);
         var skills = await db
             .CharacterSkills.AsNoTracking()
-            .Where(s => s.Character.IsNpc == npcs)
+            .Where(s => s.Character.CampaignId == campaignId && s.Character.IsNpc == npcs)
             .OrderBy(s => s.Name)
             .ThenBy(s => s.Id)
             .Select(s => new CharacterSkill(s.Id, s.CharacterId, s.Name, s.Level))
             .ToArrayAsync();
         var byCharacter = skills.ToLookup(s => s.CharacterId);
-        var owned = await db
+        var equipment = await db
             .CharacterEquipment.AsNoTracking()
-            .Where(e => e.Character.IsNpc == npcs && (!equippedOnly || e.Equipped))
-            .Select(e => new { e.CharacterId, e.EquipmentId })
+            .Where(e =>
+                e.Character.CampaignId == campaignId
+                && e.Character.IsNpc == npcs
+                && (!equippedOnly || e.Equipped)
+            )
+            .OrderBy(e => e.Equipment.Kind)
+            .ThenBy(e => e.Equipment.Name)
+            .ThenBy(e => e.Equipment.Tl)
+            .ThenBy(e => e.EquipmentId)
+            .Select(e => new { e.CharacterId, e.Equipment })
             .ToArrayAsync();
-        // The catalogue is in core-data.dat, so the two are joined here.
-        var catalogue = await EquipmentCatalogue.FindAsync(core, owned.Select(e => e.EquipmentId));
-        var byEquipment = owned
-            .Where(e => catalogue.ContainsKey(e.EquipmentId))
-            .Select(e => new { e.CharacterId, Equipment = catalogue[e.EquipmentId] })
-            .OrderBy(e => e.Equipment, EquipmentCatalogue.Order)
-            .ToLookup(e => e.CharacterId, e => e.Equipment.Copy());
+        var byEquipment = equipment.ToLookup(e => e.CharacterId, e => e.Equipment);
         var tolerances = await InjuryToleranceStore.LoadAsync(
-            db.CharacterInjuryTolerances.Where(t => t.Character.IsNpc == npcs)
+            db.CharacterInjuryTolerances.Where(t =>
+                t.Character.CampaignId == campaignId && t.Character.IsNpc == npcs
+            )
         );
         return characters
             .Select(t =>
@@ -111,18 +115,21 @@ public sealed class CharacterService(CampaignStore campaign, CoreDataStore core)
             .ToArray();
     }
 
-    public async Task<(int Rank, int? SocDm)> MailModifiersAsync()
+    public async Task<(int Rank, int? SocDm)> MailModifiersAsync(int campaignId)
     {
-        await using var db = campaign.Read();
         var characters = await db
             .Characters.AsNoTracking()
-            .Where(t => !t.Inactive && !t.IsNpc)
+            .Where(t => t.CampaignId == campaignId && !t.Inactive && !t.IsNpc)
             .Select(t => new { t.Id, t.Upp })
             .ToArrayAsync();
         var career = (
             await db
                 .CareerTerms.AsNoTracking()
-                .Where(t => !t.Character.Inactive && !t.Character.IsNpc)
+                .Where(t =>
+                    t.Character.CampaignId == campaignId
+                    && !t.Character.Inactive
+                    && !t.Character.IsNpc
+                )
                 .OrderBy(t => t.Sequence)
                 .ThenBy(t => t.Id)
                 .ToArrayAsync()
@@ -186,9 +193,9 @@ public sealed class CharacterService(CampaignStore campaign, CoreDataStore core)
         };
     }
 
-    public async Task<StewardModifier> StewardModifierAsync()
+    public async Task<StewardModifier> StewardModifierAsync(int campaignId)
     {
-        var active = (await ListAsync()).Where(t => !t.Inactive && !t.IsNpc).ToArray();
+        var active = (await ListAsync(campaignId)).Where(t => !t.Inactive && !t.IsNpc).ToArray();
         var trained = active
             .Where(t =>
                 (t.Skills ?? []).Any(s =>
@@ -234,11 +241,14 @@ public sealed class CharacterService(CampaignStore campaign, CoreDataStore core)
             && (image.Length > CharacterToken.MaxBytes || CharacterToken.ContentType(image) is null)
         )
             throw new ArgumentException("Choose a PNG, JPEG, GIF or WebP image up to 2 MB.");
-        await using var db = campaign.Write();
+        if (!await db.Campaigns.AnyAsync(c => c.Id == character.CampaignId))
+            throw new ArgumentException("The selected campaign no longer exists.");
         var entity =
             character.Id == 0
-                ? new CharacterEntity()
-                : await db.Characters.SingleAsync(t => t.Id == character.Id && !t.IsNpc);
+                ? new CharacterEntity { CampaignId = character.CampaignId }
+                : await db.Characters.SingleAsync(t =>
+                    t.Id == character.Id && t.CampaignId == character.CampaignId && !t.IsNpc
+                );
         if (character.Id == 0)
             db.Characters.Add(entity);
         entity.PlayerName = player;
@@ -258,19 +268,17 @@ public sealed class CharacterService(CampaignStore campaign, CoreDataStore core)
     }
 
     /// <summary>Counts a Traveller's or NPC's career terms, skills, armour and weapons for the
-    /// tab badges of the character sheet. A character that isn't in the campaign counts as empty.</summary>
-    public async Task<CharacterRecordCounts> RecordCountsAsync(int characterId)
+    /// tab badges of the character sheet. A character from another campaign counts as empty.</summary>
+    public async Task<CharacterRecordCounts> RecordCountsAsync(int campaignId, int characterId)
     {
-        await using var db = campaign.Read();
-        if (!await db.Characters.AnyAsync(c => c.Id == characterId))
+        if (!await db.Characters.AnyAsync(c => c.Id == characterId && c.CampaignId == campaignId))
             return new(0, 0, 0, 0);
         var career = await db.CareerTerms.CountAsync(t => t.CharacterId == characterId);
         var skills = await db.CharacterSkills.CountAsync(s => s.CharacterId == characterId);
-        var owned = await db
+        var kinds = await db
             .CharacterEquipment.Where(e => e.CharacterId == characterId)
-            .Select(e => e.EquipmentId)
+            .Select(e => e.Equipment.Kind)
             .ToListAsync();
-        var kinds = (await EquipmentCatalogue.FindAsync(core, owned)).Values.Select(e => e.Kind);
         return new(
             career,
             skills,
@@ -279,26 +287,39 @@ public sealed class CharacterService(CampaignStore campaign, CoreDataStore core)
         );
     }
 
-    public async Task<IReadOnlyList<CharacterSkill>> ListSkillsAsync(int characterId)
-    {
-        await using var db = campaign.Read();
-        return await db
+    public async Task<IReadOnlyList<CharacterSkill>> ListSkillsAsync(
+        int campaignId,
+        int characterId
+    ) =>
+        await db
             .CharacterSkills.AsNoTracking()
-            .Where(s => s.CharacterId == characterId)
+            .Where(s =>
+                s.CharacterId == characterId
+                && (
+                    s.Character.CampaignId == campaignId
+                    || db.Animals.Any(a => a.CharacterId == s.Character.Id && a.Shared)
+                )
+            )
             .OrderBy(s => s.Name)
             .ThenBy(s => s.Id)
             .Select(s => new CharacterSkill(s.Id, s.CharacterId, s.Name, s.Level))
             .ToArrayAsync();
-    }
 
-    public async Task SaveSkillAsync(CharacterSkill skill)
+    public async Task SaveSkillAsync(int campaignId, CharacterSkill skill)
     {
         var name = skill.Name?.Trim() ?? "";
         if (name.Length is 0 or > 120)
             throw new ArgumentException("Enter a skill name of up to 120 characters.");
         name = SkillRules.Validate(name, skill.Level);
-        await using var db = campaign.Write();
-        if (!await db.Characters.AnyAsync(t => t.Id == skill.CharacterId))
+        if (
+            !await db.Characters.AnyAsync(t =>
+                t.Id == skill.CharacterId
+                && (
+                    t.CampaignId == campaignId
+                    || db.Animals.Any(a => a.CharacterId == t.Id && a.Shared)
+                )
+            )
+        )
             throw new ArgumentException("This Traveller is not in the current campaign.");
         if (
             await db.CharacterSkills.AnyAsync(s =>
@@ -310,7 +331,12 @@ public sealed class CharacterService(CampaignStore campaign, CoreDataStore core)
             skill.Id == 0
                 ? new CharacterSkillEntity { CharacterId = skill.CharacterId }
                 : await db.CharacterSkills.SingleAsync(s =>
-                    s.Id == skill.Id && s.CharacterId == skill.CharacterId
+                    s.Id == skill.Id
+                    && s.CharacterId == skill.CharacterId
+                    && (
+                        s.Character.CampaignId == campaignId
+                        || db.Animals.Any(a => a.CharacterId == s.Character.Id && a.Shared)
+                    )
                 );
         if (skill.Id == 0)
             db.CharacterSkills.Add(entity);
@@ -319,20 +345,25 @@ public sealed class CharacterService(CampaignStore campaign, CoreDataStore core)
         await db.SaveChangesAsync();
     }
 
-    public async Task DeleteSkillAsync(int characterId, int skillId)
+    public async Task DeleteSkillAsync(int campaignId, int characterId, int skillId)
     {
-        await using var db = campaign.Write();
         var entity = await db.CharacterSkills.SingleAsync(s =>
-            s.Id == skillId && s.CharacterId == characterId
+            s.Id == skillId
+            && s.CharacterId == characterId
+            && (
+                s.Character.CampaignId == campaignId
+                || db.Animals.Any(a => a.CharacterId == s.Character.Id && a.Shared)
+            )
         );
         db.CharacterSkills.Remove(entity);
         await db.SaveChangesAsync();
     }
 
-    public async Task DeleteAsync(int id)
+    public async Task DeleteAsync(int campaignId, int id)
     {
-        await using var db = campaign.Write();
-        var entity = await db.Characters.SingleAsync(t => t.Id == id && !t.IsNpc);
+        var entity = await db.Characters.SingleAsync(t =>
+            t.Id == id && t.CampaignId == campaignId && !t.IsNpc
+        );
         db.Characters.Remove(entity);
         await db.SaveChangesAsync();
     }

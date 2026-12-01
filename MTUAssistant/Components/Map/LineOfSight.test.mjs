@@ -91,7 +91,7 @@ console.log('Line of sight: the two distances, inside test, blocking, corners an
 
 // Battlemap: fog clears from what the selected Traveller can see.
 const host={style:{},title:'',hasPointerCapture:()=>false,setPointerCapture(){},releasePointerCapture(){},getBoundingClientRect:()=>({left:0,top:0}),clientLeft:0,clientTop:0};
-const scene={id:1,campaignKey:'spinward-run',revision:1,gridSize:100,gridColour:'#000000',gridlineWidth:2,gridOpacity:50};
+const scene={id:1,campaignId:1,revision:1,gridSize:100,gridColour:'#000000',gridlineWidth:2,gridOpacity:50};
 // A 12 x 8 map with a wall down column 6, leaving a doorway at row 3.
 const walls=[block(6,0,6,2),block(6,4,6,7)];
 const hero={id:1,characterId:1,column:2,row:3,isVisible:true,name:'Hero',isNpc:false}, guard={id:2,characterId:2,column:9,row:3,isVisible:true,name:'Guard',isNpc:true};

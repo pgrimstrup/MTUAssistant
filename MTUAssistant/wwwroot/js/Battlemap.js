@@ -449,7 +449,7 @@ export class Battlemap {
         try {
             await new Promise((resolve,reject) => {
                 image.onload = resolve; image.onerror = reject;
-                image.src = new URL(`api/characters/${this.scene.campaignKey}/${data.characterId}/token`,document.baseURI).href;
+                image.src = new URL(`api/characters/${this.scene.campaignId}/${data.characterId}/token`,document.baseURI).href;
             });
             if (this.disposed || this.characterTokens.get(data.id) !== token) return;
             token.texture = PIXI.Texture.from(image);
@@ -630,7 +630,7 @@ export class Battlemap {
         let saved=false;
         const epoch=this.fogEpoch ?? 0;
         try {
-            saved=await this.callback.invokeMethodAsync('SaveFog',this.scene.campaignKey,this.scene.id,this.scene.revision,this.scene.gridSize,DotNet.createJSStreamReference(new TextEncoder().encode(JSON.stringify(fogCells(this.revealedFog)))));
+            saved=await this.callback.invokeMethodAsync('SaveFog',this.scene.campaignId,this.scene.id,this.scene.revision,this.scene.gridSize,DotNet.createJSStreamReference(new TextEncoder().encode(JSON.stringify(fogCells(this.revealedFog)))));
         } catch(error) { if(!this.disposed) console.warn('Unable to save fog.',error); }
         finally {
             // Fog was switched off or reloaded while saving; keep the newer state.
@@ -786,7 +786,7 @@ export class Battlemap {
         this.polygons=next; this.polygonSaving=true; this.drawPolygons();
         let saved=false;
         try {
-            saved=await this.callback.invokeMethodAsync('SavePolygons',this.scene.campaignKey,this.scene.id,this.scene.revision,this.scene.gridSize,DotNet.createJSStreamReference(new TextEncoder().encode(JSON.stringify(next))));
+            saved=await this.callback.invokeMethodAsync('SavePolygons',this.scene.campaignId,this.scene.id,this.scene.revision,this.scene.gridSize,DotNet.createJSStreamReference(new TextEncoder().encode(JSON.stringify(next))));
         } catch(error) { if(!this.disposed) console.warn('Unable to save polygons.',error); }
         finally {
             // The grid size changed while saving, which discards polygons; keep that newer state.

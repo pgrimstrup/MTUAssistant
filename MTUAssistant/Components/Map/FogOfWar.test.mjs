@@ -24,7 +24,7 @@ for(let seed=0;seed<32;seed++) {
 }
 const actor={id:1,characterId:1,column:0,row:0,isVisible:true,name:'Hero',isNpc:false};
 const enemy={id:2,characterId:2,column:2,row:0,isVisible:true,name:'Secret guard',isNpc:true};
-const map=new Battlemap({style:{},hasPointerCapture:()=>false},{id:1,campaignKey:'spinward-run',revision:1,gridSize:100,gridColour:'#000000',gridlineWidth:2,gridOpacity:50},'fog');
+const map=new Battlemap({style:{},hasPointerCapture:()=>false},{id:1,campaignId:1,revision:1,gridSize:100,gridColour:'#000000',gridlineWidth:2,gridOpacity:50},'fog');
 map.revealedFog=new Set(['0,0']);map.fogHistory=[];map.characterTokens=new Map([[1,actor],[2,enemy]]);
 map.playerTracker=[actor,enemy];map.actionSummary={id:1,rows:[{label:'Target',value:'Secret guard'}]};map.targetIds=[2];map.description={id:2,name:'Secret guard'};
 map.movementTrails=new Map([[1,{id:1,fromColumn:1,fromRow:0,toColumn:0,toRow:0}]]);

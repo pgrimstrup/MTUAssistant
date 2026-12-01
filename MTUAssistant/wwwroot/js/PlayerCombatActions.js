@@ -4,7 +4,7 @@ const rendered = new WeakMap();
 export function renderPlayerActions(host,state,doc = globalThis.document) {
     if (!host) return;
     const summary = state?.combatMode ? state.actionSummary : null;
-    const key = JSON.stringify([state?.scene?.campaignKey, summary]);
+    const key = JSON.stringify([state?.scene?.campaignId, summary]);
     if (rendered.get(host) === key) return;
     rendered.set(host,key);
     const scrollTop=host.scrollTop;
@@ -21,7 +21,7 @@ export function renderPlayerActions(host,state,doc = globalThis.document) {
     const fallback=()=>add(frame,'span',tokenInitials(summary.name),'initials');
     if (summary.hasTokenImage) {
         const image=add(frame,'img'); image.alt='';
-        image.src=new URL(`api/characters/${state.scene.campaignKey}/${summary.characterId}/token`,doc.baseURI).href;
+        image.src=new URL(`api/characters/${state.scene.campaignId}/${summary.characterId}/token`,doc.baseURI).href;
         image.onerror=()=>{frame.replaceChildren();fallback();};
     } else fallback();
     const identity=add(header,'div'); add(identity,'h3',summary.name); add(identity,'p',summary.secondary);

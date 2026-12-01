@@ -1,5 +1,9 @@
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using MTU.Core;
+using MTU.Core.Data;
 
 public static class AnimalCombatChecks
 {
@@ -11,17 +15,28 @@ public static class AnimalCombatChecks
 
     public static async Task RunAsync()
     {
-        // Two campaigns are two data files; "Animals" is the one in use.
-        using var data = new TestData("Other");
-        var otherCampaign = data.Campaign.Key;
-        data.AddCampaign("Animals");
-        var animals = data.Animals;
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var services = new ServiceCollection();
+        services.AddDbContext<MtuDbContext>(o => o.UseSqlite(connection));
+        services.AddScoped<SceneService>();
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await db.Database.MigrateAsync();
+        db.Campaigns.AddRange(
+            new CampaignEntity { Id = 1, Name = "Animals" },
+            new CampaignEntity { Id = 2, Name = "Other" }
+        );
+        await db.SaveChangesAsync();
+        var animals = new AnimalService(db);
         var tolerance =
             InjuryTolerance.MinusOnePerDie | InjuryTolerance.HalveInjury | InjuryTolerance.Kinetic;
         await animals.SaveAsync(
             new Animal(
                 new Character(
                     0,
+                    1,
                     "",
                     "Tentacled Hunter",
                     "Animal",
@@ -41,16 +56,13 @@ public static class AnimalCombatChecks
                 [new NaturalAttack("Bite", "2D"), new NaturalAttack("Tentacle", "3D+1")]
             )
         );
-        var animal = (await animals.ListAsync()).Single();
-        // In a scene an animal is known by a negative CharacterId.
-        var beast = SceneActor.ForAnimal(animal.Character.Id);
-        var scenes = data.Scenes;
+        var animal = (await animals.ListAsync(1)).Single();
+        var scenes = scope.ServiceProvider.GetRequiredService<SceneService>();
         var scene = await scenes.SaveAsync(
-            new SceneInput { Name = "Wilds" },
+            new SceneInput { CampaignId = 1, Name = "Wilds" },
             SceneImageChecks.Png(16, 16)
         );
-        var choices = await scenes.NpcChoicesAsync();
-        Check(choices.Single().CharacterId == beast, "The picker names an animal by its scene id");
+        var choices = await scenes.NpcChoicesAsync(1);
         Check(
             AnimalTypes.Normalize(choices.Single().AnimalType) == "Carnivore"
                 && choices.Single().Behaviour == "Hunter",
@@ -60,8 +72,8 @@ public static class AnimalCombatChecks
             choices.Single().IsAnimal && choices.Single().IsNpc,
             "Animals use the same instance picker as NPCs"
         );
-        var first = await scenes.AddCharacterAsync(scene.Id, beast);
-        var second = await scenes.AddCharacterAsync(scene.Id, beast);
+        var first = await scenes.AddCharacterAsync(1, scene.Id, animal.Character.Id);
+        var second = await scenes.AddCharacterAsync(1, scene.Id, animal.Character.Id);
         Check(
             first.Id != second.Id
                 && first.Name == animal.Character.Name
@@ -70,7 +82,6 @@ public static class AnimalCombatChecks
         );
         Check(
             first.IsAnimal
-                && first.CharacterId == beast
                 && first.AnimalHits == 30
                 && first.InjuryTolerances is [var saved]
                 && saved == tolerance
@@ -82,15 +93,15 @@ public static class AnimalCombatChecks
                 && SkillRules.Dm(first.Skills!, "Melee (Blade)") == 0,
             "Animals have basic Melee with the saved Natural rank"
         );
-        await scenes.MoveTravellersHereAsync(scene.Id);
-        await scenes.PruneInactiveTravellersAsync(scene.Id);
+        await scenes.MoveTravellersHereAsync(1, scene.Id);
+        await scenes.PruneInactiveTravellersAsync(1, scene.Id);
         Check(
-            (await scenes.CombatantsAsync(scene.Id)).Count == 2,
+            (await scenes.CombatantsAsync(1, scene.Id)).Count == 2,
             "Traveller transfer and prune preserve animal instances"
         );
-        await scenes.RenameNpcInstanceAsync(scene.Id, second.Id, "Tentacle Alpha");
-        first = await scenes.PositionCombatantAsync(scene.Id, first.Id, 3, 0);
-        second = (await scenes.CombatantsAsync(scene.Id)).Single(e => e.Id == second.Id);
+        await scenes.RenameNpcInstanceAsync(1, scene.Id, second.Id, "Tentacle Alpha");
+        first = await scenes.PositionCombatantAsync(1, scene.Id, first.Id, 3, 0);
+        second = (await scenes.CombatantsAsync(1, scene.Id)).Single(e => e.Id == second.Id);
         Check(
             second.Name == "Tentacle Alpha" && second.AnimalName == first.AnimalName,
             "Instance rename preserves species grouping"
@@ -286,9 +297,9 @@ public static class AnimalCombatChecks
             "Animal armour and tolerance reduce incoming injury"
         );
         encounter.ApplyAttack(hit, roster);
-        await scenes.SaveEncounterAsync(scene.Id, encounter.Snapshot());
+        await scenes.SaveEncounterAsync(1, scene.Id, encounter.Snapshot());
         var restored = new Encounter();
-        restored.Restore((await scenes.LoadEncounterAsync(scene.Id))!, roster);
+        restored.Restore((await scenes.LoadEncounterAsync(1, scene.Id))!, roster);
         Check(
             restored.Hp(first) == encounter.Hp(first)
                 && restored.Hp(second) == 9
@@ -420,41 +431,35 @@ public static class AnimalCombatChecks
             flyingRestored.Initiative[npcReinforcement.Id] == 8,
             "Late NPC initiative includes its normal characteristic DM"
         );
-        await scenes.SaveEncounterAsync(scene.Id, flyingRestored.Snapshot());
+        await scenes.SaveEncounterAsync(1, scene.Id, flyingRestored.Snapshot());
         var resumed = new Encounter();
-        resumed.Restore((await scenes.LoadEncounterAsync(scene.Id))!, joinedRoster);
+        resumed.Restore((await scenes.LoadEncounterAsync(1, scene.Id))!, joinedRoster);
         Check(
             resumed.Initiative[late.Id] == 11
                 && resumed.Snapshot().AnimalTactics!["New Species"] == 3,
             "Reinforcement initiatives and species Tactics persist"
         );
-        var third = await scenes.AddCharacterAsync(scene.Id, beast);
+        var third = await scenes.AddCharacterAsync(1, scene.Id, animal.Character.Id);
         Check(
             third.IsAnimal && third.Name == animal.Character.Name + " 3",
             "Animals can be instanced during active encounters"
         );
-        await scenes.RemoveNpcInstanceAsync(scene.Id, third.Id);
-        await scenes.RemoveNpcInstanceAsync(scene.Id, second.Id);
+        await scenes.RemoveNpcInstanceAsync(1, scene.Id, third.Id);
+        await scenes.RemoveNpcInstanceAsync(1, scene.Id, second.Id);
         Check(
-            (await scenes.CombatantsAsync(scene.Id)).Single().Id == first.Id,
+            (await scenes.CombatantsAsync(1, scene.Id)).Single().Id == first.Id,
             "Removing one animal preserves other instances"
         );
-        // The bestiary is shared, but with another campaign in use this campaign's scene and its
-        // animal instances are out of reach.
-        data.Use(otherCampaign);
         var rejected = false;
         try
         {
-            await scenes.AddCharacterAsync(scene.Id, beast);
+            await scenes.AddCharacterAsync(2, scene.Id, animal.Character.Id);
         }
         catch (ArgumentException)
         {
             rejected = true;
         }
-        Check(
-            rejected && (await scenes.NpcChoicesAsync()).Single().CharacterId == beast,
-            "Animal instances cannot cross campaign boundaries"
-        );
+        Check(rejected, "Animals cannot cross campaign boundaries");
         Console.WriteLine(
             "Animal instances, species Tactics, natural attacks, Hits, traits, tolerance and Flying checks passed."
         );

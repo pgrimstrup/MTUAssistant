@@ -75,7 +75,7 @@
     private void CampaignChanged(Campaign? value) => _ = InvokeAsync(async () => { await SetCampaign(value); if (!disposed) StateHasChanged(); });
     private async Task SetCampaign(Campaign? value)
     {
-        if (campaign?.Key == value?.Key) { campaign = value; return; }
+        if (campaign?.Id == value?.Id) { campaign = value; return; }
         campaign = value; items = []; editing = pendingDelete = null; error = null; version++;
         await Reload();
     }
@@ -85,15 +85,15 @@
         var request = ++version;
         try
         {
-            var loaded = await Characters.ListAsync(equippedOnly: true);
-            if (!disposed && version == request && campaign?.Key == current.Key) { items = loaded; error = null; }
+            var loaded = await Characters.ListAsync(current.Id, equippedOnly: true);
+            if (!disposed && version == request && campaign?.Id == current.Id) { items = loaded; error = null; }
         }
         catch (Exception) { if (!disposed && version == request) error = "Unable to load patrons and enemies."; }
     }
     private void RandomNpc(NpcType type)
     {
-        if (busy || campaign is null) return;
-        var npc = NpcGenerator.Generate(generationLevel, type: type);
+        if (busy || campaign is not { } current) return;
+        var npc = NpcGenerator.Generate(current.Id, generationLevel, type: type);
         npc = npc with { Character = npc.Character with { Equipment = CombatantLoadouts.Select(npc, catalogue) } };
         Edit(npc);
     }
@@ -104,13 +104,12 @@
     private void CancelDelete() { pendingDelete = null; error = null; }
     private async Task Delete()
     {
-        // Switching campaigns clears pendingDelete, so what is left to delete is in the campaign in use.
-        if (busy || pendingDelete is not { } current || campaign is not { } owner) return;
+        if (busy || pendingDelete is not { } current || campaign?.Id != current.Character.CampaignId) return;
         busy = true;
         try
         {
-            await Characters.DeleteAsync(current.Character.Id);
-            if (campaign?.Key == owner.Key) { pendingDelete = null; await Reload(); }
+            await Characters.DeleteAsync(current.Character.CampaignId, current.Character.Id);
+            if (campaign?.Id == current.Character.CampaignId) { pendingDelete = null; await Reload(); }
         }
         catch (Exception) { error = "Unable to delete this character."; }
         finally { busy = false; }

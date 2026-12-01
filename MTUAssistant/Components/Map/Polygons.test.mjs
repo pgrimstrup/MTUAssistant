@@ -59,14 +59,14 @@ console.log('Polygon points, active flag, drawing styles, snapping to corners an
 
 // Battlemap: Polygon mode.
 const host={style:{},title:'',hasPointerCapture:()=>false,setPointerCapture(){},releasePointerCapture(){},getBoundingClientRect:()=>({left:0,top:0}),clientLeft:0,clientTop:0};
-const scene={id:1,campaignKey:'spinward-run',revision:1,gridSize:100,gridColour:'#000000',gridlineWidth:2,gridOpacity:50};
+const scene={id:1,campaignId:1,revision:1,gridSize:100,gridColour:'#000000',gridlineWidth:2,gridOpacity:50};
 const recorder=()=>({ops:[],clears:0,clear(){this.ops=[];this.clears++;return this;},moveTo(x,y){this.ops.push(['moveTo',x,y]);return this;},lineTo(x,y){this.ops.push(['lineTo',x,y]);return this;},
     closePath(){this.ops.push(['closePath']);return this;},circle(x,y,r){this.ops.push(['circle',x,y,r]);return this;},stroke(style){this.ops.push(['stroke',style]);return this;},fill(style){this.ops.push(['fill',style]);return this;}});
 const map=new Battlemap(host,scene,'polygons');
 Object.assign(map,{view:{x:0,y:0,scale:1},width:250,height:180,imageWidth:250,imageHeight:180,polygonGraphics:recorder(),revealedFog:null,fogHistory:[],movementRanges:[],playerTracker:[]});
 globalThis.DotNet={createJSStreamReference:value=>value};
 const saves=[];let saveResult=true;
-const save=async(name,...args)=>{assert.equal(name,'SavePolygons');assert.deepEqual(args.slice(0,4),['spinward-run',1,1,100]);saves.push(JSON.parse(new TextDecoder().decode(args.at(-1))));return saveResult;};
+const save=async(name,...args)=>{assert.equal(name,'SavePolygons');assert.deepEqual(args.slice(0,4),[1,1,1,100]);saves.push(JSON.parse(new TextDecoder().decode(args.at(-1))));return saveResult;};
 map.callback={invokeMethodAsync:save};
 const at=(x,y,button=0)=>({button,pointerId:1,clientX:x,clientY:y,preventDefault(){}});
 const click=(...positions)=>{for(const [x,y] of positions)map.polygonClick(at(x,y));};

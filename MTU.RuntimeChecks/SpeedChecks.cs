@@ -1,5 +1,9 @@
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.DependencyInjection;
 using MTU.Core;
 using MTU.Core.Data;
 
@@ -86,50 +90,58 @@ public static class SpeedChecks
             restored.ActionFor(1).MovementDiameter == 1.5,
             "Zero Speed only covers the occupied grid cell"
         );
-        using var data = new TestData("Speed");
-        // Rows written without a Speed, as an older file's rows were, get the column's default.
-        await using (var db = data.Campaign.Write())
-        {
-            await db.Database.ExecuteSqlRawAsync(
-                "INSERT INTO Characters (Id, Name, PlayerName, Race, Upp, NaturalDr, Inactive, IsNpc, Description, VisualDistance) VALUES (1,'Existing traveller','','','777777',0,0,0,'',0),(2,'Existing NPC','','','777777',0,0,1,'',0)"
-            );
-            Check(
-                await db.Characters.AllAsync(c => c.Speed == 6),
-                "Every Traveller and NPC saved without a Speed defaults to Speed 6"
-            );
-        }
-        var characters = data.Characters;
-        var npcs = data.Npcs;
-        var traveller = (await characters.ListAsync()).Single();
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<MtuDbContext>().UseSqlite(connection).Options;
+        using var db = new MtuDbContext(options);
+        await db.GetService<IMigrator>().MigrateAsync("20261105034204_InjuryTolerance");
+        db.Campaigns.Add(new CampaignEntity { Id = 1, Name = "Speed" });
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlRawAsync(
+            "INSERT INTO Characters (Id, CampaignId, Name, PlayerName, Race, Upp, TermsServed, HighestNavalRank, HighestScoutRank, NaturalDr, Inactive, IsNpc) VALUES (1,1,'Existing traveller','','','777777','0',0,0,0,0,0),(2,1,'Existing NPC','','','777777','0',0,0,0,0,1)"
+        );
+        await db.Database.MigrateAsync();
+        Check(
+            await db.Characters.AllAsync(c => c.Speed == 6),
+            "Migration defaults every existing Traveller and NPC to Speed 6"
+        );
+        var characters = new CharacterService(db);
+        var npcs = new NpcService(db, characters);
+        var traveller = (await characters.ListAsync(1)).Single();
         await characters.SaveAsync(traveller with { Speed = 9 });
         await npcs.SaveAsync(
-            new Npc(new Character(0, "", "Speed creature", "", "777777", 0, Speed: 4))
+            new Npc(new Character(0, 1, "", "Speed creature", "", "777777", 0, Speed: 4))
         );
-        var npc = (await npcs.ListAsync()).Single();
+        var npc = (await npcs.ListAsync(1)).Single();
         Check(
-            (await characters.ListAsync()).Single().Speed == 9 && npc.Character.Speed == 4,
+            (await characters.ListAsync(1)).Single().Speed == 9 && npc.Character.Speed == 4,
             "Traveller/NPC services persist editable integer Speed"
         );
-        var scenes = data.Scenes;
+        var services = new ServiceCollection();
+        services.AddDbContext<MtuDbContext>(o => o.UseSqlite(connection));
+        services.AddScoped<SceneService>();
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var scenes = scope.ServiceProvider.GetRequiredService<SceneService>();
         var scene = await scenes.SaveAsync(
-            new SceneInput { Name = "Speed scene" },
+            new SceneInput { CampaignId = 1, Name = "Speed scene" },
             SceneImageChecks.Png(16, 16)
         );
-        await scenes.MoveTravellersHereAsync(scene.Id);
-        var instance = await scenes.AddNpcInstanceAsync(scene.Id, npc.Character.Id);
+        await scenes.MoveTravellersHereAsync(1, scene.Id);
+        var instance = await scenes.AddNpcInstanceAsync(1, scene.Id, npc.Character.Id);
         Check(instance.Speed == 4, "New NPC scene instance carries Speed");
         Check(
-            (await scenes.PositionCombatantAsync(scene.Id, instance.Id, 2, 2)).Speed == 4,
+            (await scenes.PositionCombatantAsync(1, scene.Id, instance.Id, 2, 2)).Speed == 4,
             "Moving an NPC preserves Speed"
         );
-        var entries = await scenes.CombatantsAsync(scene.Id);
+        var entries = await scenes.CombatantsAsync(1, scene.Id);
         Check(
             entries.Single(e => e.CharacterId == traveller.Id).Speed == 9
                 && entries.Single(e => e.Id == instance.Id).Speed == 4,
             "Scene combatants load each character Speed"
         );
         Console.WriteLine(
-            "Character Speed default, Traveller/NPC persistence, scene instances, stance-scaled Move circles and restore passed."
+            "Character Speed migration, Traveller/NPC persistence, scene instances, stance-scaled Move circles and restore passed."
         );
     }
 }

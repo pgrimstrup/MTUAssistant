@@ -3,7 +3,7 @@ using MTU.Core.Data;
 
 namespace MTU.Core;
 
-/// <summary>Reads and replaces the Injury Tolerance records of Travellers and NPCs.</summary>
+/// <summary>Reads and replaces the Injury Tolerance records of characters, NPCs and animals.</summary>
 internal static class InjuryToleranceStore
 {
     /// <summary>The records of the matching rows, grouped by character in Sequence order.</summary>
@@ -22,7 +22,7 @@ internal static class InjuryToleranceStore
     /// <summary>Replaces a character's records with the given ones, dropping empty records. The
     /// caller saves the changes. Works for a character that is not saved yet.</summary>
     public static async Task ReplaceAsync(
-        CampaignDbContext db,
+        MtuDbContext db,
         CharacterEntity character,
         IReadOnlyList<InjuryTolerance>? records
     )

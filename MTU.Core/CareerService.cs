@@ -4,7 +4,7 @@ using MTU.Core.Data;
 namespace MTU.Core;
 
 /// <summary>Stores the career terms of Travellers and of Patrons and Enemies.</summary>
-public sealed class CareerService(CampaignStore campaign)
+public sealed class CareerService(MtuDbContext db)
 {
     public const int MaxTerms = 40;
 
@@ -28,19 +28,21 @@ public sealed class CareerService(CampaignStore campaign)
             )
             .ToArray();
 
-    public async Task<IReadOnlyList<CareerTerm>> ListAsync(int characterId)
-    {
-        await using var db = campaign.Read();
-        return Numbered(
-            await db.CareerTerms.Where(t => t.CharacterId == characterId).ToArrayAsync()
+    private IQueryable<CareerTermEntity> Terms(int campaignId, int characterId) =>
+        db.CareerTerms.Where(t =>
+            t.CharacterId == characterId
+            && t.Character.CampaignId == campaignId
+            && !t.Character.IsAnimal
         );
-    }
+
+    public async Task<IReadOnlyList<CareerTerm>> ListAsync(int campaignId, int characterId) =>
+        Numbered(await Terms(campaignId, characterId).AsNoTracking().ToArrayAsync());
 
     /// <summary>Adds a term at the end of the career (Id 0) or updates an existing one in place.
     /// A Commission Check is only kept for a military term while no other term holds the
     /// commission. An Advancement Check is only kept for services that have one, and never in the
     /// term that holds the commission.</summary>
-    public async Task<CareerTerm> SaveAsync(CareerTerm term)
+    public async Task<CareerTerm> SaveAsync(int campaignId, CareerTerm term)
     {
         var service = CareerServices.Normalize(term.Service);
         if (service.Length is 0 or > 120)
@@ -50,12 +52,13 @@ public sealed class CareerService(CampaignStore campaign)
         var notes = term.Notes?.Trim() ?? "";
         if (notes.Length > 4000)
             throw new ArgumentException("Notes must be at most 4000 characters.");
-        await using var db = campaign.Write();
-        if (!await db.Characters.AnyAsync(c => c.Id == term.CharacterId))
+        if (
+            !await db.Characters.AnyAsync(c =>
+                c.Id == term.CharacterId && c.CampaignId == campaignId && !c.IsAnimal
+            )
+        )
             throw new ArgumentException("This character is not in the current campaign.");
-        var existing = await db
-            .CareerTerms.Where(t => t.CharacterId == term.CharacterId)
-            .ToListAsync();
+        var existing = await Terms(campaignId, term.CharacterId).ToListAsync();
         CareerTermEntity entity;
         if (term.Id == 0)
         {
@@ -87,12 +90,9 @@ public sealed class CareerService(CampaignStore campaign)
         return Numbered(existing).Single(t => t.Id == entity.Id);
     }
 
-    public async Task DeleteAsync(int characterId, int termId)
+    public async Task DeleteAsync(int campaignId, int characterId, int termId)
     {
-        await using var db = campaign.Write();
-        var entity = await db.CareerTerms.SingleOrDefaultAsync(t =>
-            t.Id == termId && t.CharacterId == characterId
-        );
+        var entity = await Terms(campaignId, characterId).SingleOrDefaultAsync(t => t.Id == termId);
         if (entity is null)
             return;
         db.CareerTerms.Remove(entity);

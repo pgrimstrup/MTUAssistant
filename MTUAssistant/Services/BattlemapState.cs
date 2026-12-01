@@ -25,7 +25,7 @@ public sealed class BattlemapState : IDisposable
 
     public void Update(SceneSummary scene)
     {
-        if (Current?.Id == scene.Id && Current.CampaignKey == scene.CampaignKey)
+        if (Current?.Id == scene.Id && Current.CampaignId == scene.CampaignId)
         {
             Current = scene;
             Changed?.Invoke();
@@ -41,7 +41,7 @@ public sealed class BattlemapState : IDisposable
 
     private void CampaignChanged(Campaign? campaign)
     {
-        if (Current is not null && Current.CampaignKey != campaign?.Key)
+        if (Current is not null && Current.CampaignId != campaign?.Id)
             Close();
     }
 

@@ -6,7 +6,7 @@ public partial class Battlemap
     {
         if (tokenScene is not { } scene)
             return;
-        var fresh = await ScenesStore.CombatantsAsync(scene.Id);
+        var fresh = await ScenesStore.CombatantsAsync(scene.CampaignId, scene.Id);
         foreach (var updated in fresh)
         {
             var index = entries.FindIndex(e => e.Id == updated.Id);

@@ -74,7 +74,7 @@
         try
         {
             if (campaign is not null)
-                jump = (await StarshipStore.EquippedAsync())?.Performance.Jump;
+                jump = (await StarshipStore.EquippedAsync(campaign.Id))?.Performance.Jump;
         }
         catch (Exception ex)
         {

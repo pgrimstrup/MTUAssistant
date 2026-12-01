@@ -1,5 +1,7 @@
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using MTU.Core;
 using MTU.Core.Data;
 
@@ -123,66 +125,72 @@ public static class AutomaticMovementChecks
             fast.ActionFor(1).MoveSelections == 1 && fast.ActionFor(1).MovementDiameter == 19.5,
             "Automatic actions and circle both use the current character Speed"
         );
-        using var data = new TestData("Auto Move");
-        await using (var db = data.Campaign.Write())
-        {
-            db.Characters.Add(
-                new CharacterEntity
-                {
-                    Id = 1,
-                    Name = "Hero",
-                    Upp = "777777",
-                }
-            );
-            await db.SaveChangesAsync();
-        }
-        var scenes = data.Scenes;
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var services = new ServiceCollection();
+        services.AddDbContext<MtuDbContext>(o => o.UseSqlite(connection));
+        services.AddScoped<SceneService>();
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await db.Database.MigrateAsync();
+        db.Campaigns.Add(new CampaignEntity { Id = 1, Name = "Auto Move" });
+        db.Characters.Add(
+            new CharacterEntity
+            {
+                Id = 1,
+                CampaignId = 1,
+                Name = "Hero",
+                Upp = "777777",
+            }
+        );
+        await db.SaveChangesAsync();
+        var scenes = scope.ServiceProvider.GetRequiredService<SceneService>();
         var scene = await scenes.SaveAsync(
-            new SceneInput { Name = "Map" },
+            new SceneInput { CampaignId = 1, Name = "Map" },
             SceneImageChecks.Png(16, 16)
         );
-        await scenes.MoveTravellersHereAsync(scene.Id);
-        var token = (await scenes.CombatantsAsync(scene.Id)).Single();
-        await scenes.PositionCombatantAsync(scene.Id, token.Id, 0, 0);
+        await scenes.MoveTravellersHereAsync(1, scene.Id);
+        var token = (await scenes.CombatantsAsync(1, scene.Id)).Single();
+        await scenes.PositionCombatantAsync(1, scene.Id, token.Id, 0, 0);
         var snapshot = Fresh().Snapshot();
-        await using (var db = data.Campaign.Write())
-            await db.Database.ExecuteSqlRawAsync(
-                "CREATE TRIGGER RejectMoveState BEFORE UPDATE OF EncounterState ON Scenes BEGIN SELECT RAISE(ABORT, 'Simulated save failure'); END;"
-            );
+        await db.Database.ExecuteSqlRawAsync(
+            "CREATE TRIGGER RejectMoveState BEFORE UPDATE OF EncounterState ON Scenes BEGIN SELECT RAISE(ABORT, 'Simulated save failure'); END;"
+        );
         try
         {
-            await scenes.PositionCombatantAsync(scene.Id, token.Id, 3, 4, snapshot);
+            await scenes.PositionCombatantAsync(1, scene.Id, token.Id, 3, 4, snapshot);
             throw new Exception("Save unexpectedly succeeded");
         }
         catch (DbUpdateException) { }
         Check(
-            (await scenes.CombatantsAsync(scene.Id)).Single() is { Column: 0, Row: 0 }
-                && (await scenes.LoadEncounterAsync(scene.Id))!.Active == false,
+            (await scenes.CombatantsAsync(1, scene.Id)).Single() is { Column: 0, Row: 0 }
+                && (await scenes.LoadEncounterAsync(1, scene.Id))!.Active == false,
             "Move and encounter-state updates roll back together on save failure"
         );
-        await using (var db = data.Campaign.Write())
-            await db.Database.ExecuteSqlRawAsync("DROP TRIGGER RejectMoveState");
-        await scenes.PositionCombatantAsync(scene.Id, token.Id, 3, 4, snapshot);
+        await db.Database.ExecuteSqlRawAsync("DROP TRIGGER RejectMoveState");
+        await scenes.PositionCombatantAsync(1, scene.Id, token.Id, 3, 4, snapshot);
         Check(
-            (await scenes.CombatantsAsync(scene.Id)).Single() is { Column: 3, Row: 4 }
-                && (await scenes.LoadEncounterAsync(scene.Id))!.Active,
+            (await scenes.CombatantsAsync(1, scene.Id)).Single() is { Column: 3, Row: 4 }
+                && (await scenes.LoadEncounterAsync(1, scene.Id))!.Active,
             "Move and encounter-state save together"
         );
         var reset = Fresh();
         Move(reset, 3, 4);
         var origin = reset.ActionFor(1);
-        await scenes.PositionCombatantAsync(scene.Id, token.Id, 3, 4, reset.Snapshot());
+        await scenes.PositionCombatantAsync(1, scene.Id, token.Id, 3, 4, reset.Snapshot());
         reset.ResetActions(1, roster);
         await scenes.PositionCombatantAsync(
+            1,
             scene.Id,
             token.Id,
             origin.TurnOriginColumn,
             origin.TurnOriginRow,
             reset.Snapshot()
         );
-        var resetState = (await scenes.LoadEncounterAsync(scene.Id))!.Actions![1];
+        var resetState = (await scenes.LoadEncounterAsync(1, scene.Id))!.Actions![1];
         Check(
-            (await scenes.CombatantsAsync(scene.Id)).Single() is { Column: 0, Row: 0 }
+            (await scenes.CombatantsAsync(1, scene.Id)).Single() is { Column: 0, Row: 0 }
                 && resetState.MinorCount == 0
                 && resetState.MovementDiameter is null
                 && resetState.TurnOriginColumn == 0

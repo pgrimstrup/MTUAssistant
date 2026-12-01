@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using MTU.Core.Data;
 
 namespace MTU.Core;
@@ -30,23 +31,25 @@ public static class LineOfSight
 public sealed partial class SceneService
 {
     /// <summary>The scene's Ambient Light in metres. 0 by default.</summary>
-    public async Task<int> AmbientVisualDistanceAsync(int sceneId)
+    public async Task<int> AmbientVisualDistanceAsync(int campaignId, int sceneId)
     {
-        await using var db = campaign.Read();
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
         return await db
                 .Scenes.AsNoTracking()
-                .Where(s => s.Id == sceneId)
+                .Where(s => s.Id == sceneId && s.CampaignId == campaignId)
                 .Select(s => (int?)s.AmbientVisualDistance)
                 .SingleOrDefaultAsync()
             ?? throw new ArgumentException("This scene is not in the selected campaign.");
     }
 
-    public async Task SetAmbientVisualDistanceAsync(int sceneId, int metres)
+    public async Task SetAmbientVisualDistanceAsync(int campaignId, int sceneId, int metres)
     {
         LineOfSight.Validate(metres, "Ambient Light");
-        await using var db = campaign.Write();
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
         var changed = await db
-            .Scenes.Where(s => s.Id == sceneId)
+            .Scenes.Where(s => s.Id == sceneId && s.CampaignId == campaignId)
             .ExecuteUpdateAsync(s => s.SetProperty(s => s.AmbientVisualDistance, metres));
         if (changed == 0)
             throw new ArgumentException("This scene is not in the selected campaign.");

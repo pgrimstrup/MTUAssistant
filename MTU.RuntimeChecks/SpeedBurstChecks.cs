@@ -1,4 +1,7 @@
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using MTU.Core;
 using MTU.Core.Data;
 
@@ -160,15 +163,27 @@ public static class SpeedBurstChecks
             "Automatic Move counts allow for burst Moves"
         );
 
-        using var data = new TestData("Bursts");
-        await data.Characters.SaveAsync(new Character(0, "", "Ftahalr", "Aslan", "775777", 0));
-        var scenes = data.Scenes;
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var services = new ServiceCollection();
+        services.AddDbContext<MtuDbContext>(o => o.UseSqlite(connection));
+        services.AddScoped<SceneService>();
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await db.Database.MigrateAsync();
+        db.Campaigns.Add(new CampaignEntity { Id = 1, Name = "Bursts" });
+        await db.SaveChangesAsync();
+        await new CharacterService(db).SaveAsync(
+            new Character(0, 1, "", "Ftahalr", "Aslan", "775777", 0)
+        );
+        var scenes = scope.ServiceProvider.GetRequiredService<SceneService>();
         var scene = await scenes.SaveAsync(
-            new SceneInput { Name = "Burst scene" },
+            new SceneInput { CampaignId = 1, Name = "Burst scene" },
             SceneImageChecks.Png(16, 16)
         );
-        await scenes.MoveTravellersHereAsync(scene.Id);
-        var loaded = (await scenes.CombatantsAsync(scene.Id)).Single();
+        await scenes.MoveTravellersHereAsync(1, scene.Id);
+        var loaded = (await scenes.CombatantsAsync(1, scene.Id)).Single();
         Check(
             loaded.Race == "Aslan" && Encounter.SpeedBurstLimitFor(loaded) == 2,
             "Scene combatants load the character race"

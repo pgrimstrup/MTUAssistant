@@ -116,8 +116,8 @@
         try
         {
             ClearUnsupported();
-            if (Adding) await EquipmentStore.AddToCharacterAsync(Character.Id, model);
-            else await EquipmentStore.SaveCharacterDetailsAsync(Character.Id, model);
+            if (Adding) await EquipmentStore.AddToCharacterAsync(Character.CampaignId, Character.Id, model);
+            else await EquipmentStore.SaveCharacterDetailsAsync(Character.CampaignId, Character.Id, model);
             await OnSaved.InvokeAsync();
         }
         catch (ArgumentException ex) { error = ex.Message; }

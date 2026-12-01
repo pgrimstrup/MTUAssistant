@@ -1,10 +1,9 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using MTU.Core.Data;
 
 namespace MTU.Core;
 
-/// <summary>A combatant of a scene. Id is the token's Id. CharacterId is the campaign character it
-/// stands for, or a negative number for a shared animal (see <see cref="SceneActor"/>).</summary>
 public sealed record SceneCombatant(
     int Id,
     int CharacterId,
@@ -48,147 +47,169 @@ public sealed record SceneNpcChoice(
 
 public sealed partial class SceneService
 {
-    /// <summary>Everyone who can be added to a scene: the campaign's NPCs and active Travellers,
-    /// and the animals of the shared bestiary.</summary>
-    public async Task<IReadOnlyList<SceneNpcChoice>> NpcChoicesAsync()
+    public async Task<IReadOnlyList<SceneNpcChoice>> NpcChoicesAsync(int campaignId)
     {
-        List<SceneNpcChoice> choices;
-        await using (var db = campaign.Read())
-            choices = await db
-                .Characters.Where(c => c.IsNpc || !c.Inactive)
-                .Select(c => new SceneNpcChoice(
-                    c.Id,
-                    c.Name,
-                    c.Race,
-                    db.NPCs.Where(n => n.CharacterId == c.Id)
-                        .Select(n => n.Occupation)
-                        .FirstOrDefault()
-                        ?? "",
-                    c.IsNpc,
-                    false,
-                    "",
-                    ""
-                ))
-                .ToListAsync();
-        await using (var shared = core.Read())
-            choices.AddRange(
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        return await db
+            .Characters.AsNoTracking()
+            .Where(c =>
                 (
-                    await shared
-                        .Animals.Select(a => new
-                        {
-                            a.Id,
-                            a.Name,
-                            a.AnimalType,
-                            a.Behaviour,
-                        })
-                        .ToArrayAsync()
-                ).Select(a => new SceneNpcChoice(
-                    SceneActor.ForAnimal(a.Id),
-                    a.Name,
-                    "Animal",
-                    "",
-                    true,
-                    true,
-                    a.AnimalType,
-                    a.Behaviour
-                ))
-            );
-        return choices
-            .OrderBy(c => c.Name, StringComparer.Ordinal)
-            .ThenBy(c => c.IsAnimal)
-            .ThenBy(c => Math.Abs(c.CharacterId))
-            .ToArray();
+                    c.CampaignId == campaignId
+                    || db.Animals.Any(a => a.CharacterId == c.Id && a.Shared)
+                ) && (c.IsNpc || c.IsAnimal || !c.Inactive)
+            )
+            .OrderBy(c => c.Name)
+            .ThenBy(c => c.Id)
+            .Select(c => new SceneNpcChoice(
+                c.Id,
+                c.Name,
+                c.Race,
+                db.NPCs.Where(n => n.CharacterId == c.Id).Select(n => n.Occupation).FirstOrDefault()
+                    ?? "",
+                c.IsNpc || c.IsAnimal,
+                c.IsAnimal,
+                db.Animals.Where(a => a.CharacterId == c.Id)
+                    .Select(a => a.AnimalType)
+                    .FirstOrDefault()
+                    ?? "",
+                db.Animals.Where(a => a.CharacterId == c.Id)
+                    .Select(a => a.Behaviour)
+                    .FirstOrDefault()
+                    ?? ""
+            ))
+            .ToArrayAsync();
     }
 
-    public async Task<IReadOnlyList<SceneCombatant>> CombatantsAsync(int sceneId)
+    public async Task<IReadOnlyList<SceneCombatant>> CombatantsAsync(int campaignId, int sceneId)
     {
-        await using var db = campaign.Read();
-        var tokens = await Combatants(db, sceneId).Include(t => t.Character).ToArrayAsync();
-        return await BuildCombatants(
-            db,
-            // Travellers and animals first, then NPCs, each in the order they were added.
-            tokens.OrderBy(t => t.Character?.IsNpc == true).ThenBy(t => t.Id).ToArray()
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        var result = await Combatants(db, campaignId, sceneId)
+            .OrderBy(t => t.Character.IsNpc)
+            .ThenBy(t => t.Id)
+            .Select(t => new SceneCombatant(
+                t.Id,
+                t.CharacterId,
+                t.Character.IsNpc || t.Character.IsAnimal ? t.Name : t.Character.Name,
+                t.Character.IsNpc || t.Character.IsAnimal,
+                t.Character.TokenImage != null,
+                t.IsVisible,
+                t.Column,
+                t.Row,
+                t.Character.Upp,
+                db.CharacterSkills.Where(s =>
+                        s.CharacterId == t.CharacterId && s.Name == "Tactics (Military)"
+                    )
+                    .Select(s => (int?)s.Level)
+                    .Max(),
+                t.Character.PlayerName,
+                db.NPCs.Where(n => n.CharacterId == t.CharacterId)
+                    .Select(n => n.Occupation)
+                    .FirstOrDefault()
+                    ?? "",
+                db.CharacterSkills.Where(s => s.CharacterId == t.CharacterId && s.Name == "Tactics")
+                    .Select(s => (int?)s.Level)
+                    .Max(),
+                null,
+                t.Character.Speed
+            ))
+            .ToArrayAsync();
+        return await WithSkillChecks(db, result);
+    }
+
+    // Opening a scene only removes invalid assignments; adding Travellers is explicit.
+    public async Task PruneInactiveTravellersAsync(int campaignId, int sceneId)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await RequireScene(db, campaignId, sceneId);
+        var existing = await db
+            .SceneTokens.Where(t =>
+                t.SceneId == sceneId && !t.Character.IsNpc && !t.Character.IsAnimal
+            )
+            .Include(t => t.Character)
+            .ToListAsync();
+        db.SceneTokens.RemoveRange(
+            existing.Where(t => t.Character.Inactive || t.Character.CampaignId != campaignId)
         );
+        await db.SaveChangesAsync();
     }
 
-    /// <summary>Opening a scene only removes assignments that no longer hold: an inactive
-    /// Traveller, or an animal since deleted from the bestiary. Adding Travellers is explicit.
-    /// The file is only written to when there is something to remove.</summary>
-    public async Task PruneInactiveTravellersAsync(int sceneId)
+    public async Task<SceneCombatant> AddNpcInstanceAsync(
+        int campaignId,
+        int sceneId,
+        int characterId
+    )
     {
-        int[] stale;
-        await using (var db = campaign.Read())
-        {
-            await RequireScene(db, sceneId);
-            var tokens = await db
-                .SceneTokens.Where(t => t.SceneId == sceneId)
-                .Select(t => new
-                {
-                    t.Id,
-                    t.AnimalId,
-                    Inactive = t.Character != null && !t.Character.IsNpc && t.Character.Inactive,
-                })
-                .ToArrayAsync();
-            var animals = await AnimalService.FindAsync(
-                core,
-                tokens.Where(t => t.AnimalId is not null).Select(t => t.AnimalId!.Value)
-            );
-            stale = tokens
-                .Where(t =>
-                    t.Inactive || (t.AnimalId is { } animalId && !animals.ContainsKey(animalId))
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await RequireScene(db, campaignId, sceneId);
+        var character =
+            await db
+                .Characters.AsNoTracking()
+                .SingleOrDefaultAsync(c =>
+                    c.Id == characterId
+                    && (
+                        c.CampaignId == campaignId
+                        || db.Animals.Any(a => a.CharacterId == c.Id && a.Shared)
+                    )
+                    && (c.IsNpc || c.IsAnimal)
                 )
-                .Select(t => t.Id)
-                .ToArray();
-        }
-        if (stale.Length == 0)
-            return;
-        await using var write = campaign.Write();
-        await write.SceneTokens.Where(t => stale.Contains(t.Id)).ExecuteDeleteAsync();
-    }
-
-    public async Task<SceneCombatant> AddNpcInstanceAsync(int sceneId, int characterId)
-    {
-        const string missing = "Choose an NPC or Animal from this campaign.";
-        int? animalId = SceneActor.IsAnimal(characterId) ? SceneActor.AnimalId(characterId) : null;
-        string baseName;
-        if (animalId is { } wanted)
-            baseName =
-                (await AnimalService.FindAsync(core, [wanted]))
-                    .GetValueOrDefault(wanted)
-                    ?.Character.Name
-                ?? throw new ArgumentException(missing);
-        else
-        {
-            await using var read = campaign.Read();
-            baseName =
-                await read
-                    .Characters.Where(c => c.Id == characterId && c.IsNpc)
-                    .Select(c => c.Name)
-                    .SingleOrDefaultAsync()
-                ?? throw new ArgumentException(missing);
-        }
-        await using var db = campaign.Write();
-        await RequireScene(db, sceneId);
+            ?? throw new ArgumentException("Choose an NPC or Animal from this campaign.");
         var number =
-            (await Instances(db, sceneId, characterId).MaxAsync(t => t.InstanceNumber) ?? 0) + 1;
+            (
+                await db
+                    .SceneTokens.Where(t => t.SceneId == sceneId && t.CharacterId == characterId)
+                    .MaxAsync(t => t.InstanceNumber)
+                ?? 0
+            ) + 1;
         var token = new SceneTokenEntity
         {
             SceneId = sceneId,
-            CharacterId = animalId is null ? characterId : null,
-            AnimalId = animalId,
+            CharacterId = characterId,
             InstanceNumber = number,
-            Name = baseName,
+            Name = character.Name,
         };
         await using var transaction = await db.Database.BeginTransactionAsync();
         db.SceneTokens.Add(token);
         await db.SaveChangesAsync();
-        await NormalizeInstanceNames(db, sceneId, characterId, baseName, addedId: token.Id);
+        await NormalizeInstanceNames(db, sceneId, characterId, addedId: token.Id);
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
-        return (await BuildCombatants(db, [token])).Single();
+        var entry = new SceneCombatant(
+            token.Id,
+            characterId,
+            token.Name,
+            true,
+            character.TokenImage != null,
+            true,
+            null,
+            null,
+            character.Upp,
+            await db
+                .CharacterSkills.Where(s =>
+                    s.CharacterId == characterId && s.Name == "Tactics (Military)"
+                )
+                .Select(s => (int?)s.Level)
+                .MaxAsync(),
+            character.PlayerName,
+            await db
+                .NPCs.Where(n => n.CharacterId == characterId)
+                .Select(n => n.Occupation)
+                .FirstOrDefaultAsync()
+                ?? "",
+            await db
+                .CharacterSkills.Where(s => s.CharacterId == characterId && s.Name == "Tactics")
+                .Select(s => (int?)s.Level)
+                .MaxAsync(),
+            Speed: character.Speed
+        );
+        return (await WithSkillChecks(db, [entry]))[0];
     }
 
     public async Task<SceneCombatant> PositionCombatantAsync(
+        int campaignId,
         int sceneId,
         int id,
         int? column,
@@ -199,6 +220,7 @@ public sealed partial class SceneService
         if (column.HasValue != row.HasValue || column < 0 || row < 0)
             throw new ArgumentException("Choose a grid square on the map.");
         return await EditCombatant(
+            campaignId,
             sceneId,
             id,
             t =>
@@ -210,16 +232,26 @@ public sealed partial class SceneService
         );
     }
 
-    public Task<SceneCombatant> SetCombatantVisibilityAsync(int sceneId, int id, bool visible) =>
-        EditCombatant(sceneId, id, t => t.IsVisible = visible);
+    public Task<SceneCombatant> SetCombatantVisibilityAsync(
+        int campaignId,
+        int sceneId,
+        int id,
+        bool visible
+    ) => EditCombatant(campaignId, sceneId, id, t => t.IsVisible = visible);
 
-    public Task<SceneCombatant> RenameNpcInstanceAsync(int sceneId, int id, string name) =>
+    public Task<SceneCombatant> RenameNpcInstanceAsync(
+        int campaignId,
+        int sceneId,
+        int id,
+        string name
+    ) =>
         EditCombatant(
+            campaignId,
             sceneId,
             id,
             t =>
             {
-                if (t.AnimalId is null && t.Character?.IsNpc != true)
+                if (!t.Character.IsNpc && !t.Character.IsAnimal)
                     throw new ArgumentException(
                         "Only NPC and Animal instance names can be edited here."
                     );
@@ -231,23 +263,18 @@ public sealed partial class SceneService
             }
         );
 
-    public async Task RemoveNpcInstanceAsync(int sceneId, int id)
+    public async Task RemoveNpcInstanceAsync(int campaignId, int sceneId, int id)
     {
-        await using var db = campaign.Write();
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
         var token =
-            await Combatants(db, sceneId)
-                .Include(t => t.Character)
-                .SingleOrDefaultAsync(t => t.Id == id && (t.AnimalId != null || t.Character!.IsNpc))
+            await Combatants(db, campaignId, sceneId)
+                .SingleOrDefaultAsync(t =>
+                    t.Id == id && (t.Character.IsNpc || t.Character.IsAnimal)
+                )
             ?? throw new ArgumentException("Choose an NPC or Animal instance from this scene.");
-        var characterId = ActorId(token);
-        // The remaining instances are renumbered from the name they were all given.
-        var baseName = token.AnimalId is { } animalId
-            ? (await AnimalService.FindAsync(core, [animalId]))
-                .GetValueOrDefault(animalId)
-                ?.Character.Name
-            : token.Character!.Name;
         db.SceneTokens.Remove(token);
-        var scene = await db.Scenes.SingleAsync(s => s.Id == sceneId);
+        var scene = await db.Scenes.SingleAsync(s => s.Id == sceneId && s.CampaignId == campaignId);
         if (scene.EncounterState is not null)
             scene.EncounterState = System.Text.Json.JsonSerializer.Serialize(
                 Encounter.ClearMapState(
@@ -257,21 +284,22 @@ public sealed partial class SceneService
                     id
                 )
             );
-        if (baseName is not null)
-            await NormalizeInstanceNames(db, sceneId, characterId, baseName, removedId: id);
+        await NormalizeInstanceNames(db, sceneId, token.CharacterId, removedId: id);
         await db.SaveChangesAsync();
     }
 
     private async Task<SceneCombatant> EditCombatant(
+        int campaignId,
         int sceneId,
         int id,
         Action<SceneTokenEntity> edit,
         EncounterSnapshot? encounter = null
     )
     {
-        await using var db = campaign.Write();
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
         var token =
-            await Combatants(db, sceneId)
+            await Combatants(db, campaignId, sceneId)
                 .Include(t => t.Character)
                 .SingleOrDefaultAsync(t => t.Id == id)
             ?? throw new ArgumentException("This combatant is no longer in this scene.");
@@ -279,7 +307,9 @@ public sealed partial class SceneService
         edit(token);
         if (wasOnMap && !token.Column.HasValue)
         {
-            var scene = await db.Scenes.SingleAsync(s => s.Id == sceneId);
+            var scene = await db.Scenes.SingleAsync(s =>
+                s.Id == sceneId && s.CampaignId == campaignId
+            );
             encounter ??= scene.EncounterState is null
                 ? null
                 : System.Text.Json.JsonSerializer.Deserialize<EncounterSnapshot>(
@@ -290,175 +320,138 @@ public sealed partial class SceneService
         }
         if (encounter is not null)
         {
-            var scene = await db.Scenes.SingleAsync(s => s.Id == sceneId);
+            var scene = await db.Scenes.SingleAsync(s =>
+                s.Id == sceneId && s.CampaignId == campaignId
+            );
             scene.EncounterState = System.Text.Json.JsonSerializer.Serialize(encounter);
         }
         await db.SaveChangesAsync();
-        return (await BuildCombatants(db, [token])).SingleOrDefault()
-            ?? throw new ArgumentException("This combatant is no longer in this scene.");
+        var entry = new SceneCombatant(
+            token.Id,
+            token.CharacterId,
+            token.Character.IsNpc || token.Character.IsAnimal ? token.Name : token.Character.Name,
+            token.Character.IsNpc || token.Character.IsAnimal,
+            token.Character.TokenImage != null,
+            token.IsVisible,
+            token.Column,
+            token.Row,
+            token.Character.Upp,
+            await db
+                .CharacterSkills.Where(s =>
+                    s.CharacterId == token.CharacterId && s.Name == "Tactics (Military)"
+                )
+                .Select(s => (int?)s.Level)
+                .MaxAsync(),
+            token.Character.PlayerName,
+            await db
+                .NPCs.Where(n => n.CharacterId == token.CharacterId)
+                .Select(n => n.Occupation)
+                .FirstOrDefaultAsync()
+                ?? "",
+            await db
+                .CharacterSkills.Where(s =>
+                    s.CharacterId == token.CharacterId && s.Name == "Tactics"
+                )
+                .Select(s => (int?)s.Level)
+                .MaxAsync(),
+            Speed: token.Character.Speed
+        );
+        return (await WithSkillChecks(db, [entry]))[0];
     }
 
-    /// <summary>The CharacterId a token is known by in the scene: its character, or its animal as
-    /// a negative number.</summary>
-    private static int ActorId(SceneTokenEntity token) =>
-        token.AnimalId is { } animalId ? SceneActor.ForAnimal(animalId) : token.CharacterId!.Value;
-
-    /// <summary>Turns tokens into combatants, reading each one's character from the campaign file
-    /// or its animal from the shared bestiary. A token whose animal has been deleted is left out.</summary>
-    private async Task<SceneCombatant[]> BuildCombatants(
-        CampaignDbContext db,
-        IReadOnlyList<SceneTokenEntity> tokens
+    private static async Task<SceneCombatant[]> WithSkillChecks(
+        MtuDbContext db,
+        IReadOnlyList<SceneCombatant> entries
     )
     {
-        var ids = tokens
-            .Where(t => t.CharacterId is not null)
-            .Select(t => t.CharacterId!.Value)
-            .Distinct()
-            .ToArray();
+        var ids = entries.Select(e => e.CharacterId).Distinct().ToArray();
+        var skills = await db
+            .CharacterSkills.AsNoTracking()
+            .Where(s => ids.Contains(s.CharacterId))
+            .Select(s => new CharacterSkill(s.Id, s.CharacterId, s.Name, s.Level))
+            .ToArrayAsync();
+        var animals = await db
+            .Animals.AsNoTracking()
+            .Include(a => a.Character)
+            .Where(a => ids.Contains(a.CharacterId))
+            .ToDictionaryAsync(a => a.CharacterId);
+        var attacks = await db
+            .AnimalAttacks.AsNoTracking()
+            .Where(a => ids.Contains(a.CharacterId))
+            .OrderBy(a => a.Id)
+            .ToArrayAsync();
         var characters = await db
             .Characters.AsNoTracking()
             .Where(c => ids.Contains(c.Id))
-            .Select(c => new
-            {
-                c.Id,
-                c.Name,
-                c.IsNpc,
-                HasTokenImage = c.TokenImage != null,
-                c.Upp,
-                c.PlayerName,
-                c.Speed,
-                c.Race,
-                c.VisualDistance,
-            })
-            .ToDictionaryAsync(c => c.Id);
-        var occupations = await db
-            .NPCs.AsNoTracking()
-            .Where(n => ids.Contains(n.CharacterId))
-            .ToDictionaryAsync(n => n.CharacterId, n => n.Occupation);
-        var skills = (
-            await db
-                .CharacterSkills.AsNoTracking()
-                .Where(s => ids.Contains(s.CharacterId))
-                .Select(s => new CharacterSkill(s.Id, s.CharacterId, s.Name, s.Level))
-                .ToArrayAsync()
-        ).ToLookup(s => s.CharacterId);
+            .ToDictionaryAsync(c => c.Id, c => new { c.Race, c.VisualDistance });
         var tolerances = await InjuryToleranceStore.LoadAsync(
             db.CharacterInjuryTolerances.Where(t => ids.Contains(t.CharacterId))
         );
-        var animals = await AnimalService.FindAsync(
-            core,
-            tokens.Where(t => t.AnimalId is not null).Select(t => t.AnimalId!.Value)
-        );
-        var entries = new List<SceneCombatant>();
-        foreach (var token in tokens)
-        {
-            if (token.AnimalId is { } animalId)
-            {
-                if (!animals.TryGetValue(animalId, out var animal))
-                    continue;
-                var actorId = SceneActor.ForAnimal(animalId);
-                var animalSkills = (animal.Character.Skills ?? [])
-                    .Select(s => s with { CharacterId = actorId })
-                    .ToList();
-                // Every animal can fight with what it has, trained or not.
-                if (
-                    !animalSkills.Any(s =>
-                        s.Name.Equals("Melee", StringComparison.OrdinalIgnoreCase)
-                    )
-                )
-                    animalSkills.Add(new CharacterSkill(0, actorId, "Melee", 0));
-                entries.Add(
-                    new SceneCombatant(
-                        token.Id,
-                        actorId,
-                        token.Name,
-                        true,
-                        animal.Character.TokenImage != null,
-                        token.IsVisible,
-                        token.Column,
-                        token.Row,
-                        "",
-                        SkillRules.Rank(animalSkills, "Tactics (Military)"),
-                        "",
-                        "",
-                        SkillRules.Rank(animalSkills, "Tactics"),
-                        animalSkills,
-                        animal.Character.Speed,
-                        true,
-                        animal.Character.Name,
-                        animal.Hits,
-                        animal.Traits,
-                        animal.NaturalAttacks,
-                        animal.Character.InjuryTolerances ?? [],
-                        "Animal"
-                    )
-                );
-                continue;
-            }
+        foreach (var animal in animals.Values)
             if (
-                token.CharacterId is not { } characterId
-                || !characters.TryGetValue(characterId, out var character)
-            )
-                continue;
-            var owned = skills[characterId].ToArray();
-            entries.Add(
-                new SceneCombatant(
-                    token.Id,
-                    characterId,
-                    character.IsNpc ? token.Name : character.Name,
-                    character.IsNpc,
-                    character.HasTokenImage,
-                    token.IsVisible,
-                    token.Column,
-                    token.Row,
-                    character.Upp,
-                    SkillRules.Rank(owned, "Tactics (Military)"),
-                    character.PlayerName,
-                    occupations.GetValueOrDefault(characterId) ?? "",
-                    SkillRules.Rank(owned, "Tactics"),
-                    owned,
-                    character.Speed,
-                    false,
-                    "",
-                    0,
-                    "",
-                    [],
-                    tolerances[characterId].ToArray(),
-                    character.Race,
-                    character.VisualDistance
+                !skills.Any(s =>
+                    s.CharacterId == animal.CharacterId
+                    && s.Name.Equals("Melee", StringComparison.OrdinalIgnoreCase)
                 )
-            );
-        }
-        return entries.ToArray();
+            )
+                skills = skills
+                    .Append(new CharacterSkill(0, animal.CharacterId, "Melee", 0))
+                    .ToArray();
+        var byCharacter = skills.ToLookup(s => s.CharacterId);
+        return entries
+            .Select(e =>
+                e with
+                {
+                    MilitaryTactics = SkillRules.Rank(
+                        byCharacter[e.CharacterId],
+                        "Tactics (Military)"
+                    ),
+                    Tactics = SkillRules.Rank(byCharacter[e.CharacterId], "Tactics"),
+                    Skills = byCharacter[e.CharacterId].ToArray(),
+                    IsAnimal = animals.ContainsKey(e.CharacterId),
+                    IsNpc = e.IsNpc || animals.ContainsKey(e.CharacterId),
+                    AnimalName = animals.GetValueOrDefault(e.CharacterId)?.Character.Name ?? "",
+                    AnimalHits = animals.GetValueOrDefault(e.CharacterId)?.Hits ?? 0,
+                    AnimalTraits = animals.GetValueOrDefault(e.CharacterId)?.Traits ?? "",
+                    InjuryTolerances = tolerances[e.CharacterId].ToArray(),
+                    Race = characters.GetValueOrDefault(e.CharacterId)?.Race ?? "",
+                    VisualDistance =
+                        characters.GetValueOrDefault(e.CharacterId)?.VisualDistance ?? 0,
+                    NaturalAttacks = attacks
+                        .Where(a => a.CharacterId == e.CharacterId)
+                        .Select(a => new NaturalAttack(
+                            a.Name,
+                            NaturalAttack.FormatDamage(a.Damage)
+                        ))
+                        .ToArray(),
+                }
+            )
+            .ToArray();
     }
 
-    /// <summary>The tokens that take part in a scene: animals, NPCs and active Travellers.</summary>
-    private static IQueryable<SceneTokenEntity> Combatants(CampaignDbContext db, int sceneId) =>
+    private static IQueryable<SceneTokenEntity> Combatants(
+        MtuDbContext db,
+        int campaignId,
+        int sceneId
+    ) =>
         db.SceneTokens.Where(t =>
             t.SceneId == sceneId
-            && (t.AnimalId != null || t.Character!.IsNpc || !t.Character.Inactive)
+            && t.Scene.CampaignId == campaignId
+            && (
+                t.Character.CampaignId == campaignId
+                || db.Animals.Any(a => a.CharacterId == t.Character.Id && a.Shared)
+            )
+            && (t.Character.IsNpc || t.Character.IsAnimal || !t.Character.Inactive)
         );
 
-    /// <summary>A scene's tokens for one character or one animal.</summary>
-    private static IQueryable<SceneTokenEntity> Instances(
-        CampaignDbContext db,
-        int sceneId,
-        int characterId
-    )
+    private static async Task RequireScene(MtuDbContext db, int campaignId, int sceneId)
     {
-        if (!SceneActor.IsAnimal(characterId))
-            return db.SceneTokens.Where(t => t.SceneId == sceneId && t.CharacterId == characterId);
-        var animalId = SceneActor.AnimalId(characterId);
-        return db.SceneTokens.Where(t => t.SceneId == sceneId && t.AnimalId == animalId);
-    }
-
-    private static async Task RequireScene(CampaignDbContext db, int sceneId)
-    {
-        if (!await db.Scenes.AnyAsync(s => s.Id == sceneId))
+        if (!await db.Scenes.AnyAsync(s => s.Id == sceneId && s.CampaignId == campaignId))
             throw new ArgumentException("Choose a scene from this campaign.");
     }
 
     public async Task<SceneSummary> SaveGridAsync(
+        int campaignId,
         int sceneId,
         string colour,
         double width,
@@ -466,8 +459,10 @@ public sealed partial class SceneService
         int? gridSize = null
     )
     {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
         var scene =
-            await FindAsync(sceneId)
+            await FindAsync(campaignId, sceneId)
             ?? throw new ArgumentException("Choose a scene from this campaign.");
         var size = gridSize ?? scene.GridSize;
         if (
@@ -481,10 +476,9 @@ public sealed partial class SceneService
             throw new ArgumentException(
                 "Grid size must be positive. Choose a colour, a positive line width no larger than a square, and opacity from 0 to 100%."
             );
-        await using var db = campaign.Write();
         // Avoid loading/replacing the large image or changing its revision/camera key.
         var changed = await db
-            .Scenes.Where(s => s.Id == sceneId)
+            .Scenes.Where(s => s.Id == sceneId && s.CampaignId == campaignId)
             .ExecuteUpdateAsync(s =>
                 s.SetProperty(s => s.FogState, s => s.GridSize == size ? s.FogState : null)
                     .SetProperty(

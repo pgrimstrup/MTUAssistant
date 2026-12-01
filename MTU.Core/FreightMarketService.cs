@@ -4,7 +4,7 @@ using MTU.Core.Data;
 
 namespace MTU.Core;
 
-public sealed class FreightMarketService(CampaignStore campaign)
+public sealed class FreightMarketService(MtuDbContext db)
 {
     private const string Kind = "Freight";
 
@@ -14,7 +14,6 @@ public sealed class FreightMarketService(CampaignStore campaign)
         CancellationToken ct = default
     )
     {
-        await using var db = campaign.Read();
         var entity = await db
             .TransportMarkets.AsNoTracking()
             .SingleOrDefaultAsync(
@@ -49,7 +48,6 @@ public sealed class FreightMarketService(CampaignStore campaign)
         CancellationToken ct = default
     )
     {
-        await using var db = campaign.Write();
         var entity = await db.TransportMarkets.SingleOrDefaultAsync(
             m => m.SectorId == sectorId && m.Hex == hex && m.Kind == Kind,
             ct

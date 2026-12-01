@@ -1,5 +1,5 @@
 import { validFog, fogKey, fogVisible } from './FogOfWar.js';
-import { validDescription, validCampaignKey, validCharacterId } from './CombatDescription.js';
+import { validDescription } from './CombatDescription.js';
 import { validSession, validPointer } from './PresentationSync.js';
 
 // The scene goes to players without its Ambient Light, which is the GM's sight setting.
@@ -28,7 +28,7 @@ export function playerCombatants(entries) {
     }));
 }
 function validPlayerCombatant(e) {
-    return Number.isInteger(e.id) && e.id > 0 && validCharacterId(e.characterId)
+    return Number.isInteger(e.id) && e.id > 0 && Number.isInteger(e.characterId) && e.characterId > 0
         && e.isVisible === true && typeof e.name === 'string' && typeof e.isNpc === 'boolean'
         && (e.initiative === null || Number.isFinite(e.initiative))
         && Number.isFinite(e.healthWidth) && e.healthWidth >= 0 && e.healthWidth <= 100
@@ -90,7 +90,7 @@ export function validBattlemapSnapshot(state) {
         && (state.movementTrails === undefined || (Array.isArray(state.movementTrails) && state.movementTrails.every(validMovementTrail)))
         && (state.movementRanges === undefined || (Array.isArray(state.movementRanges) && state.movementRanges.every(validMovementRange)))
         && (state.tracker === undefined || (Array.isArray(state.tracker) && state.tracker.every(validPlayerCombatant)))
-        && !!scene && [scene.id,scene.gridSize].every(n => Number.isInteger(n) && n > 0) && validCampaignKey(scene.campaignKey)
+        && !!scene && [scene.id,scene.campaignId,scene.gridSize].every(n => Number.isInteger(n) && n > 0)
         && /^#[0-9a-fA-F]{6}$/.test(scene.gridColour) && Number.isFinite(scene.gridlineWidth) && scene.gridlineWidth > 0
         && Number.isFinite(scene.gridOpacity) && scene.gridOpacity >= 0 && scene.gridOpacity <= 100
         && !!view && [view.x,view.y,view.scale,view.width,view.height,view.imageWidth,view.imageHeight].every(Number.isFinite)
@@ -105,7 +105,7 @@ export function validBattlemapSnapshot(state) {
         && (state.fog == null || state.fog.every(c=>c.column*scene.gridSize < view.imageWidth && c.row*scene.gridSize < view.imageHeight))
         && (state.measure == null || validMeasure(state.measure,revealed,scene,view))
         && state.tokens.every(t => fogVisible(revealed,t.column,t.row) && Number.isInteger(t.id) && t.id > 0
-            && validCharacterId(t.characterId) && t.isVisible === true
+            && Number.isInteger(t.characterId) && t.characterId > 0 && t.isVisible === true
             && (t.isUnconscious === undefined || typeof t.isUnconscious === 'boolean')
             && Number.isInteger(t.column) && t.column >= 0 && Number.isInteger(t.row) && t.row >= 0 && typeof t.name === 'string');
 }

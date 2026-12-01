@@ -50,7 +50,7 @@
         </header>
         @if (error is not null) { <p class="error" role="alert">@error</p> }
         <div class="battlemap-workspace">
-            <CombatTracker CampaignKey="@scene.CampaignKey" Entries="entries" Npcs="npcs" Encounter="encounter" Disabled="@(map is null || busy)" PlacingId="placingId"
+            <CombatTracker CampaignId="scene.CampaignId" Entries="entries" Npcs="npcs" Encounter="encounter" Disabled="@(map is null || busy)" PlacingId="placingId"
                            AddNpc="AddNpc" AddTravellers="AddTravellers" Place="BeginPlacement" Unplace="Unplace" Remove="RemoveInstance" VisibilityChanged="SetVisibility" NameChanged="RenameInstance" HitPointsChanged="SetHitPoints" SelectedChanged="SelectCombatant" />
             <div class="map-column">
                 @if (placingId is not null)
@@ -59,12 +59,12 @@
                 }
                 <div class="battlemap-host" @ref="host" aria-label="Battlemap image with square grid"></div>
             </div>
-            <div class="action-column"><CombatActionsPanel CampaignKey="@scene.CampaignKey" Actor="SelectedActor" Loadout="SelectedLoadout" Entries="entries" Encounter="encounter" Disabled="@(map is null || busy || !encounter.Active || SelectedActor is null || encounter.IsDead(SelectedActor))" CoverChanged="SetBehindCover" HidingChanged="SetHiding" CoverProtectionChanged="SetCoverProtection" ElevatedChanged="SetElevated" FlyingChanged="SetFlying" SpeedBurstChanged="SetSpeedBurst" NaturalAttackChanged="SetNaturalAttack" UnconsciousChanged="SetUnconscious" DescribeRequested="DescribeCombatant" EditRequested="OpenEdit" EquipDisabled="@(busy || SelectedActor is null)" ResolveRequested="ResolveActions" ResetRequested="ResetActions" ActionSelected="ChooseAction" AutoAttackChanged="SetAutoAttack" AttackTargetChanged="SetAttackTarget" AttackReactionChanged="SetAttackReaction" AttackReactionStanceChanged="SetAttackReactionStance" AttackReactionCoverChanged="SetAttackReactionCover" TargetReactionChanged="SetTargetReaction" TargetReactionStanceChanged="SetTargetReactionStance" TargetReactionCoverChanged="SetTargetReactionCover" TargetChanged="SetTarget" StanceChanged="SetStance" /></div>
+            <div class="action-column"><CombatActionsPanel CampaignId="scene.CampaignId" Actor="SelectedActor" Loadout="SelectedLoadout" Entries="entries" Encounter="encounter" Disabled="@(map is null || busy || !encounter.Active || SelectedActor is null || encounter.IsDead(SelectedActor))" CoverChanged="SetBehindCover" HidingChanged="SetHiding" CoverProtectionChanged="SetCoverProtection" ElevatedChanged="SetElevated" FlyingChanged="SetFlying" SpeedBurstChanged="SetSpeedBurst" NaturalAttackChanged="SetNaturalAttack" UnconsciousChanged="SetUnconscious" DescribeRequested="DescribeCombatant" EditRequested="OpenEdit" EquipDisabled="@(busy || SelectedActor is null)" ResolveRequested="ResolveActions" ResetRequested="ResetActions" ActionSelected="ChooseAction" AutoAttackChanged="SetAutoAttack" AttackTargetChanged="SetAttackTarget" AttackReactionChanged="SetAttackReaction" AttackReactionStanceChanged="SetAttackReactionStance" AttackReactionCoverChanged="SetAttackReactionCover" TargetReactionChanged="SetTargetReaction" TargetReactionStanceChanged="SetTargetReactionStance" TargetReactionCoverChanged="SetTargetReactionCover" TargetChanged="SetTarget" StanceChanged="SetStance" /></div>
         </div>
         @* GM-only: these dialogs are rendered on this page and never enter the player snapshot. *@
         @if (editingTraveller is { } editedTraveller) { <TravellerDialog @key="editedTraveller" Item="editedTraveller" OnSaved="() => CharacterEdited(editedTraveller.Id, close: true)" OnChanged="() => CharacterEdited(editedTraveller.Id, close: false)" OnClose="CloseEdit" /> }
         @if (editingNpc is { } editedNpc) { <NpcDialog @key="editedNpc" Item="editedNpc" OnSaved="() => CharacterEdited(editedNpc.Character.Id, close: true)" OnChanged="() => CharacterEdited(editedNpc.Character.Id, close: false)" OnClose="CloseEdit" /> }
-        @if (editingAnimal is { } editedAnimal) { <AnimalDialog @key="editedAnimal" Item="editedAnimal" OnSaved="() => CharacterEdited(SceneActor.ForAnimal(editedAnimal.Character.Id), close: true)" OnChanged="() => CharacterEdited(SceneActor.ForAnimal(editedAnimal.Character.Id), close: false)" OnClose="CloseEdit" /> }
+        @if (editingAnimal is { } editedAnimal) { <AnimalDialog @key="editedAnimal" Item="editedAnimal" CampaignId="scene.CampaignId" OnSaved="() => CharacterEdited(editedAnimal.Character.Id, close: true)" OnChanged="() => CharacterEdited(editedAnimal.Character.Id, close: false)" OnClose="CloseEdit" /> }
         @if (attackResolution is { } attack) { <AttackResolutionDialog @key="attack" Resolution="attack" TargetNumber="@(attackVolleyIndex + 1)" TargetCount="@(attackVolley?.Count ?? 1)" Busy="busy" Error="@error" OnChanged="AttackPreviewChanged" OnApply="ApplyAttackDamage" OnCancel="CancelAttack" /> }
         @if (preEngagement)
         {
@@ -91,7 +91,7 @@
 else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
 
 @code {
-    [SupplyParameterFromQuery(Name = "campaign")] public string? ResumeCampaign { get; set; }
+    [SupplyParameterFromQuery(Name = "campaign")] public int? ResumeCampaignId { get; set; }
     [SupplyParameterFromQuery(Name = "scene")] public int? ResumeSceneId { get; set; }
     private readonly Encounter encounter = new();
     private bool preEngagement, enemyAware = true, travellersAware = true;
@@ -112,7 +112,7 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
         try
         {
             change();
-            await ScenesStore.SaveEncounterAsync(scene.Id, encounter.Snapshot());
+            await ScenesStore.SaveEncounterAsync(scene.CampaignId, scene.Id, encounter.Snapshot());
         }
         catch { encounter.Restore(previous, entries); throw; }
         if (map is not null) await SyncEncounterMap();
@@ -131,7 +131,7 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
     private Task DescribeCombatant() => Run(async scene =>
     {
         if (SelectedActor is not { } actor || map is null) return;
-        var description = await ScenesStore.DescribeCombatantAsync(scene.Id, actor.Id);
+        var description = await ScenesStore.DescribeCombatantAsync(scene.CampaignId, scene.Id, actor.Id);
         await UpdateMap("showDescription", description);
     });
     // Edit opens the same dialog as the combatant's own page: Travellers, Patrons and Enemies, or Animals
@@ -145,10 +145,9 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
         if (SelectedActor is not { } actor) return;
         if (!await FlushTokenMoves()) return;
         CloseEdit();
-        // An animal combatant's CharacterId is its bestiary Id made negative (SceneActor).
-        if (actor.IsAnimal) editingAnimal = (await AnimalsStore.ListAsync()).FirstOrDefault(a => a.Character.Id == SceneActor.AnimalId(actor.CharacterId));
-        else if (actor.IsNpc) editingNpc = (await NpcStore.ListAsync()).FirstOrDefault(n => n.Character.Id == actor.CharacterId);
-        else editingTraveller = (await CharactersStore.ListAsync()).FirstOrDefault(c => c.Id == actor.CharacterId);
+        if (actor.IsAnimal) editingAnimal = (await AnimalsStore.ListAsync(scene.CampaignId)).FirstOrDefault(a => a.Character.Id == actor.CharacterId);
+        else if (actor.IsNpc) editingNpc = (await NpcStore.ListAsync(scene.CampaignId)).FirstOrDefault(n => n.Character.Id == actor.CharacterId);
+        else editingTraveller = (await CharactersStore.ListAsync(scene.CampaignId)).FirstOrDefault(c => c.Id == actor.CharacterId);
         if (editingTraveller is null && editingNpc is null && editingAnimal is null)
             throw new ArgumentException("This combatant is no longer in the campaign.");
     });
@@ -160,9 +159,9 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
     }
     private Task RefreshCharacter(int characterId) => Run(async scene =>
     {
-        entries = (await ScenesStore.CombatantsAsync(scene.Id)).ToList();
+        entries = (await ScenesStore.CombatantsAsync(scene.CampaignId, scene.Id)).ToList();
         if (entries.FirstOrDefault(e => e.CharacterId == characterId) is { } entry)
-            loadouts[characterId] = await LoadoutFor(entry);
+            loadouts[characterId] = await LoadoutFor(scene.CampaignId, entry);
         await SyncEncounterMap();
     });
     private AttackResolution? attackResolution;
@@ -180,7 +179,7 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
                 try
                 {
                     encounter.ResolveActions(actor.Id, entries, SelectedLoadout?.HasSmartTracker == true, AttackModifierCalculator.Calculate(encounter, actor, entries, SelectedLoadout));
-                    await ScenesStore.SaveEncounterAsync(scene.Id, encounter.Snapshot());
+                    await ScenesStore.SaveEncounterAsync(scene.CampaignId, scene.Id, encounter.Snapshot());
                 }
                 catch { encounter.Restore(previous, entries); throw; }
                 automaticMoveBefore = null;
@@ -192,7 +191,7 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
         await Run(async scene =>
         {
             if (!await FlushTokenMoves()) return;
-            loadouts[actor.CharacterId] = await LoadoutFor(actor);
+            loadouts[actor.CharacterId] = await LoadoutFor(scene.CampaignId, actor);
             encounter.RefreshAutoWeapon(actor.Id, loadouts[actor.CharacterId].AutoScore, entries);
             var slots = encounter.ActionFor(actor.Id).AttackTargets;
             if (slots[0].TargetId is null) throw new ArgumentException("Choose a target before resolving the attack.");
@@ -201,9 +200,9 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
             {
                 if (slots[index].TargetId is not int targetId) continue;
                 var target = entries.First(e => e.Id == targetId);
-                var character = await FindCharacter(target)
+                var character = await FindCharacter(scene.CampaignId, target)
                     ?? throw new ArgumentException("The target is no longer in the campaign.");
-                loadouts[target.CharacterId] = await LoadoutFor(target);
+                loadouts[target.CharacterId] = await LoadoutFor(scene.CampaignId, target);
                 volley.Add(encounter.BeginAttack(actor.Id, entries, loadouts[actor.CharacterId], loadouts[target.CharacterId], character.NaturalDr, character.InjuryTolerances, index));
             }
             attackVolley = volley;
@@ -266,9 +265,9 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
         {
             encounter.ResetActions(actor.Id, entries);
             if (actor.OnMap && state.TurnOriginColumn is int column && state.TurnOriginRow is int row)
-                returned = await ScenesStore.PositionCombatantAsync(scene.Id, actor.Id, column, row, encounter.Snapshot());
+                returned = await ScenesStore.PositionCombatantAsync(scene.CampaignId, scene.Id, actor.Id, column, row, encounter.Snapshot());
             else
-                await ScenesStore.SaveEncounterAsync(scene.Id, encounter.Snapshot());
+                await ScenesStore.SaveEncounterAsync(scene.CampaignId, scene.Id, encounter.Snapshot());
         }
         catch { encounter.Restore(previous, entries); throw; }
         automaticMoveBefore = null;
@@ -291,19 +290,19 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
     private Task SetTargetReactionStance(string stance) => SelectedActor is { } actor ? ChangeEncounter(() => encounter.SetTargetReactionStance(actor.Id, stance, entries)) : Task.CompletedTask;
     private Task SetStance(string stance) => SelectedActor is { } actor ? ChangeEncounter(() => encounter.SetStance(actor.Id, stance, entries)) : Task.CompletedTask;
     private Task SetHitPoints((int Id, int Hp) change) => ChangeEncounter(() => encounter.SetHp(change.Id, change.Hp, entries));
-    private async Task<Character?> FindCharacter(SceneCombatant entry) => entry.IsAnimal
-        ? (await AnimalsStore.ListAsync()).FirstOrDefault(a => a.Character.Id == SceneActor.AnimalId(entry.CharacterId))?.Character
-        : (await CharactersStore.ListAsync(npcs: entry.IsNpc)).FirstOrDefault(c => c.Id == entry.CharacterId);
-    private async Task<CombatLoadout> LoadoutFor(SceneCombatant entry) => entry.IsAnimal
+    private async Task<Character?> FindCharacter(int campaignId, SceneCombatant entry) => entry.IsAnimal
+        ? (await AnimalsStore.ListAsync(campaignId)).FirstOrDefault(a => a.Character.Id == entry.CharacterId)?.Character
+        : (await CharactersStore.ListAsync(campaignId, npcs: entry.IsNpc)).FirstOrDefault(c => c.Id == entry.CharacterId);
+    private async Task<CombatLoadout> LoadoutFor(int campaignId, SceneCombatant entry) => entry.IsAnimal
         ? AnimalCombat.Loadout(entry)
-        : new CombatLoadout(await EquipmentStore.ListDetailsForCharacterAsync(entry.CharacterId));
+        : new CombatLoadout(await EquipmentStore.ListDetailsForCharacterAsync(campaignId, entry.CharacterId));
     private readonly Dictionary<int, CombatLoadout> loadouts = [];
     private CombatLoadout? SelectedLoadout => SelectedActor is { } actor ? loadouts.GetValueOrDefault(actor.CharacterId) : null;
     private async Task SyncEncounterMap()
     {
         if (BattlemapState.Current is not { } scene) return;
         foreach (var entry in entries.DistinctBy(e => e.CharacterId).Where(e => !loadouts.ContainsKey(e.CharacterId)))
-            loadouts[entry.CharacterId] = await LoadoutFor(entry);
+            loadouts[entry.CharacterId] = await LoadoutFor(scene.CampaignId, entry);
         if (SelectedActor is { } selectedActor) { encounter.RefreshAutoWeapon(selectedActor.Id, SelectedLoadout?.AutoScore ?? 0, entries); encounter.PruneAutoTargets(selectedActor.Id, entries); }
         if (map is null) return;
         await UpdateMap("setEncounterState", encounter.Active, encounter.SelectedId, entries.Where(encounter.IsDead).Select(e => e.Id).ToArray(), encounter.Round, encounter.PlayerTracker(entries), entries.Select(e => new { e.Id, HealthWidth = encounter.HealthWidth(e), HealthColour = encounter.HealthColour(e) }).ToArray(), encounter.MovementRanges(entries), encounter.SelectedId is int selected ? encounter.ActionFor(selected).TargetIds : [], SelectedActor is { } actor && encounter.ActionFor(actor.Id).MajorAction == "Ranged Attack" ? SelectedLoadout?.RangeFor(encounter.ActionFor(actor.Id)) : null, CombatActionSummary.Create(encounter, SelectedActor, entries, SelectedLoadout, player: true), entries.Where(e => encounter.ActionFor(e.Id).Unconscious).Select(e => e.Id).ToArray(), encounter.AutomaticMoveFor(entries), MapTargetingContext());
@@ -328,33 +327,32 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
         try
         {
             var scene = BattlemapState.Current;
-            if (scene is null && ResumeCampaign is { } campaignKey && ResumeSceneId is int sceneId)
+            if (scene is null && ResumeCampaignId is int campaignId && ResumeSceneId is int sceneId)
             {
-                var active = await Campaigns.CurrentAsync();
-                if (active?.Key == campaignKey)
+                var active = (await Campaigns.ListAsync()).FirstOrDefault(c => c.IsActive);
+                if (active?.Id == campaignId)
                 {
-                    scene = await ScenesStore.FindAsync(sceneId);
+                    scene = await ScenesStore.FindAsync(campaignId, sceneId);
                     if (scene is not null) BattlemapState.Open(scene);
                 }
             }
             if (scene is null) { Navigation.NavigateTo("scenes"); return; }
-            var current = await ScenesStore.FindAsync(scene.Id);
+            var current = await ScenesStore.FindAsync(scene.CampaignId, scene.Id);
             if (disposed) return;
-            // The scene has to be one of the campaign in use: scene Ids repeat from file to file.
-            if (current is null || current.CampaignKey != scene.CampaignKey) { await Close(); return; }
+            if (current is null) { await Close(); return; }
             loadouts.Clear();
-            await ScenesStore.PruneInactiveTravellersAsync(current.Id);
-            entries = (await ScenesStore.CombatantsAsync(current.Id)).ToList();
-            var savedEncounter = await ScenesStore.LoadEncounterAsync(current.Id);
+            await ScenesStore.PruneInactiveTravellersAsync(current.CampaignId, current.Id);
+            entries = (await ScenesStore.CombatantsAsync(current.CampaignId, current.Id)).ToList();
+            var savedEncounter = await ScenesStore.LoadEncounterAsync(current.CampaignId, current.Id);
             if (savedEncounter is not null) encounter.Restore(savedEncounter, entries);
-            npcs = await ScenesStore.NpcChoicesAsync();
+            npcs = await ScenesStore.NpcChoicesAsync(current.CampaignId);
             if (disposed) return;
             tokenScene = current; SetGridFields(current);
             BattlemapState.Update(current); ready = true;
-            if (ResumeCampaign != current.CampaignKey || ResumeSceneId != current.Id)
+            if (ResumeCampaignId != current.CampaignId || ResumeSceneId != current.Id)
                 Navigation.NavigateTo(Navigation.GetUriWithQueryParameters(new Dictionary<string, object?>
                 {
-                    ["campaign"] = current.CampaignKey,
+                    ["campaign"] = current.CampaignId,
                     ["scene"] = current.Id,
                 }), replace: true);
         }
@@ -369,7 +367,7 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!ready || disposed || initializing || BattlemapState.Current is not { } scene) return;
-        var key = $"{scene.CampaignKey}.{scene.Id}.{scene.Revision}.{BattlemapState.OpenVersion}";
+        var key = $"{scene.CampaignId}.{scene.Id}.{scene.Revision}.{BattlemapState.OpenVersion}";
         if (key == loadedKey) return;
         initializing = true;
         try
@@ -377,10 +375,10 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
             if (map is not null) { await map.InvokeVoidAsync("dispose"); await map.DisposeAsync(); map = null; }
             module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/Battlemap.js");
             callback ??= DotNetObjectReference.Create(this);
-            fogEnabled = await ScenesStore.FogEnabledAsync(scene.Id);
-            ambientVisualDistance = await ScenesStore.AmbientVisualDistanceAsync(scene.Id);
+            fogEnabled = await ScenesStore.FogEnabledAsync(scene.CampaignId, scene.Id);
+            ambientVisualDistance = await ScenesStore.AmbientVisualDistanceAsync(scene.CampaignId, scene.Id);
             map = await module.InvokeAsync<IJSObjectReference>("createBattlemap", host,
-                $"api/scenes/{scene.CampaignKey}/{scene.Id}/image?v={scene.Revision}", scene, key, entries.Where(e => e.OnMap), callback, new { readOnly = false, fog = fogEnabled ? await ScenesStore.LoadFogAsync(scene.Id) : null, polygons = await ScenesStore.LoadPolygonsAsync(scene.Id), ambientSight = ambientVisualDistance }, presentationLink);
+                $"api/scenes/{scene.CampaignId}/{scene.Id}/image?v={scene.Revision}", scene, key, entries.Where(e => e.OnMap), callback, new { readOnly = false, fog = fogEnabled ? await ScenesStore.LoadFogAsync(scene.CampaignId, scene.Id) : null, polygons = await ScenesStore.LoadPolygonsAsync(scene.CampaignId, scene.Id), ambientSight = ambientVisualDistance }, presentationLink);
             await map.InvokeVoidAsync("setFogBrush", fogBrush);
             if (polygonMode) await map.InvokeVoidAsync("setPolygonMode", true);
             await SyncEncounterMap();
@@ -415,10 +413,10 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
         if (encounter.Active) throw new ArgumentException("Exit the encounter before adding Travellers.");
         await CancelPlacement();
         if (!await FlushTokenMoves()) return;
-        await ScenesStore.MoveTravellersHereAsync(scene.Id);
+        await ScenesStore.MoveTravellersHereAsync(scene.CampaignId, scene.Id);
         var previousTravellers = entries.Where(e => !e.IsNpc).Select(e => e.Id).ToArray();
-        entries = (await ScenesStore.CombatantsAsync(scene.Id)).ToList();
-        var saved = await ScenesStore.LoadEncounterAsync(scene.Id);
+        entries = (await ScenesStore.CombatantsAsync(scene.CampaignId, scene.Id)).ToList();
+        var saved = await ScenesStore.LoadEncounterAsync(scene.CampaignId, scene.Id);
         if (saved is not null) encounter.Restore(saved, entries);
         if (map is not null)
         {
@@ -430,7 +428,7 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
     private Task AddNpc(int characterId) => Run(async scene =>
     {
         if (!await FlushTokenMoves()) return;
-        var entry = await ScenesStore.AddCharacterAsync(scene.Id, characterId);
+        var entry = await ScenesStore.AddCharacterAsync(scene.CampaignId, scene.Id, characterId);
         if (entry.IsNpc)
         {
             entries.Add(entry);
@@ -438,13 +436,13 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
             if (encounter.Active)
             {
                 encounter.AddCombatant(entry, entries);
-                await ScenesStore.SaveEncounterAsync(scene.Id, encounter.Snapshot());
+                await ScenesStore.SaveEncounterAsync(scene.CampaignId, scene.Id, encounter.Snapshot());
             }
         }
         else
         {
-            var saved = await ScenesStore.LoadEncounterAsync(scene.Id);
-            entries = (await ScenesStore.CombatantsAsync(scene.Id)).ToList();
+            var saved = await ScenesStore.LoadEncounterAsync(scene.CampaignId, scene.Id);
+            entries = (await ScenesStore.CombatantsAsync(scene.CampaignId, scene.Id)).ToList();
             if (saved is not null) encounter.Restore(saved, entries);
         }
         await SyncEncounterMap();
@@ -459,19 +457,19 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
     private Task SetVisibility((int Id, bool Visible) change) => Run(async scene =>
     {
         if (!await FlushTokenMoves()) return;
-        await UpdateEntry(await ScenesStore.SetCombatantVisibilityAsync(scene.Id, change.Id, change.Visible));
+        await UpdateEntry(await ScenesStore.SetCombatantVisibilityAsync(scene.CampaignId, scene.Id, change.Id, change.Visible));
     });
     private Task RenameInstance((int Id, string Name) change) => Run(async scene =>
     {
         if (!await FlushTokenMoves()) return;
-        await UpdateEntry(await ScenesStore.RenameNpcInstanceAsync(scene.Id, change.Id, change.Name));
+        await UpdateEntry(await ScenesStore.RenameNpcInstanceAsync(scene.CampaignId, scene.Id, change.Id, change.Name));
     });
     private Task Unplace(int id) => Run(async scene =>
     {
         if (placingId == id) await CancelPlacement();
         if (!await FlushTokenMoves()) return;
         var cleared = Encounter.ClearMapState(encounter.Snapshot(), id);
-        var token = await ScenesStore.PositionCombatantAsync(scene.Id, id, null, null, cleared);
+        var token = await ScenesStore.PositionCombatantAsync(scene.CampaignId, scene.Id, id, null, null, cleared);
         var index = entries.FindIndex(e => e.Id == id); if (index >= 0) entries[index] = token;
         encounter.Restore(cleared, entries);
         automaticMoveBefore = null;
@@ -481,7 +479,7 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
     {
         if (placingId == id) await CancelPlacement();
         if (!await FlushTokenMoves()) return;
-        await ScenesStore.RemoveNpcInstanceAsync(scene.Id, id);
+        await ScenesStore.RemoveNpcInstanceAsync(scene.CampaignId, scene.Id, id);
         entries.RemoveAll(e => e.Id == id);
         encounter.Restore(Encounter.ClearMapState(encounter.Snapshot(), id), entries);
         await RefreshInstanceNames();
@@ -494,11 +492,11 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
         placingId = null;
         try
         {
-            var token = await ScenesStore.PositionCombatantAsync(scene.Id, id, column, row);
+            var token = await ScenesStore.PositionCombatantAsync(scene.CampaignId, scene.Id, id, column, row);
             if (disposed) return token;
             var index = entries.FindIndex(e => e.Id == id); if (index >= 0) entries[index] = token;
             await RefreshInstanceNames();
-            if (encounter.AnchorMovement(id, column, row)) await ScenesStore.SaveEncounterAsync(scene.Id, encounter.Snapshot());
+            if (encounter.AnchorMovement(id, column, row)) await ScenesStore.SaveEncounterAsync(scene.CampaignId, scene.Id, encounter.Snapshot());
             await SyncEncounterMap();
             error = null; StateHasChanged(); return token;
         }
@@ -538,7 +536,7 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
                 if (automaticRound is int round && originColumn is int startColumn && originRow is int startRow)
                     encounter.SetAutomaticMovement(id,column,row,round,startColumn,startRow,entries);
             }
-            var token = await ScenesStore.PositionCombatantAsync(scene.Id, id, column, row, encounter.Active ? encounter.Snapshot() : null);
+            var token = await ScenesStore.PositionCombatantAsync(scene.CampaignId, scene.Id, id, column, row, encounter.Active ? encounter.Snapshot() : null);
             moveCommitted = true;
             if (automaticMoveBefore?.Id == id) automaticMoveBefore = null;
             if (!disposed) { var index = entries.FindIndex(e => e.Id == id); if (index >= 0) entries[index] = token; await SyncEncounterMap(); error = null; StateHasChanged(); }
@@ -563,7 +561,7 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
             {
                 if (map is not null) await map.InvokeVoidAsync("flushTokenMoves");
                 if (placingId is not null && gridSize != scene.GridSize) await CancelPlacement();
-                tokenScene = await ScenesStore.SaveGridAsync(scene.Id, gridColour, gridWidth, gridOpacity, gridSize);
+                tokenScene = await ScenesStore.SaveGridAsync(scene.CampaignId, scene.Id, gridColour, gridWidth, gridOpacity, gridSize);
                 BattlemapState.Update(tokenScene);
                 if (map is not null) await map.InvokeVoidAsync("setGrid", tokenScene);
             }
