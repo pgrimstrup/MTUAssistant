@@ -1,0 +1,32 @@
+@page "/terms"
+@inject IConfiguration Configuration
+
+<PageTitle>Terms of use</PageTitle>
+
+<h1>Terms of use</h1>
+<p class="text-secondary">Last updated 2 December 2026</p>
+
+<p>MTU Assistant is a personal, non-commercial tool for running tabletop Traveller games. It is under construction and offered as is, without any warranty, and it may change, be unavailable, or close at any time.</p>
+
+<h2 class="h5 mt-4">Your account</h2>
+<ul>
+    <li>Keep your sign-in details to yourself, and tell us if you think someone else has used your account.</li>
+    <li>Don't try to get into parts of the site, or other people's accounts, that you haven't been given access to, and don't try to disrupt the service.</li>
+    <li>We may suspend or remove an account that breaks these terms. You can delete yours at any time from your account's Personal data page.</li>
+</ul>
+
+<h2 class="h5 mt-4">Traveller</h2>
+<p>Traveller is a trademark of Far Future Enterprises. MTU Assistant is a fan-made tool and is not affiliated with or endorsed by Far Future Enterprises or Mongoose Publishing. Map data comes from the Traveller Map.</p>
+
+<p>See the <a href="privacy">privacy policy</a> for how your data is handled.</p>
+
+@if (!string.IsNullOrWhiteSpace(contact))
+{
+    <p>Contact: <a href="mailto:@contact">@contact</a></p>
+}
+
+@code {
+    private string? contact;
+
+    protected override void OnInitialized() => contact = Configuration["Site:ContactEmail"];
+}

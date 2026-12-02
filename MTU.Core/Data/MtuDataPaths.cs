@@ -10,6 +10,8 @@ public sealed record MtuDataPaths(string DataDirectory, string LegacyDatabasePat
     public const string CampaignsFolderName = "campaigns";
     public const string CampaignExtension = ".dat";
     public const string LegacyFileName = "mtu.dat";
+    public const string UserAuthFileName = "user-auth.dat";
+    public const string KeysFolderName = "keys";
 
     /// <summary>Sectors, systems and everything else from Traveller Map, shared by every campaign.</summary>
     public string ChartedSpacePath => Path.Combine(DataDirectory, ChartedSpaceFileName);
@@ -18,6 +20,15 @@ public sealed record MtuDataPaths(string DataDirectory, string LegacyDatabasePat
     public string CoreDataPath => Path.Combine(DataDirectory, CoreDataFileName);
 
     public string CampaignsDirectory => Path.Combine(DataDirectory, CampaignsFolderName);
+
+    /// <summary>Sign-in accounts, roles and external logins (ASP.NET Core Identity). Not shared with
+    /// players or kept in version control.</summary>
+    public string UserAuthPath => Path.Combine(DataDirectory, UserAuthFileName);
+
+    /// <summary>The ASP.NET Data Protection key ring, which protects the sign-in cookies and the
+    /// email and password-reset tokens. Keeping it on disk means a restart or redeploy keeps everyone
+    /// signed in and keeps sent links working.</summary>
+    public string KeysDirectory => Path.Combine(DataDirectory, KeysFolderName);
 
     /// <summary>%ProgramData%\mtu on Windows, /var/lib/mtu elsewhere.</summary>
     public static string DefaultDataDirectory =>

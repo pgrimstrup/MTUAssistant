@@ -12,6 +12,7 @@ MTUAssistant is a browser-based GM assistant for Mongoose Traveller 2nd Edition.
 - **Scenes and Battlemap** — Upload scene images, configure a grid, place tokens, and run encounters with the Combat Tracker, fog of war and cover protection. The tracker rolls initiative, follows each combatant's actions, stance, cover and health, and works out attack modifiers, auto fire and damage through armour, cover and Injury Tolerance for you to confirm. An experimental Polygon mode lets the GM draw solid areas on the map, snapped to the grid and saved with the scene, and click them open or closed like doors. With fog on, an experimental line-of-sight option clears fog from what the selected Traveller can see, as far as the map's Ambient Light or the Traveller's own Light, whichever is higher, with the closed polygons blocking the view.
 - **Player presentation (Cast view)** — Cast the Galaxy Map or Battlemap to a separate read-only window in the same browser. On the Battlemap, players see revealed areas and visible tokens.
 - **Sector Data** — Open Refresh Sector Data to refresh Traveller Map data and review loaded sectors, systems and population statistics.
+- **Sign-in** — Sign in with Google, Microsoft or Apple, or with an email and password, with optional authenticator-app two-factor sign-in. Only the GM (an Admin) can open the app for now; anyone else sees an under-construction page. From your profile you can change your password, sign out everywhere, download your data or delete your account.
 
 ## Run locally
 
@@ -22,5 +23,20 @@ dotnet run --project MTUAssistant/MTUAssistant.csproj
 ```
 
 Data is kept in `%ProgramData%\mtu` on Windows (`/var/lib/mtu` elsewhere): `charted-space.dat` for sector data, `core-data.dat` for the Supply Catalog, Cover Protection and animals, and one file per campaign in `campaigns`. On first start, data from an older version's `mtu.dat` is copied into these files; the old file is left as it was.
+
+Sign-in accounts are kept in `user-auth.dat` in the same folder, with the sign-in key ring in `keys`. Keep both out of version control and out of any copy of the data you share. Set up Google sign-in before the first start, because only a Google account whose verified email is listed under `Authentication:AdminEmails` in `appsettings.json` becomes an Admin:
+
+1. In the Google Cloud console, create an OAuth client ID of type Web application, with the redirect URI `https://localhost:7074/signin-google` (and `https://<your-host>/signin-google` for the server).
+2. Store its keys as user secrets on your PC, or as environment variables such as `Authentication__Google__ClientId` on the server:
+
+```powershell
+dotnet user-secrets set "Authentication:Google:ClientId" "<client id>" --project MTUAssistant
+```
+
+```powershell
+dotnet user-secrets set "Authentication:Google:ClientSecret" "<client secret>" --project MTUAssistant
+```
+
+Without an email provider, confirmation and password-reset emails are written to the console log instead of sent. Microsoft and Apple sign-in, the SMTP settings and the other keys are listed in [Architecture](ARCHITECTURE.md#authentication-and-access).
 
 See [Architecture](ARCHITECTURE.md) for implementation decisions, persistence, detailed feature rules and verification commands.

@@ -1,0 +1,36 @@
+@inherits LayoutComponentBase
+
+@* The layout for the sign-in, account and public pages. Unlike MainLayout it shows no campaign,
+   search or navigation, so nothing from the GM pages reaches someone who isn't an Admin. *@
+<div class="account-page">
+    <header class="account-header">
+        <a href="welcome"><img class="account-wordmark" src="images/traveller-mtu-transparent.png" alt="Traveller MTU" /></a>
+        <AuthorizeView>
+            <Authorized>
+                <div class="account-user">
+                    <AuthorizeView Policy="@AdminAccess.PolicyName" Context="admin">
+                        <a href="">Galaxy Map</a>
+                    </AuthorizeView>
+                    <a href="Account/Manage" title="Manage your account">@context.User.Identity?.Name</a>
+                    <form action="Account/Logout" method="post">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="ReturnUrl" value="welcome" />
+                        <button type="submit" class="btn btn-sm btn-outline-secondary">Sign out</button>
+                    </form>
+                </div>
+            </Authorized>
+            <NotAuthorized>
+                <div class="account-user"><a href="Account/Login">Sign in</a></div>
+            </NotAuthorized>
+        </AuthorizeView>
+    </header>
+
+    <main class="account-content">
+        @Body
+    </main>
+
+    <footer class="account-footer">
+        <a href="privacy">Privacy</a>
+        <a href="terms">Terms</a>
+    </footer>
+</div>

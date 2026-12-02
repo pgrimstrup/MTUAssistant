@@ -1,0 +1,53 @@
+.account-page {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    background-color: var(--app-bg);
+}
+
+.account-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    height: 3.5rem;
+    padding: 0 1.5rem;
+    background-color: var(--app-surface);
+    border-bottom: 1px solid var(--app-border);
+}
+
+.account-wordmark {
+    display: block;
+    height: 30px;
+    max-width: 218px;
+    object-fit: cover;
+    object-position: center;
+}
+
+.account-user {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    font-size: .9rem;
+    min-width: 0;
+}
+
+.account-user form { margin: 0; }
+
+.account-content {
+    flex: 1;
+    width: 100%;
+    max-width: 64rem;
+    margin: 0 auto;
+    padding: 2rem 1.5rem;
+}
+
+.account-footer {
+    display: flex;
+    justify-content: center;
+    gap: 1.5rem;
+    padding: 1rem;
+    border-top: 1px solid var(--app-border);
+    font-size: .85rem;
+    color: var(--app-muted);
+}

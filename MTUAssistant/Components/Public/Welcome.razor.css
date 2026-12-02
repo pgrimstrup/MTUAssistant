@@ -1,0 +1,12 @@
+.welcome {
+    max-width: 40rem;
+    margin: 3rem auto;
+    text-align: center;
+}
+
+.welcome h1 {
+    font-family: var(--sheet-display);
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    margin-bottom: 1rem;
+}

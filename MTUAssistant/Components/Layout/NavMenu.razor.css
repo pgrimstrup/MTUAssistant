@@ -95,3 +95,11 @@
 .nav-glyph-scenes { --nav-glyph: url("icons/navigation/scenes.svg"); }
 .nav-glyph-battlemap { --nav-glyph: url("icons/navigation/battlemap.svg"); }
 .nav-glyph-sector-refresh { --nav-glyph: url("icons/navigation/sector-refresh.svg"); }
+.nav-glyph-profile { --nav-glyph: url("icons/navigation/profile.svg"); }
+.nav-glyph-sign-out { --nav-glyph: url("icons/navigation/sign-out.svg"); }
+
+/* Profile and Sign out sit at the bottom of the sidebar. */
+.nav-scrollable { display: flex !important; flex-direction: column; }
+.nav-account { margin-top: auto; border-top: 1px solid var(--app-border); padding-top: .5rem; }
+.nav-account form { margin: 0; }
+.nav-account button.nav-link { font: inherit; text-align: left; cursor: pointer; padding-left: var(--bs-nav-link-padding-x); }

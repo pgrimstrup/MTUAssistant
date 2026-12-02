@@ -2,6 +2,8 @@
 @inject SystemDataProvider Data
 @inject ISearchService Search
 @inject MTUAssistant.Services.SelectedWorldState WorldState
+@inject WorldSelectionService Worlds
+@inject NavigationManager Navigation
 
 <div class="campaign-control">
     <label class="visually-hidden" for="campaign-select">Campaign</label>
@@ -46,7 +48,15 @@
                     <ul class="location-results">
                         @foreach (var item in locationResults)
                         {
-                            <li><button type="button" @onclick="() => SetLocation(item)">@item.SystemName · @item.SectorName @item.SectorHex</button></li>
+                            <li>
+                                <button type="button" @onclick="() => SetLocationAsync(item)">
+                                    <span class="result-heading">
+                                        <span class="result-title">@item.Title</span>
+                                        <span class="result-kind">@item.Kind</span>
+                                    </span>
+                                    <span class="result-detail">@item.Detail</span>
+                                </button>
+                            </li>
                         }
                     </ul>
                 }
@@ -122,7 +132,24 @@
         var results = await Search.SearchAsync(query);
         if (query == locationSearch) locationResults = results.Where(r => r.SystemId != 0).ToArray();
     }
-    private void SetLocation(SearchResult item) { locationSectorId = item.SectorId; locationHex = item.SectorHex; locationSearch = ""; locationResults = []; }
+    private async Task SetLocationAsync(SearchResult item)
+    {
+        locationSectorId = item.SectorId; locationHex = item.SectorHex; locationSearch = ""; locationResults = [];
+        await SelectOnGalaxyMap(item);
+    }
+    // Picking a world also makes it the Galaxy Map's selected world. On the map page this pans to it the
+    // same way the main search does; elsewhere the shared selection is set, so the map selects it when opened.
+    private async Task SelectOnGalaxyMap(SearchResult item)
+    {
+        if (Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].Length == 0)
+        {
+            Navigation.NavigateTo($"{Navigation.BaseUri}?system={item.SystemId}&focus={Guid.NewGuid():N}");
+            return;
+        }
+        if (!Data.Catalogue.SectorsById.TryGetValue(item.SectorId, out var sector) || item.SectorHex.Length != 4) return;
+        if (!int.TryParse(item.SectorHex[..2], out var column) || !int.TryParse(item.SectorHex[2..], out var row)) return;
+        if (await Worlds.FindAsync(sector.X, sector.Y, column, row) is { } world) WorldState.World = world;
+    }
     private void ClearLocation() { locationSectorId = null; locationHex = null; }
     private void UseSelectedWorld() { if (WorldState.World is { } world) { locationSectorId = world.SectorId; locationHex = world.Hex; locationSearch = ""; locationResults = []; } }
     private async Task Save()

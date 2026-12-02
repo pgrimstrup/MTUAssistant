@@ -1,0 +1,40 @@
+@page "/privacy"
+@inject IConfiguration Configuration
+
+<PageTitle>Privacy policy</PageTitle>
+
+<h1>Privacy policy</h1>
+<p class="text-secondary">Last updated 2 December 2026</p>
+
+<h2 class="h5 mt-4">What we keep</h2>
+<ul>
+    <li>Your email address, which is your sign-in name.</li>
+    <li>A salted hash of your password, if you set one. The password itself is never stored.</li>
+    <li>If you sign in with Google, Microsoft or Apple, the account identifier that service gives us and the email address it shares. We don't receive your password for that service.</li>
+    <li>Your authenticator app's secret key and recovery codes, if you turn on two-factor authentication.</li>
+    <li>Security details such as failed sign-in counts and lockouts.</li>
+</ul>
+
+<h2 class="h5 mt-4">How we use it</h2>
+<p>Only to sign you in, keep your account secure, and send you account emails such as confirmation and password-reset links. We don't sell it, share it for advertising or use tracking or analytics cookies.</p>
+
+<h2 class="h5 mt-4">Cookies</h2>
+<p>We use only the cookies needed to keep you signed in and to protect forms against forgery.</p>
+
+<h2 class="h5 mt-4">Other services</h2>
+<p>Account emails are sent through an email delivery provider. Signing in with Google, Microsoft or Apple is covered by that company's own privacy policy too.</p>
+
+<h2 class="h5 mt-4">Your choices</h2>
+<p>From <a href="Account/Manage/PersonalData">your account's Personal data page</a> you can download what we hold about you or delete your account. Deleting it removes your sign-in details permanently.</p>
+
+@if (!string.IsNullOrWhiteSpace(contact))
+{
+    <h2 class="h5 mt-4">Contact</h2>
+    <p>Questions about your data: <a href="mailto:@contact">@contact</a></p>
+}
+
+@code {
+    private string? contact;
+
+    protected override void OnInitialized() => contact = Configuration["Site:ContactEmail"];
+}

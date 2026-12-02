@@ -1,0 +1,3 @@
+@* Every GM page needs the Admin role. Error.razor opts out with [AllowAnonymous]; the account and
+   public pages live in other folders. *@
+@attribute [Authorize(Policy = AdminAccess.PolicyName)]

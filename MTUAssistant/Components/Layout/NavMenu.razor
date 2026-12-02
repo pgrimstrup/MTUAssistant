@@ -49,6 +49,20 @@
             <NavLink title="Refresh Sector Data" class="nav-link" href="sector-data"><span class="nav-glyph nav-glyph-sector-refresh" aria-hidden="true"></span><span class="nav-label">Refresh Sector Data</span></NavLink>
         </div>
     </nav>
+    <AuthorizeView>
+        <nav class="nav flex-column nav-account" aria-label="Account">
+            <div class="nav-item px-3">
+                <NavLink title="@($"Profile ({context.User.Identity?.Name})")" class="nav-link" href="Account/Manage"><span class="nav-glyph nav-glyph-profile" aria-hidden="true"></span><span class="nav-label">Profile</span></NavLink>
+            </div>
+            <div class="nav-item px-3">
+                <form action="Account/Logout" method="post">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="ReturnUrl" value="welcome" />
+                    <button type="submit" class="nav-link" title="Sign out"><span class="nav-glyph nav-glyph-sign-out" aria-hidden="true"></span><span class="nav-label">Sign out</span></button>
+                </form>
+            </div>
+        </nav>
+    </AuthorizeView>
 </div>
 
 @code {

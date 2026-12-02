@@ -1,0 +1,18 @@
+﻿@page "/Account/RegisterConfirmation"
+@attribute [AllowAnonymous]
+
+<PageTitle>Confirm your email</PageTitle>
+
+<h1>Confirm your email</h1>
+
+@* Deliberately the same whether or not the address has an account, so the page can't be used to
+   find out who is registered. *@
+<p role="alert">
+    We've sent a confirmation link to <strong>@Email</strong>. Open it to finish setting up your account, then sign in.
+</p>
+<p>No email? Check your spam folder, or <a href="Account/ResendEmailConfirmation">send it again</a>.</p>
+
+@code {
+    [SupplyParameterFromQuery]
+    private string? Email { get; set; }
+}

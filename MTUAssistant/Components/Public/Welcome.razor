@@ -1,0 +1,28 @@
+@page "/welcome"
+
+<PageTitle>MTU Assistant</PageTitle>
+
+<div class="welcome">
+    <h1>Under construction</h1>
+    <p class="lead">MTU Assistant is a GM's companion for Traveller sessions. It isn't open to players or the public yet.</p>
+
+    <AuthorizeView>
+        <Authorized>
+            <AuthorizeView Policy="@AdminAccess.PolicyName" Context="admin">
+                <Authorized>
+                    <p><a class="btn btn-primary" href="">Open the Galaxy Map</a></p>
+                </Authorized>
+                <NotAuthorized>
+                    <p>You're signed in as <strong>@context.User.Identity?.Name</strong>. Your account works, but it doesn't have access to anything yet. We'll let you know when it does.</p>
+                    <p><a href="Account/Manage">Manage your account</a></p>
+                </NotAuthorized>
+            </AuthorizeView>
+        </Authorized>
+        <NotAuthorized>
+            <p>
+                <a class="btn btn-primary" href="Account/Login">Sign in</a>
+                <a class="btn btn-outline-secondary ms-2" href="Account/Register">Create an account</a>
+            </p>
+        </NotAuthorized>
+    </AuthorizeView>
+</div>

@@ -33,6 +33,7 @@ await SharedAnimalChecks.RunAsync();
 await CombatDescriptionChecks.RunAsync();
 await StarshipChecks.RunAsync();
 await DataFileChecks.RunAsync();
+await UserAuthChecks.RunAsync();
 
 static void Check(bool condition, string message)
 {

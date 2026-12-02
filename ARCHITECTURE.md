@@ -65,8 +65,11 @@ The data is split across SQLite files in the data directory (`MtuDataPaths`): `%
 | `charted-space.dat` | `ChartedSpaceDbContext` | Sectors, sector names, Subsectors, Systems, Borders, Allegiances, Routes and the refresh state |
 | `core-data.dat` | `CoreDataDbContext` | Animals with their skills, attacks and Injury Tolerance, the Supply Catalog (`Equipment`) and Cover Protection |
 | `campaigns/<slug>.dat` | `CampaignDbContext` | One campaign: its single `Campaigns` row, Characters, NPCs, skills, careers, equipment assignments, Injury Tolerance, Scenes and tokens, Starships and systems, and its saved trade, passenger and freight results |
+| `user-auth.dat` | `UserAuthDbContext` | Sign-in accounts, roles, external logins, authenticator keys and recovery codes (ASP.NET Core Identity). See [Authentication and access](#authentication-and-access) |
 
-Each context has its own migrations folder under `MTU.Core/Data/Migrations` (`ChartedSpace`, `CoreData`, `Campaign`), each starting from a `20261202010000_…Baseline` migration. The core-data baseline seeds the Cover Protection values; nothing else is seeded. Migration names mentioned elsewhere in this file are the history of the old single file and no longer exist in the code.
+The data directory also holds `keys/`, the Data Protection key ring. Neither `user-auth.dat` nor `keys/` belongs in version control or in a shared copy of the data folder.
+
+Each context has its own migrations folder under `MTU.Core/Data/Migrations` (`ChartedSpace`, `CoreData`, `Campaign`, `UserAuth`), each starting from a `20261202010000_…Baseline` migration. The core-data baseline seeds the Cover Protection values; nothing else is seeded. Migration names mentioned elsewhere in this file are the history of the old single file and no longer exist in the code.
 
 **Startup.** `MigrateMtuDatabase` runs the legacy migration below when it is due, migrates charted-space.dat and core-data.dat (creating them if needed), and creates a **Default Campaign** when there are no campaign files. Campaign files are migrated when they are first opened.
 
@@ -92,7 +95,7 @@ A campaign owns its Travellers, Patrons and Enemies, Scenes, Starships and saved
 
 **Date.** Shown as `Day-Year` (`1-1105`), in a 365-day year. The ❮❮, ❮, ❯ and ❯❯ buttons step it 7 days or 1 day back or forward (`CampaignService.AdjustDateAsync`), across year ends but never before day 1 of year 1; the dialog sets Day and Year directly. The date sets Traveller ages (see [Careers](#careers)) and dates trade, passenger and freight results (`CampaignDates`).
 
-**Current location.** A search box finds worlds by name, **Use selected world** takes the Galaxy Map's selected world, and **Clear** removes it. It is stored as sector ID and hex. Nothing else reads it yet: Trading and Passengers and Cargo use the world selected on the map.
+**Current location.** A search box finds worlds by name and lists them like the main search dropdown (bold name, System badge, and a muted line with sector, hex and UWP), and picking one also makes it the Galaxy Map's selected world (on the map page it pans to it like a search result; elsewhere the map selects it when next opened, and Trading and Passengers and Cargo use it too). **Use selected world** takes the Galaxy Map's selected world, and **Clear** removes it. It is stored as sector ID and hex. Nothing else reads it yet: Trading and Passengers and Cargo use the world selected on the map.
 
 **Switching and deleting.** `CampaignService.Changed` publishes the active campaign after every save, date step, switch or delete; the campaign pages reload and an open Battlemap from another campaign closes. Delete asks "Delete this campaign and its Travellers?" (**Delete campaign** or **Keep**) and deletes the campaign's file. If it was active, the first remaining campaign by name becomes active. Renaming a campaign renames its file.
 
@@ -457,6 +460,51 @@ Travellers, Patrons and Enemies, Animals and Creatures, Scenes, Cover Protection
 Animals and Creatures previously deleted without asking. For an animal, the dialog warns that animals are shared by every campaign and that deleting one removes its tokens from all of them, which matches `AnimalService.DeleteAsync`. The Cover Protection and Equipment editors no longer have a delete mode; they only add and edit.
 
 This is UI only, with no schema or service changes. No automated check covers it, because Razor markup isn't exercised by the RuntimeChecks, so verify it in the browser.
+
+## Authentication and access
+
+The app is locked to Admins. Everyone else, signed in or not, sees only the sign-in and account pages, an under-construction landing page (`/welcome`), and the privacy (`/privacy`) and terms (`/terms`) pages. Campaign ownership, player access and an audit log aren't built yet; until campaigns belong to users, every Admin sees every campaign.
+
+**Accounts.** ASP.NET Core Identity with its EF Core stores on `user-auth.dat` (`UserAuthDbContext`, `MtuUser : IdentityUser`, roles with `IdentityRole`). The email is the user name (`RequireUniqueEmail`). Passwords are stored only as Identity's salted PBKDF2 hash, at least 12 characters with no character-class rules (`IdentitySettings`). An account can't sign in until its email is confirmed (`RequireConfirmedAccount`). Unlike the other data files it opens read-write, because every sign-in writes to it (failed counts, lockouts, security stamps); `UserAuthDbContext.MigrateIfNeeded` creates or migrates it at startup, leaves an up-to-date file untouched and keeps the rollback journal. Its migrations start from `20261202010000_UserAuthBaseline`. The Identity schema version is left at its default (no passkeys table).
+
+**Pages.** The Identity account pages are adapted from the .NET 10 Blazor template (`Components/Account`): sign in, register, confirm email and resend it, forgot and reset password, lockout, two-factor sign-in with an authenticator code or a recovery code, and the Manage pages (profile, change or set password, change email, external logins, authenticator app 2FA with recovery codes, download personal data as JSON, delete account). The template's passkey pages were left out. Profile adds **Sign out everywhere** (`POST /Account/Manage/SignOutEverywhere`), which changes the security stamp and signs out. These pages are static server-rendered (`[ExcludeFromInteractiveRouting]`), because they set cookies through `HttpContext`; `App.razor` renders every other page with Interactive Server as before (`PageRenderMode`). They use `AccountLayout`, which has no campaign control, search or navigation, so nothing from the GM pages reaches a non-Admin. The bottom of the GM sidebar has **Profile** (its tooltip shows the signed-in email) and **Sign out**, as icon buttons when the sidebar is collapsed.
+
+**External sign-in.** Google, Microsoft and Apple are added only when their keys are configured (`AuthSetup.AddExternalProviders`), and each configured one gets a button on the sign-in and register pages. Facebook was left out (it needs app review and business verification). `ExternalAccounts.FindOrCreateAsync` decides what a sign-in does:
+- A known login signs in to its account.
+- A provider that verifies the email (`ExternalEmail.IsVerified`: Google's `email_verified`, mapped from its userinfo, and Apple's ID-token claim; Microsoft personal accounts don't report it) is merged into the account with that email, or creates a new account with the email already confirmed and no password.
+- If that account's email was never confirmed, the verified owner takes it over clean: its password, other logins and authenticator are removed and its security stamp changes. This stops someone registering an email they don't own and keeping a way in after the owner signs in.
+- Without a verified email the template's form asks for an email, creates an unconfirmed account and sends a confirmation link; it never takes over an existing account (it shows "An account already uses…", and the person links the provider from their profile instead).
+External sign-ins don't bypass an authenticator app (`bypassTwoFactor: false`).
+
+**Admin.** There is one role, `Admin` (`AdminAccess`). `Authentication:AdminEmails` in `appsettings.json` lists the admin emails (Paul's Gmail address). An account gets the role only when it signs in with, or links, Google and Google reports that email as verified, and the email is the account's own (`AdminAccess.ShouldGrant`); the role is added before the sign-in cookie is issued. A password account or another provider never earns it. At startup `PrepareMtuAuthenticationAsync` migrates `user-auth.dat`, creates the role and removes it (with a new security stamp) from any account whose email is no longer listed, and logs a warning when Google or email isn't configured.
+
+**Authorization.** The fallback policy is the Admin policy (authenticated and in the Admin role), so every page, endpoint and the Blazor hub need Admin unless they opt out; a new page is locked by default. `Components/Pages/_Imports.razor` also puts `[Authorize(Policy = "Admin")]` on the GM pages so `AuthorizeRouteView` checks them inside the circuit. Opting out: `[AllowAnonymous]` on the top-level account pages, `Components/Public` (welcome, privacy, terms), `Error.razor`, the static assets (`MapStaticAssets().AllowAnonymous()`, scripts, styles and images only) and the `PerformExternalLogin` and `Logout` endpoints; the Manage pages and endpoints need only a signed-in user. The map API (`/api/map/…`) and the scene and token image endpoints (`/api/scenes/…`, `/api/characters/…`) fall under the fallback and answer 401 or 403 instead of redirecting to the sign-in page. A signed-in non-Admin who opens a GM page goes to `/welcome`, which tells them their account has no access yet.
+
+**Sessions.** The cookie (`MTU.Auth`) is HttpOnly, SameSite=Lax, Secure (except over plain http in Development) and lasts 14 days sliding. Every request rechecks the security stamp at least once a minute (`SecurityStampValidatorOptions`), and an open Blazor circuit revalidates every minute (`IdentityRevalidatingAuthenticationStateProvider`); when it fails, `AuthorizeRouteView` sends the page to sign-in. So changing the password, Sign out everywhere, or losing Admin ends other sessions within a minute.
+
+**Abuse limits.** Five wrong passwords or authenticator codes lock an account for 15 minutes. The global rate limiter (`AccountRateLimits`) allows each client address 10 sign-in posts (sign in, 2FA, recovery code, external sign-in) per 5 minutes and 5 email-sending posts (register, forgot password, resend confirmation, external registration, change email) per 15 minutes, answering 429 beyond that. Other requests aren't limited. Confirmation, reset and email-change links expire after 2 hours (`DataProtectionTokenProviderOptions`); reset and email-change links work once, since using one changes the security stamp they are bound to.
+
+**Transport and keys.** HTTPS redirection and HSTS (outside Development) were already on, and antiforgery protects every form, including the endpoints `SignOutEverywhere` and `DownloadPersonalData`, which take no form fields (`RequireAntiforgeryTokenAttribute`). Forwarded headers are honoured for a reverse proxy on the same machine. Data Protection keys are persisted to `<data directory>/keys` (override with `DataProtection:KeysDirectory`), encrypted with machine DPAPI on Windows, so a restart or redeploy keeps people signed in and emailed links working.
+
+**Email.** `IdentityEmailSender` words the confirmation, reset-link and reset-code emails (`AccountEmails`, text and HTML) and hands them to an `IEmailTransport`: `SmtpEmailTransport` (System.Net.Mail, STARTTLS, typically port 587) when `Email:From` and `Email:Smtp:Host` are set, otherwise `LoggingEmailTransport`, which writes the message and its link to the log as a warning. Any SMTP relay works (Brevo, Mailjet and Resend have free tiers); the sender domain needs SPF and DKIM records or mail lands in spam.
+
+**Configuration and secrets.** Keys and passwords never go in `appsettings.json`. In development use user secrets (`MTUAssistant.csproj` has a `UserSecretsId`), and on the server environment variables, with `__` for `:`:
+
+| Key | Notes |
+|---|---|
+| `Authentication:AdminEmails` | In `appsettings.json` (not secret) |
+| `Authentication:Google:ClientId`, `ClientSecret` | Google Cloud console, OAuth client of type Web application. Redirect URI `https://<host>/signin-google` |
+| `Authentication:Microsoft:ClientId`, `ClientSecret` | Microsoft Entra app registration for personal and work accounts. Redirect URI `https://<host>/signin-microsoft` |
+| `Authentication:Apple:ClientId`, `TeamId`, `KeyId`, `PrivateKey` | Apple Developer account: a Services ID (the ClientId) with Sign in with Apple, return URL `https://<host>/signin-apple`, and a key; `PrivateKey` is the .p8 file's text (newlines may be written `\n`) |
+| `Email:From`, `Email:FromName`, `Email:Smtp:Host`, `Port`, `EnableSsl`, `UserName`, `Password` | Only `Password` is secret |
+| `Site:ContactEmail` | Optional contact shown on the privacy and terms pages |
+| `DataProtection:KeysDirectory` | Optional; defaults to `<data directory>/keys` |
+
+For example: `dotnet user-secrets set "Authentication:Google:ClientId" "<id>" --project MTUAssistant`. Google allows `http://localhost` redirect URIs for testing, so add `https://localhost:7074/signin-google` while developing. Apple needs a real https domain.
+
+**Not built.** Campaign ownership and players, an audit log of sign-ins and admin actions, backups of `user-auth.dat`, and passkeys.
+
+Checks: `MTU.RuntimeChecks/UserAuthChecks.cs` covers `user-auth.dat` (created at the baseline, the model as the app configures it has no unmigrated changes, an up-to-date file left byte-for-byte unchanged with no WAL), who gets Admin (verified Google only, listed email only, the account's own email, case-insensitive, once), revoking it at startup with a new stamp, which providers count as verified, merging external logins (create, find again, merge into a confirmed account keeping its password, take over an unconfirmed one, no merge for Microsoft), the rate-limit buckets, and the account emails and transport choice. The web wiring (cookies, the fallback policy, endpoint opt-outs, page layouts and the circuit check) has no automated check; verify it in the browser.
 
 ## Checks
 

@@ -1,0 +1,215 @@
+﻿@page "/Account/ExternalLogin"
+@attribute [AllowAnonymous]
+
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
+@using System.Text
+@using System.Text.Encodings.Web
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.WebUtilities
+@using Microsoft.Extensions.Options
+@using MTU.Core.Auth
+@using MTU.Core.Data
+@using MTUAssistant.Services
+
+@inject SignInManager<MtuUser> SignInManager
+@inject UserManager<MtuUser> UserManager
+@inject IEmailSender<MtuUser> EmailSender
+@inject NavigationManager NavigationManager
+@inject IdentityRedirectManager RedirectManager
+@inject IOptions<MtuAuthOptions> AuthOptions
+@inject ILogger<ExternalLogin> Logger
+
+<PageTitle>Register</PageTitle>
+
+<StatusMessage Message="@message" />
+<h1>Register</h1>
+<h2 class="h5">Associate your @ProviderDisplayName account.</h2>
+<hr />
+
+<div class="alert alert-info">
+    You've signed in with <strong>@ProviderDisplayName</strong>, but it didn't give us a verified email address.
+    Enter your email address below. We'll send a link to confirm it before you can sign in.
+    If you already have an account with this email, sign in to it instead and link @ProviderDisplayName from your profile.
+</div>
+
+<div class="row">
+    <div class="col-md-6">
+        <EditForm Model="Input" OnValidSubmit="OnValidSubmitAsync" FormName="confirmation" method="post">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="text-danger" role="alert" />
+            <div class="form-floating mb-3">
+                <InputText @bind-Value="Input.Email" id="Input.Email" class="form-control" autocomplete="email" placeholder="Please enter your email." />
+                <label for="Input.Email" class="form-label">Email</label>
+                <ValidationMessage For="() => Input.Email" />
+            </div>
+            <button type="submit" class="w-100 btn btn-lg btn-primary">Register</button>
+        </EditForm>
+    </div>
+</div>
+
+@code {
+    public const string LoginCallbackAction = "LoginCallback";
+
+    private string? message;
+    private ExternalLoginInfo? externalLoginInfo;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm]
+    private InputModel Input { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    private string? RemoteError { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? Action { get; set; }
+
+    private string? ProviderDisplayName => externalLoginInfo?.ProviderDisplayName;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+
+        if (RemoteError is not null)
+        {
+            RedirectManager.RedirectToWithStatus("Account/Login", $"Error from external provider: {RemoteError}", HttpContext);
+            return;
+        }
+
+        var info = await SignInManager.GetExternalLoginInfoAsync();
+        if (info is null)
+        {
+            RedirectManager.RedirectToWithStatus("Account/Login", "Error loading external login information.", HttpContext);
+            return;
+        }
+
+        externalLoginInfo = info;
+
+        if (HttpMethods.IsGet(HttpContext.Request.Method))
+        {
+            if (Action == LoginCallbackAction)
+            {
+                await OnLoginCallbackAsync();
+                return;
+            }
+
+            // We should only reach this page via the login callback, so redirect back to
+            // the login page if we get here some other way.
+            RedirectManager.RedirectTo("Account/Login");
+        }
+    }
+
+    private async Task OnLoginCallbackAsync()
+    {
+        if (externalLoginInfo is null)
+        {
+            RedirectManager.RedirectToWithStatus("Account/Login", "Error loading external login information.", HttpContext);
+            return;
+        }
+
+        // Find the account with this login, or merge it into the account with the same verified
+        // email, or create one. A provider without a verified email falls through to the form.
+        var found = await ExternalAccounts.FindOrCreateAsync(UserManager, externalLoginInfo, externalLoginInfo.Principal);
+        switch (found.Outcome)
+        {
+            case ExternalAccounts.Outcome.NeedsEmail:
+                if (externalLoginInfo.Principal.FindFirstValue(ClaimTypes.Email) is { } email)
+                    Input.Email = email;
+                return;
+            case ExternalAccounts.Outcome.Failed:
+                RedirectManager.RedirectToWithStatus("Account/Login", $"Error: {string.Join(" ", found.Errors)}", HttpContext);
+                return;
+            case ExternalAccounts.Outcome.Linked:
+                Logger.LogInformation("Linked a {LoginProvider} login to an existing account with the same verified email.", externalLoginInfo.LoginProvider);
+                break;
+            case ExternalAccounts.Outcome.Created:
+                Logger.LogInformation("Created an account from a {LoginProvider} login.", externalLoginInfo.LoginProvider);
+                break;
+        }
+
+        // Admin comes only from a Google sign-in whose verified email is in the admin list. It is
+        // added before signing in, so the cookie carries the role.
+        if (await AdminAccess.GrantIfEligibleAsync(UserManager, found.User!, externalLoginInfo.LoginProvider, externalLoginInfo.Principal, AuthOptions.Value.AdminEmails))
+            Logger.LogInformation("Granted the Admin role after a verified {LoginProvider} sign-in.", externalLoginInfo.LoginProvider);
+
+        // An authenticator app, if the account has one, is still asked for.
+        var result = await SignInManager.ExternalLoginSignInAsync(
+            externalLoginInfo.LoginProvider,
+            externalLoginInfo.ProviderKey,
+            isPersistent: false,
+            bypassTwoFactor: false);
+
+        if (result.Succeeded)
+        {
+            Logger.LogInformation("User signed in with {LoginProvider}.", externalLoginInfo.LoginProvider);
+            RedirectManager.RedirectTo(ReturnUrl);
+        }
+        else if (result.RequiresTwoFactor)
+        {
+            RedirectManager.RedirectTo("Account/LoginWith2fa", new() { ["returnUrl"] = ReturnUrl, ["rememberMe"] = false });
+        }
+        else if (result.IsLockedOut)
+        {
+            RedirectManager.RedirectTo("Account/Lockout");
+        }
+        else if (result.IsNotAllowed)
+        {
+            RedirectManager.RedirectToWithStatus("Account/Login", "Error: Confirm your email address before signing in. Use the link in the email we sent you, or ask for a new one below.", HttpContext);
+        }
+        else
+        {
+            RedirectManager.RedirectToWithStatus("Account/Login", "Error: Invalid sign-in attempt.", HttpContext);
+        }
+    }
+
+    private async Task OnValidSubmitAsync()
+    {
+        if (externalLoginInfo is null)
+        {
+            RedirectManager.RedirectToWithStatus("Account/Login", "Error loading external login information during confirmation.", HttpContext);
+            return;
+        }
+
+        // The provider didn't verify an email, so the account needs confirming by link, and it
+        // can't take over an existing account with the same email.
+        var user = new MtuUser { UserName = Input.Email, Email = Input.Email };
+        var result = await UserManager.CreateAsync(user);
+        if (result.Succeeded)
+        {
+            result = await UserManager.AddLoginAsync(user, externalLoginInfo);
+            if (result.Succeeded)
+            {
+                Logger.LogInformation("User created an account using {Name} provider.", externalLoginInfo.LoginProvider);
+
+                var userId = await UserManager.GetUserIdAsync(user);
+                var code = await UserManager.GenerateEmailConfirmationTokenAsync(user);
+                code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(code));
+
+                var callbackUrl = NavigationManager.GetUriWithQueryParameters(
+                    NavigationManager.ToAbsoluteUri("Account/ConfirmEmail").AbsoluteUri,
+                    new Dictionary<string, object?> { ["userId"] = userId, ["code"] = code });
+                await EmailSender.SendConfirmationLinkAsync(user, Input.Email, HtmlEncoder.Default.Encode(callbackUrl));
+
+                RedirectManager.RedirectTo("Account/RegisterConfirmation", new() { ["email"] = Input.Email });
+                return;
+            }
+        }
+
+        if (result.Errors.Any(e => e.Code is "DuplicateUserName" or "DuplicateEmail"))
+            message = $"Error: An account already uses {Input.Email}. Sign in to it, then link {ProviderDisplayName} from your profile.";
+        else
+            message = $"Error: {string.Join(" ", result.Errors.Select(error => error.Description))}";
+    }
+
+    private sealed class InputModel
+    {
+        [Required]
+        [EmailAddress]
+        public string Email { get; set; } = "";
+    }
+}
