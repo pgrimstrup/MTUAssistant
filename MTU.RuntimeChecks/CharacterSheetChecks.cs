@@ -139,9 +139,10 @@ public static class CharacterSheetChecks
         async Task SetState(EncounterSnapshot state)
         {
             var json = JsonSerializer.Serialize(state);
-            await db
-                .Scenes.Where(s => s.Id == scene.Id)
-                .ExecuteUpdateAsync(s => s.SetProperty(x => x.EncounterState, json));
+            using (db.Write())
+                await db
+                    .Scenes.Where(s => s.Id == scene.Id)
+                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.EncounterState, json));
         }
         await SetState(
             new EncounterSnapshot(

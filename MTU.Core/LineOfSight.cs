@@ -46,6 +46,7 @@ public sealed partial class SceneService
     {
         LineOfSight.Validate(metres, "Ambient Light");
         await using var db = files.Open(campaignId);
+        using var writing = db.Write();
         var changed = await db
             .Scenes.Where(s => s.Id == sceneId && s.CampaignId == campaignId)
             .ExecuteUpdateAsync(s => s.SetProperty(s => s.AmbientVisualDistance, metres));

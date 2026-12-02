@@ -64,6 +64,7 @@ public sealed partial class SceneService
                 : JsonSerializer.Serialize(
                     polygons.Select(p => new ScenePolygon([.. p.Points], p.Active))
                 );
+        using var writing = db.Write();
         var changed = await db
             .Scenes.Where(s =>
                 s.Id == sceneId

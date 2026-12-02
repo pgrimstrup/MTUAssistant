@@ -6,7 +6,8 @@ namespace MTU.Core.Data;
 /// <summary>core-data.dat: the campaign-agnostic data every campaign shares, edited more often than
 /// charted space: the Supply Catalog, Cover Protection and animals. Campaign files refer to its
 /// rows by ID without foreign keys, so deletions are cascaded by <see cref="CampaignDatabases"/>.</summary>
-public class CoreDataDbContext(DbContextOptions<CoreDataDbContext> options) : DbContext(options)
+public class CoreDataDbContext(DbContextOptions<CoreDataDbContext> options)
+    : DataFileContext(options)
 {
     public DbSet<EquipmentItem> Equipment => Set<EquipmentItem>();
     public DbSet<CoverProtection> CoverProtections => Set<CoverProtection>();

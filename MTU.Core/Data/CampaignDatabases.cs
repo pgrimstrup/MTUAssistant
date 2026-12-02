@@ -121,7 +121,7 @@ public sealed class CampaignDatabases
             {
                 using (var db = new CampaignDbContext(CampaignDbContext.Options(path)))
                 {
-                    db.Database.Migrate();
+                    db.MigrateIfNeeded();
                     db.Campaigns.Add(
                         new CampaignEntity
                         {
@@ -242,17 +242,24 @@ public sealed class CampaignDatabases
     /// <summary>Removes every campaign's use of a Supply Catalog item that has been deleted from
     /// the core data: the cross-file version of a cascading foreign key.</summary>
     public Task EquipmentDeletedAsync(int equipmentId) =>
-        ForEachAsync(db =>
-            db.CharacterEquipment.Where(e => e.EquipmentId == equipmentId).ExecuteDeleteAsync()
-        );
+        ForEachAsync(async db =>
+        {
+            using (db.Write())
+                await db
+                    .CharacterEquipment.Where(e => e.EquipmentId == equipmentId)
+                    .ExecuteDeleteAsync();
+        });
 
     /// <summary>Removes every campaign's tokens of an animal that has been deleted from the core
     /// data, as a cascading foreign key would.</summary>
     public Task AnimalDeletedAsync(int animalId) =>
-        ForEachAsync(db => db.SceneTokens.Where(t => t.AnimalId == animalId).ExecuteDeleteAsync());
+        ForEachAsync(async db =>
+        {
+            using (db.Write())
+                await db.SceneTokens.Where(t => t.AnimalId == animalId).ExecuteDeleteAsync();
+        });
 
-    /// <summary>Applies the campaign migrations to a file and returns its one campaign, or null
-    /// when the file is not a campaign file.</summary>
+    /// <summary>Reads a file's one campaign, or null when the file is not a campaign file.</summary>
     internal static CampaignEntity? ReadCampaign(string path)
     {
         using var db = new CampaignDbContext(CampaignDbContext.Options(path));
@@ -338,7 +345,7 @@ public sealed class CampaignDatabases
             {
                 if (migrated.Add(path))
                     using (var db = new CampaignDbContext(CampaignDbContext.Options(path)))
-                        db.Database.Migrate();
+                        db.MigrateIfNeeded();
                 if (ReadCampaign(path) is { } campaign)
                     found.Add((path, campaign));
             }
@@ -414,6 +421,7 @@ public sealed class CampaignDatabases
     private static void SetActiveFlag(string path, bool active)
     {
         using var db = new CampaignDbContext(CampaignDbContext.Options(path));
-        db.Campaigns.ExecuteUpdate(s => s.SetProperty(c => c.IsActive, active));
+        using (db.Write())
+            db.Campaigns.ExecuteUpdate(s => s.SetProperty(c => c.IsActive, active));
     }
 }

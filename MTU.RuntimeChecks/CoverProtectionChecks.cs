@@ -107,7 +107,7 @@ public static class CoverProtectionChecks
             "Cover survives encounter JSON persistence"
         );
         await store.DeleteAsync(custom.Id);
-        await db.Database.MigrateAsync();
+        db.MigrateIfNeeded();
         Check(
             !(await store.ListAsync()).Any(c => c.Id == custom.Id)
                 && restored.ActionFor(1).CoverProtection == cover,

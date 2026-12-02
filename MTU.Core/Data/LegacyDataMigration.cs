@@ -61,7 +61,7 @@ public static class LegacyDataMigration
                 using (
                     var db = new ChartedSpaceDbContext(ChartedSpaceDbContext.Options(chartedSpace))
                 )
-                    db.Database.Migrate();
+                    db.MigrateIfNeeded();
                 Copy(
                     chartedSpace,
                     paths.LegacyDatabasePath,
@@ -85,7 +85,7 @@ public static class LegacyDataMigration
                 );
 
                 using (var db = new CoreDataDbContext(CoreDataDbContext.Options(coreData)))
-                    db.Database.Migrate();
+                    db.MigrateIfNeeded();
                 Copy(coreData, paths.LegacyDatabasePath, CopyCoreData);
 
                 // Duplicate campaign names in the old file each get their own file.
@@ -96,7 +96,7 @@ public static class LegacyDataMigration
                     taken[fileName] = null;
                     var path = Path.Combine(stagedCampaigns, fileName);
                     using (var db = new CampaignDbContext(CampaignDbContext.Options(path)))
-                        db.Database.Migrate();
+                        db.MigrateIfNeeded();
                     Copy(path, paths.LegacyDatabasePath, c => CopyCampaign(c, id));
                     CampaignDatabases.ReserveIdRange(path, id);
                     campaigns.Add(path);

@@ -332,9 +332,10 @@ public static class StarshipChecks
             var duplicate = false;
             try
             {
-                await db.Database.ExecuteSqlRawAsync(
-                    "UPDATE Starships SET Equipped = 1 WHERE CampaignId = 1"
-                );
+                using (db.Write())
+                    await db.Database.ExecuteSqlRawAsync(
+                        "UPDATE Starships SET Equipped = 1 WHERE CampaignId = 1"
+                    );
             }
             catch (SqliteException)
             {

@@ -146,9 +146,10 @@ public static class AutomaticMovementChecks
         var token = (await scenes.CombatantsAsync(1, scene.Id)).Single();
         await scenes.PositionCombatantAsync(1, scene.Id, token.Id, 0, 0);
         var snapshot = Fresh().Snapshot();
-        await db.Database.ExecuteSqlRawAsync(
-            "CREATE TRIGGER RejectMoveState BEFORE UPDATE OF EncounterState ON Scenes BEGIN SELECT RAISE(ABORT, 'Simulated save failure'); END;"
-        );
+        using (db.Write())
+            await db.Database.ExecuteSqlRawAsync(
+                "CREATE TRIGGER RejectMoveState BEFORE UPDATE OF EncounterState ON Scenes BEGIN SELECT RAISE(ABORT, 'Simulated save failure'); END;"
+            );
         try
         {
             await scenes.PositionCombatantAsync(1, scene.Id, token.Id, 3, 4, snapshot);
@@ -160,7 +161,8 @@ public static class AutomaticMovementChecks
                 && (await scenes.LoadEncounterAsync(1, scene.Id))!.Active == false,
             "Move and encounter-state updates roll back together on save failure"
         );
-        await db.Database.ExecuteSqlRawAsync("DROP TRIGGER RejectMoveState");
+        using (db.Write())
+            await db.Database.ExecuteSqlRawAsync("DROP TRIGGER RejectMoveState");
         await scenes.PositionCombatantAsync(1, scene.Id, token.Id, 3, 4, snapshot);
         Check(
             (await scenes.CombatantsAsync(1, scene.Id)).Single() is { Column: 3, Row: 4 }

@@ -38,7 +38,7 @@ public sealed partial class SceneService
     private async Task AssignTravellersAsync(int campaignId, int sceneId, int? characterId)
     {
         await using var db = files.Open(campaignId);
-        await using var transaction = await db.Database.BeginTransactionAsync();
+        await using var transaction = await db.BeginWriteTransactionAsync();
         await RequireScene(db, campaignId, sceneId);
         var targetJson = await db
             .Scenes.Where(s => s.Id == sceneId && s.CampaignId == campaignId)

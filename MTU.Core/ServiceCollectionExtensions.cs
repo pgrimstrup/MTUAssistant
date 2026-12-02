@@ -64,8 +64,8 @@ public static class ServiceCollectionExtensions
         LegacyDataMigration.Run(paths);
         using (var scope = services.CreateScope())
         {
-            scope.ServiceProvider.GetRequiredService<ChartedSpaceDbContext>().Database.Migrate();
-            scope.ServiceProvider.GetRequiredService<CoreDataDbContext>().Database.Migrate();
+            scope.ServiceProvider.GetRequiredService<ChartedSpaceDbContext>().MigrateIfNeeded();
+            scope.ServiceProvider.GetRequiredService<CoreDataDbContext>().MigrateIfNeeded();
         }
         var campaigns = services.GetRequiredService<CampaignDatabases>();
         if (campaigns.List().Count == 0)

@@ -6,7 +6,7 @@ namespace MTU.Core.Data;
 /// <summary>charted-space.dat: the sector data collected from Traveller Map. It is shared by every
 /// campaign and only changes when the sector data is refreshed.</summary>
 public class ChartedSpaceDbContext(DbContextOptions<ChartedSpaceDbContext> options)
-    : DbContext(options)
+    : DataFileContext(options)
 {
     public DbSet<SectorRefreshState> SectorRefreshState => Set<SectorRefreshState>();
     public DbSet<SectorEntity> Sectors => Set<SectorEntity>();

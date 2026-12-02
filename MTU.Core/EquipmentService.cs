@@ -175,7 +175,7 @@ public sealed class EquipmentService(CoreDataDbContext db, CampaignDatabases fil
     /// in every campaign.</summary>
     public async Task DeleteAsync(int equipmentId)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync();
+        await using var transaction = await db.BeginWriteTransactionAsync();
         var entity = await db.Equipment.SingleAsync(e => e.Id == equipmentId);
         db.Equipment.Remove(entity);
         await db.SaveChangesAsync();

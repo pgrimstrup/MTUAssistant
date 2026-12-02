@@ -189,7 +189,7 @@ public sealed partial class SceneService
             InstanceNumber = number,
             Name = name,
         };
-        await using var transaction = await db.Database.BeginTransactionAsync();
+        await using var transaction = await db.BeginWriteTransactionAsync();
         db.SceneTokens.Add(token);
         await db.SaveChangesAsync();
         await NormalizeInstanceNames(db, sceneId, characterId, animalId, name, addedId: token.Id);
@@ -492,6 +492,7 @@ public sealed partial class SceneService
                 "Grid size must be positive. Choose a colour, a positive line width no larger than a square, and opacity from 0 to 100%."
             );
         // Avoid loading/replacing the large image or changing its revision/camera key.
+        using var writing = db.Write();
         var changed = await db
             .Scenes.Where(s => s.Id == sceneId && s.CampaignId == campaignId)
             .ExecuteUpdateAsync(s =>

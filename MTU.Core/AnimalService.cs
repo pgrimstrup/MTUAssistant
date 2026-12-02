@@ -195,7 +195,7 @@ public sealed class AnimalService(CoreDataDbContext db, CampaignDatabases campai
                 != skills.Length
         )
             throw new ArgumentException("Skills must have distinct names and nonnegative ranks.");
-        await using var tx = await db.Database.BeginTransactionAsync();
+        await using var tx = await db.BeginWriteTransactionAsync();
         AnimalEntity entity;
         if (animal.Id == 0)
         {
@@ -273,7 +273,7 @@ public sealed class AnimalService(CoreDataDbContext db, CampaignDatabases campai
             )
                 throw new ArgumentException("Enter valid attack damage.");
         }
-        await using var tx = await db.Database.BeginTransactionAsync();
+        await using var tx = await db.BeginWriteTransactionAsync();
         var animal =
             await db.Animals.SingleOrDefaultAsync(a => a.Id == animalId)
             ?? throw new ArgumentException("Choose an existing animal.");
@@ -342,7 +342,7 @@ public sealed class AnimalService(CoreDataDbContext db, CampaignDatabases campai
     /// <summary>Deletes an animal from the core data and its tokens from every campaign.</summary>
     public async Task DeleteAsync(int animalId)
     {
-        await using var tx = await db.Database.BeginTransactionAsync();
+        await using var tx = await db.BeginWriteTransactionAsync();
         var animal =
             await db.Animals.SingleOrDefaultAsync(a => a.Id == animalId)
             ?? throw new ArgumentException("Choose an existing animal.");

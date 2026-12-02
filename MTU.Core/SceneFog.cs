@@ -25,6 +25,7 @@ public sealed partial class SceneService
     public async Task SetFogEnabledAsync(int campaignId, int sceneId, bool enabled)
     {
         await using var db = files.Open(campaignId);
+        using var writing = db.Write();
         var changed = await db
             .Scenes.Where(s => s.Id == sceneId && s.CampaignId == campaignId)
             .ExecuteUpdateAsync(s => s.SetProperty(s => s.FogEnabled, enabled));
@@ -66,6 +67,7 @@ public sealed partial class SceneService
         var json = JsonSerializer.Serialize(
             cells.Distinct().OrderBy(c => c.Row).ThenBy(c => c.Column)
         );
+        using var writing = db.Write();
         var changed = await db
             .Scenes.Where(s =>
                 s.Id == sceneId

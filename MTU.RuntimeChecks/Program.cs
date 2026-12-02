@@ -1711,13 +1711,14 @@ Check(
     var rangeDb = rangeData.Campaign(1);
     var rangeCore = rangeData.Core;
     // Insert with SQL so that the stored text values are converted as they are read.
-    await rangeCore.Database.ExecuteSqlRawAsync(
-        """
-        INSERT INTO Equipment (Id, Kind, Name, Protection, Tl, Rad, Kg, Cost, RequiredSkill, Range, Damage, Magazine, MagCost, Traits, Notes)
-            VALUES (1, 1, 'Test rifle', 0, 7, 0, '4.5', '500', '', 150.5, '3D', '20', '10', 'Auto 2', 'Keep these notes'),
-                   (2, 0, 'Test armour', 8, 10, 5, '2.5', '100', 'Vacc Suit 0', 0, '', '', '0', '', 'Keep armour notes');
-        """
-    );
+    using (rangeCore.Write())
+        await rangeCore.Database.ExecuteSqlRawAsync(
+            """
+            INSERT INTO Equipment (Id, Kind, Name, Protection, Tl, Rad, Kg, Cost, RequiredSkill, Range, Damage, Magazine, MagCost, Traits, Notes)
+                VALUES (1, 1, 'Test rifle', 0, 7, 0, '4.5', '500', '', 150.5, '3D', '20', '10', 'Auto 2', 'Keep these notes'),
+                       (2, 0, 'Test armour', 8, 10, 5, '2.5', '100', 'Vacc Suit 0', 0, '', '', '0', '', 'Keep armour notes');
+            """
+        );
     rangeDb.Characters.Add(
         new CharacterEntity
         {
@@ -1842,12 +1843,13 @@ Check(
     await variantStore.SaveAsync(highTechArmour);
     try
     {
-        await rangeCore.Database.ExecuteSqlRawAsync(
-            """
-            INSERT INTO Equipment (Kind, Name, Protection, Tl, Rad, Kg, Cost, RequiredSkill, Range, Damage, Magazine, MagCost, Traits, Notes)
-            SELECT Kind, Name, Protection, Tl, Rad, Kg, Cost, RequiredSkill, Range, Damage, Magazine, MagCost, Traits, Notes FROM Equipment WHERE Id = 2;
-            """
-        );
+        using (rangeCore.Write())
+            await rangeCore.Database.ExecuteSqlRawAsync(
+                """
+                INSERT INTO Equipment (Kind, Name, Protection, Tl, Rad, Kg, Cost, RequiredSkill, Range, Damage, Magazine, MagCost, Traits, Notes)
+                SELECT Kind, Name, Protection, Tl, Rad, Kg, Cost, RequiredSkill, Range, Damage, Magazine, MagCost, Traits, Notes FROM Equipment WHERE Id = 2;
+                """
+            );
         throw new Exception("Database accepted duplicate equipment variant");
     }
     catch (SqliteException ex) when (ex.SqliteErrorCode == 19) { }
@@ -2387,12 +2389,13 @@ Check(
             && importedStats.Milieus.SequenceEqual(new[] { "M1105" }),
         "Sector data statistics count all imported metadata and systems"
     );
-    await db.Systems.ExecuteUpdateAsync(setters =>
-        setters
-            .SetProperty(s => s.Uwp, "A000800-0")
-            .SetProperty(s => s.Pbg, "500")
-            .SetProperty(s => s.A, "SwCf")
-    );
+    using (db.Write())
+        await db.Systems.ExecuteUpdateAsync(setters =>
+            setters
+                .SetProperty(s => s.Uwp, "A000800-0")
+                .SetProperty(s => s.Pbg, "500")
+                .SetProperty(s => s.A, "SwCf")
+        );
     var persistedPopulation = (await sectorData.GetStatisticsAsync()).PopulationByMilieu.Single();
     Check(
         persistedPopulation.TotalPopulation == 500_000_000m

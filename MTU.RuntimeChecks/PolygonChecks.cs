@@ -223,8 +223,9 @@ public static class PolygonChecks
                 "Existing scenes start with no polygons"
             );
             // The JSON is passed as a parameter because raw SQL treats braces as placeholders.
-            await data.Campaign(1)
-                .Database.ExecuteSqlRawAsync(
+            var polygonDb = data.Campaign(1);
+            using (polygonDb.Write())
+                await polygonDb.Database.ExecuteSqlRawAsync(
                     "UPDATE Scenes SET PolygonState = {0} WHERE Id = {1};",
                     """[{"Points":[{"X":0,"Y":0},{"X":2,"Y":0},{"X":1,"Y":1}]}]""",
                     scene.Id

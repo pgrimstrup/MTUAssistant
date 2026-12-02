@@ -23,7 +23,7 @@ public class SectorImporter(ChartedSpaceDbContext db)
         CancellationToken cancellationToken = default
     )
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await db.BeginWriteTransactionAsync(cancellationToken);
 
         var sector = await db.Sectors.FirstOrDefaultAsync(
             s => s.Milieu == summary.Milieu && s.X == summary.X && s.Y == summary.Y,

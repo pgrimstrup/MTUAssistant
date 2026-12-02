@@ -7,7 +7,8 @@ namespace MTU.Core.Data;
 /// Campaigns row, and every other row belongs to that campaign. Rows that refer to shared data
 /// (equipment, animals, sectors) keep the shared ID without a foreign key, since SQLite cannot
 /// enforce keys across files. Open one with <see cref="CampaignDatabases.Open"/>.</summary>
-public class CampaignDbContext(DbContextOptions<CampaignDbContext> options) : DbContext(options)
+public class CampaignDbContext(DbContextOptions<CampaignDbContext> options)
+    : DataFileContext(options)
 {
     public DbSet<CampaignEntity> Campaigns => Set<CampaignEntity>();
     public DbSet<SceneEntity> Scenes => Set<SceneEntity>();

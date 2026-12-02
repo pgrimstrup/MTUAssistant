@@ -45,8 +45,8 @@ public sealed class TestData : IAsyncDisposable
         var services = new ServiceCollection();
         services.AddMtuDatabase(paths);
         var data = new TestData(directory, services.BuildServiceProvider());
-        await data.Core.Database.MigrateAsync();
-        await data.ChartedSpace.Database.MigrateAsync();
+        data.Core.MigrateIfNeeded();
+        data.ChartedSpace.MigrateIfNeeded();
         foreach (var name in campaigns)
             data.Files.Create(name);
         return data;

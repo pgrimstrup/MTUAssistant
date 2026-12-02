@@ -24,6 +24,7 @@ public sealed partial class SceneService
         await using var db = files.Open(campaignId);
         var json = JsonSerializer.Serialize(state);
         // Keep combat state independent of image revisions, grid changes and token movement.
+        using var writing = db.Write();
         var changed = await db
             .Scenes.Where(s => s.Id == sceneId && s.CampaignId == campaignId)
             .ExecuteUpdateAsync(s => s.SetProperty(s => s.EncounterState, json));

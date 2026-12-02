@@ -143,7 +143,7 @@ public sealed class StarshipService(CampaignDatabases files)
             throw new ArgumentException("The selected campaign no longer exists.");
         await using var db = files.Open(ship.CampaignId);
 
-        await using var transaction = await db.Database.BeginTransactionAsync();
+        await using var transaction = await db.BeginWriteTransactionAsync();
         StarshipEntity entity;
         if (ship.Id == 0)
         {
@@ -197,7 +197,7 @@ public sealed class StarshipService(CampaignDatabases files)
         if (files.Find(campaignId) is null)
             throw new ArgumentException("This starship is not in the current campaign.");
         await using var db = files.Open(campaignId);
-        await using var transaction = await db.Database.BeginTransactionAsync();
+        await using var transaction = await db.BeginWriteTransactionAsync();
         if (!await db.Starships.AnyAsync(s => s.Id == id && s.CampaignId == campaignId))
             throw new ArgumentException("This starship is not in the current campaign.");
         // Unequip first: only one ship per campaign may be equipped at any moment.
@@ -218,6 +218,7 @@ public sealed class StarshipService(CampaignDatabases files)
         if (files.Find(campaignId) is null)
             throw new ArgumentException("This starship is not in the current campaign.");
         await using var db = files.Open(campaignId);
+        using var writing = db.Write();
         if (
             await db
                 .Starships.Where(s => s.Id == id && s.CampaignId == campaignId)

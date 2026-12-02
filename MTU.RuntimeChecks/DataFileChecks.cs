@@ -20,9 +20,10 @@ public static class DataFileChecks
         await CampaignFilesAsync();
         await DefaultCampaignAsync();
         await LegacyMigrationAsync();
+        await ReadOnlyFilesAsync();
         await FailedLegacyMigrationAsync();
         Console.WriteLine(
-            "Data file names, campaign files, ID ranges, the default campaign and the legacy mtu.dat migration and rollback passed."
+            "Data file names, campaign files, ID ranges, the default campaign, the legacy mtu.dat migration and rollback, and read-only access passed."
         );
     }
 
@@ -364,6 +365,168 @@ public static class DataFileChecks
             Delete(directory);
         }
     }
+
+    /// <summary>Files are opened read-only unless something is written, so starting up and
+    /// reading leave every file byte for byte as it was.</summary>
+    private static async Task ReadOnlyFilesAsync()
+    {
+        var directory = TempDirectory();
+        try
+        {
+            var paths = new MtuDataPaths(directory, Path.Combine(directory, "none", "mtu.dat"));
+            int campaignId;
+            await using (var provider = Services(paths))
+            {
+                provider.MigrateMtuDatabase();
+                campaignId = provider.GetRequiredService<CampaignDatabases>().List().Single().Id;
+                using var scope = provider.CreateScope();
+                await scope
+                    .ServiceProvider.GetRequiredService<CharacterService>()
+                    .SaveAsync(new Character(0, campaignId, "", "Reader", "", "777777", 0));
+            }
+            SqliteConnection.ClearAllPools();
+            Check(
+                Directory.EnumerateFiles(directory, "*.dat", SearchOption.AllDirectories).Count()
+                    == 3
+                    && Directory
+                        .EnumerateFiles(directory, "*.dat", SearchOption.AllDirectories)
+                        .All(f => !DataFileContext.UsesWriteAheadLog(f)),
+                "Data files use the rollback journal, not write-ahead logging"
+            );
+
+            var before = Snapshot(directory);
+            await using (var provider = Services(paths))
+            {
+                // A restart, then a read of everything.
+                provider.MigrateMtuDatabase();
+                using var scope = provider.CreateScope();
+                var services = scope.ServiceProvider;
+                Check(
+                    (await services.GetRequiredService<CampaignService>().ListAsync()).Count == 1
+                        && (
+                            await services
+                                .GetRequiredService<CharacterService>()
+                                .ListAsync(campaignId)
+                        )
+                            .Single()
+                            .Name == "Reader"
+                        && (
+                            await services.GetRequiredService<SceneService>().ListAsync(campaignId)
+                        ).Count == 0
+                        && (
+                            await services
+                                .GetRequiredService<StarshipService>()
+                                .ListAsync(campaignId)
+                        ).Count == 0
+                        && (await services.GetRequiredService<EquipmentService>().ListAsync()).Count
+                            == 0
+                        && (
+                            await services.GetRequiredService<CoverProtectionService>().ListAsync()
+                        ).Count == 21
+                        && (await services.GetRequiredService<AnimalService>().ListAsync()).Count
+                            == 0
+                        && await services
+                            .GetRequiredService<ChartedSpaceDbContext>()
+                            .Sectors.CountAsync() == 0,
+                    "Every file can be read through its read-only connection"
+                );
+                await using var db = provider
+                    .GetRequiredService<CampaignDatabases>()
+                    .Open(campaignId);
+                Check(
+                    await RefusedAsync(db),
+                    "A write outside a write scope is refused by the read-only connection"
+                );
+            }
+            SqliteConnection.ClearAllPools();
+            var after = Snapshot(directory);
+            Check(
+                after.Count == before.Count
+                    && before.All(f =>
+                        after.TryGetValue(f.Key, out var bytes) && bytes.SequenceEqual(f.Value)
+                    ),
+                "Starting up and reading leave every data file unchanged, with no journal files beside them"
+            );
+
+            // Writing still works, and the context goes back to reading read-only.
+            await using (var provider = Services(paths))
+            {
+                await using var db = provider
+                    .GetRequiredService<CampaignDatabases>()
+                    .Open(campaignId);
+                var campaign = await db.Campaigns.SingleAsync();
+                campaign.Day = 3;
+                await db.SaveChangesAsync();
+                Check(
+                    !db.IsWriting && await RefusedAsync(db),
+                    "After saving, a context reads through a read-only connection again"
+                );
+                await using (var transaction = await db.BeginWriteTransactionAsync())
+                {
+                    await db.Database.ExecuteSqlRawAsync("UPDATE Campaigns SET Day = 4");
+                    await transaction.CommitAsync();
+                }
+                Check(
+                    !db.IsWriting
+                        && await RefusedAsync(db)
+                        && (await db.Campaigns.AsNoTracking().SingleAsync()).Day == 4,
+                    "A write transaction writes, then the context reads read-only again"
+                );
+            }
+
+            // A file left in write-ahead-log mode, as an earlier build created them, is switched
+            // to the rollback journal at startup.
+            SqliteConnection.ClearAllPools();
+            using (
+                var connection = new SqliteConnection(
+                    MtuDataPaths.ConnectionString(paths.CoreDataPath)
+                )
+            )
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = "PRAGMA journal_mode = WAL;";
+                command.ExecuteNonQuery();
+            }
+            SqliteConnection.ClearAllPools();
+            Check(
+                DataFileContext.UsesWriteAheadLog(paths.CoreDataPath),
+                "The test file is in WAL mode"
+            );
+            await using (var provider = Services(paths))
+                provider.MigrateMtuDatabase();
+            SqliteConnection.ClearAllPools();
+            Check(
+                !DataFileContext.UsesWriteAheadLog(paths.CoreDataPath)
+                    && !File.Exists(paths.CoreDataPath + "-wal")
+                    && !File.Exists(paths.CoreDataPath + "-shm"),
+                "A file in write-ahead-log mode is switched to the rollback journal at startup"
+            );
+        }
+        finally
+        {
+            Delete(directory);
+        }
+    }
+
+    private static async Task<bool> RefusedAsync(CampaignDbContext db)
+    {
+        try
+        {
+            await db.Database.ExecuteSqlRawAsync("UPDATE Campaigns SET Day = Day");
+            return false;
+        }
+        catch (SqliteException ex) when (ex.SqliteErrorCode == 8)
+        {
+            // SQLITE_READONLY
+            return true;
+        }
+    }
+
+    private static Dictionary<string, byte[]> Snapshot(string directory) =>
+        Directory
+            .EnumerateFiles(directory, "*", SearchOption.AllDirectories)
+            .ToDictionary(f => f, File.ReadAllBytes);
 
     private static async Task FailedLegacyMigrationAsync()
     {
