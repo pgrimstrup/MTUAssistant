@@ -23,7 +23,7 @@ export class DescriptionDialog {
         const dialog = this.dialog = make('dialog',null,'combat-description-dialog');
         dialog.setAttribute('aria-label', data.name);
         const header = make('header',null,'combat-description-header');
-        if (data.hasTokenImage) { const image=make('img',null,'combat-description-token'); image.src='api/characters/'+data.campaignId+'/'+data.characterId+'/token'; image.alt=data.name+' token'; header.append(image); }
+        if (data.hasTokenImage) { const image=make('img',null,'combat-description-token'); image.src='api/scenes/'+data.campaignId+'/tokens/'+data.id+'/image'; image.alt=data.name+' token'; header.append(image); }
         else header.append(make('span',data.name.split(/\s+/).slice(0,2).map(w=>w[0]??'').join('').toUpperCase(),'combat-description-token'));
         header.append(make('h2',data.name));
         const close = () => { this.dispose(); this.onClose?.(); };

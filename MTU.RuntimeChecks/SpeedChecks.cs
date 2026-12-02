@@ -90,23 +90,32 @@ public static class SpeedChecks
             restored.ActionFor(1).MovementDiameter == 1.5,
             "Zero Speed only covers the occupied grid cell"
         );
-        using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        var options = new DbContextOptionsBuilder<MtuDbContext>().UseSqlite(connection).Options;
-        using var db = new MtuDbContext(options);
-        await db.GetService<IMigrator>().MigrateAsync("20261105034204_InjuryTolerance");
-        db.Campaigns.Add(new CampaignEntity { Id = 1, Name = "Speed" });
-        await db.SaveChangesAsync();
-        await db.Database.ExecuteSqlRawAsync(
-            "INSERT INTO Characters (Id, CampaignId, Name, PlayerName, Race, Upp, TermsServed, HighestNavalRank, HighestScoutRank, NaturalDr, Inactive, IsNpc) VALUES (1,1,'Existing traveller','','','777777','0',0,0,0,0,0),(2,1,'Existing NPC','','','777777','0',0,0,0,0,1)"
+        await using var data = await TestData.CreateAsync("Speed");
+        var db = data.Campaign(1);
+        db.Characters.AddRange(
+            new CharacterEntity
+            {
+                Id = 1,
+                CampaignId = 1,
+                Name = "Existing traveller",
+                Upp = "777777",
+            },
+            new CharacterEntity
+            {
+                Id = 2,
+                CampaignId = 1,
+                Name = "Existing NPC",
+                Upp = "777777",
+                IsNpc = true,
+            }
         );
-        await db.Database.MigrateAsync();
+        await db.SaveChangesAsync();
         Check(
             await db.Characters.AllAsync(c => c.Speed == 6),
-            "Migration defaults every existing Traveller and NPC to Speed 6"
+            "Every Traveller and NPC defaults to Speed 6"
         );
-        var characters = new CharacterService(db);
-        var npcs = new NpcService(db, characters);
+        var characters = data.Get<CharacterService>();
+        var npcs = data.Get<NpcService>();
         var traveller = (await characters.ListAsync(1)).Single();
         await characters.SaveAsync(traveller with { Speed = 9 });
         await npcs.SaveAsync(
@@ -117,12 +126,7 @@ public static class SpeedChecks
             (await characters.ListAsync(1)).Single().Speed == 9 && npc.Character.Speed == 4,
             "Traveller/NPC services persist editable integer Speed"
         );
-        var services = new ServiceCollection();
-        services.AddDbContext<MtuDbContext>(o => o.UseSqlite(connection));
-        services.AddScoped<SceneService>();
-        using var provider = services.BuildServiceProvider();
-        using var scope = provider.CreateScope();
-        var scenes = scope.ServiceProvider.GetRequiredService<SceneService>();
+        var scenes = data.Get<SceneService>();
         var scene = await scenes.SaveAsync(
             new SceneInput { CampaignId = 1, Name = "Speed scene" },
             SceneImageChecks.Png(16, 16)

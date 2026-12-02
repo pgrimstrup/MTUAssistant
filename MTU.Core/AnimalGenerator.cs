@@ -55,11 +55,7 @@ public static class AnimalGenerator
         "Reducer",
     ];
 
-    public static Animal Generate(
-        int campaignId,
-        AnimalArchetype archetype,
-        Func<int, int>? choose = null
-    )
+    public static Animal Generate(AnimalArchetype archetype, Func<int, int>? choose = null)
     {
         if (!Enum.IsDefined(archetype))
             throw new ArgumentException("Choose an animal archetype.");
@@ -83,25 +79,17 @@ public static class AnimalGenerator
         };
         var behaviour = behaviours[choose(behaviours.Length)];
         var (speed, skills) = Profile(behaviour);
-        var character = new Character(
-            0,
-            campaignId,
-            "",
-            size.Name,
-            "Animal",
-            "",
-            0,
-            Skills: skills,
-            Speed: speed
-        );
         return new Animal(
-            character,
+            0,
+            size.Name,
             hits,
             type,
             behaviour,
             size.Traits,
             [new NaturalAttack("Charge", size.Damage)],
-            InitialDescription(behaviour)
+            InitialDescription(behaviour),
+            speed,
+            Skills: skills
         );
     }
 

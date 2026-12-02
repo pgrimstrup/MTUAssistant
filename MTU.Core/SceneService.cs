@@ -38,22 +38,18 @@ public sealed record SceneImage(byte[] Bytes, string ContentType);
 
 public sealed record SceneCharacter(int CharacterId, string Name, bool IsNpc, bool HasTokenImage);
 
-public sealed partial class SceneService(IServiceScopeFactory scopes)
+/// <summary>Scenes, their tokens and encounters. Each call opens the campaign's own data file;
+/// animal details come from the shared core data.</summary>
+public sealed partial class SceneService(IServiceScopeFactory scopes, CampaignDatabases files)
 {
     public const int MaxImageDimension = SceneImageInfo.MaxDimension;
 
     public async Task<IReadOnlyList<SceneCharacter>> CharactersAsync(int campaignId)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await using var db = files.Open(campaignId);
         return await db
             .Characters.AsNoTracking()
-            .Where(c =>
-                (
-                    c.CampaignId == campaignId
-                    || db.Animals.Any(a => a.CharacterId == c.Id && a.Shared)
-                )
-            )
+            .Where(c => c.CampaignId == campaignId)
             .OrderBy(c => c.IsNpc)
             .ThenBy(c => c.Name)
             .ThenBy(c => c.Id)
@@ -63,28 +59,60 @@ public sealed partial class SceneService(IServiceScopeFactory scopes)
 
     public async Task<SceneImage?> TokenImageAsync(int campaignId, int characterId)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        if (files.Find(campaignId) is null)
+            return null;
+        await using var db = files.Open(campaignId);
         var bytes = await db
             .Characters.AsNoTracking()
-            .Where(c =>
-                c.Id == characterId
-                && (
-                    c.CampaignId == campaignId
-                    || db.Animals.Any(a => a.CharacterId == c.Id && a.Shared)
-                )
-            )
+            .Where(c => c.Id == characterId && c.CampaignId == campaignId)
             .Select(c => c.TokenImage)
             .SingleOrDefaultAsync();
-        return bytes is not null && CharacterToken.ContentType(bytes) is { } type
+        return TokenImage(bytes);
+    }
+
+    /// <summary>The token image of a shared animal.</summary>
+    public async Task<SceneImage?> AnimalTokenImageAsync(int animalId)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var core = scope.ServiceProvider.GetRequiredService<CoreDataDbContext>();
+        return TokenImage(
+            await core
+                .Animals.AsNoTracking()
+                .Where(a => a.Id == animalId)
+                .Select(a => a.TokenImage)
+                .SingleOrDefaultAsync()
+        );
+    }
+
+    /// <summary>The image of a scene token: its character's or its animal's token image.</summary>
+    public async Task<SceneImage?> SceneTokenImageAsync(int campaignId, int tokenId)
+    {
+        if (files.Find(campaignId) is null)
+            return null;
+        await using var db = files.Open(campaignId);
+        var token = await db
+            .SceneTokens.AsNoTracking()
+            .Where(t => t.Id == tokenId && t.Scene.CampaignId == campaignId)
+            .Select(t => new { t.CharacterId, t.AnimalId })
+            .SingleOrDefaultAsync();
+        return token switch
+        {
+            { AnimalId: { } animalId } => await AnimalTokenImageAsync(animalId),
+            { CharacterId: { } characterId } => await TokenImageAsync(campaignId, characterId),
+            _ => null,
+        };
+    }
+
+    private static SceneImage? TokenImage(byte[]? bytes) =>
+        bytes is not null && CharacterToken.ContentType(bytes) is { } type
             ? new SceneImage(bytes, type)
             : null;
-    }
 
     public async Task<IReadOnlyList<SceneSummary>> ListAsync(int campaignId)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        if (files.Find(campaignId) is null)
+            return [];
+        await using var db = files.Open(campaignId);
         return await db
             .Scenes.AsNoTracking()
             .Where(s => s.CampaignId == campaignId)
@@ -102,9 +130,9 @@ public sealed partial class SceneService(IServiceScopeFactory scopes)
                 s.Image.Length,
                 db.SceneTokens.Any(t =>
                     t.SceneId == s.Id
+                    && t.Character != null
                     && t.Character.CampaignId == campaignId
                     && !t.Character.IsNpc
-                    && !t.Character.IsAnimal
                     && !t.Character.Inactive
                 ),
                 s.AmbientVisualDistance
@@ -117,8 +145,9 @@ public sealed partial class SceneService(IServiceScopeFactory scopes)
 
     public async Task<SceneImage?> ImageAsync(int campaignId, int id)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        if (files.Find(campaignId) is null)
+            return null;
+        await using var db = files.Open(campaignId);
         return await db
             .Scenes.AsNoTracking()
             .Where(s => s.Id == id && s.CampaignId == campaignId)
@@ -152,10 +181,9 @@ public sealed partial class SceneService(IServiceScopeFactory scopes)
         }
         if (input.Id == 0 && image is null)
             throw new ArgumentException("Choose a background image.");
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
-        if (!await db.Campaigns.AnyAsync(c => c.Id == input.CampaignId))
+        if (files.Find(input.CampaignId) is null)
             throw new ArgumentException("Select an existing campaign.");
+        await using var db = files.Open(input.CampaignId);
         var entity =
             input.Id == 0
                 ? new SceneEntity { CampaignId = input.CampaignId }
@@ -196,9 +224,9 @@ public sealed partial class SceneService(IServiceScopeFactory scopes)
             entity.Image.Length,
             await db.SceneTokens.AnyAsync(t =>
                 t.SceneId == entity.Id
+                && t.Character != null
                 && t.Character.CampaignId == entity.CampaignId
                 && !t.Character.IsNpc
-                && !t.Character.IsAnimal
                 && !t.Character.Inactive
             ),
             entity.AmbientVisualDistance
@@ -207,8 +235,7 @@ public sealed partial class SceneService(IServiceScopeFactory scopes)
 
     public async Task DeleteAsync(int campaignId, int id)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await using var db = files.Open(campaignId);
         var scene =
             await db.Scenes.SingleOrDefaultAsync(s => s.Id == id && s.CampaignId == campaignId)
             ?? throw new ArgumentException("This scene is not in the selected campaign.");

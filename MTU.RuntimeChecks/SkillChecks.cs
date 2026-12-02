@@ -171,14 +171,8 @@ public static class SkillChecks
         await ArmourRequirementStorageAsync();
         static async Task ArmourRequirementStorageAsync()
         {
-            using var armourConnection = new SqliteConnection("Data Source=:memory:");
-            await armourConnection.OpenAsync();
-            var armourOptions = new DbContextOptionsBuilder<MtuDbContext>()
-                .UseSqlite(armourConnection)
-                .Options;
-            await using var armourDb = new MtuDbContext(armourOptions);
-            await armourDb.Database.EnsureCreatedAsync();
-            var equipment = new EquipmentService(armourDb);
+            await using var armourData = await TestData.CreateAsync();
+            var equipment = armourData.Get<EquipmentService>();
             async Task<string?> Saved(string name, string? required) =>
                 (
                     await equipment.SaveAsync(
@@ -245,16 +239,8 @@ public static class SkillChecks
             !EquipmentSkillRules.LacksEquippedWeaponSkill([], ranged),
             "Unequipped weapons have no skill warning"
         );
-        using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        var services = new ServiceCollection();
-        services.AddDbContext<MtuDbContext>(o => o.UseSqlite(connection));
-        services.AddScoped<SceneService>();
-        using var provider = services.BuildServiceProvider();
-        using var scope = provider.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
-        await db.Database.EnsureCreatedAsync();
-        db.Campaigns.Add(new CampaignEntity { Id = 1, Name = "Skills" });
+        await using var data = await TestData.CreateAsync("Skills");
+        var db = data.Campaign(1);
         db.Characters.AddRange(
             new CharacterEntity
             {
@@ -291,7 +277,7 @@ public static class SkillChecks
             }
         );
         await db.SaveChangesAsync();
-        var store = new CharacterService(db);
+        var store = data.Get<CharacterService>();
         async Task Reject(string name, int rank)
         {
             try
@@ -315,7 +301,7 @@ public static class SkillChecks
         await store.SaveSkillAsync(1, Skill("Gun Combat (Slug)", 2));
         await store.SaveSkillAsync(1, Skill("Broker", 5));
         await store.SaveSkillAsync(1, Skill("Jack-of-All-Trades", 3));
-        var scenes = scope.ServiceProvider.GetRequiredService<SceneService>();
+        var scenes = data.Get<SceneService>();
         var token = await scenes.AddNpcInstanceAsync(1, 1, 2);
         Check(token.MilitaryTactics == 0, "NPC insertion applies other-specialization fallback");
         var placed = await scenes.PositionCombatantAsync(1, 1, token.Id, 2, 3);

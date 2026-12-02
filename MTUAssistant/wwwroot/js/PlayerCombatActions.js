@@ -21,7 +21,7 @@ export function renderPlayerActions(host,state,doc = globalThis.document) {
     const fallback=()=>add(frame,'span',tokenInitials(summary.name),'initials');
     if (summary.hasTokenImage) {
         const image=add(frame,'img'); image.alt='';
-        image.src=new URL(`api/characters/${state.scene.campaignId}/${summary.characterId}/token`,doc.baseURI).href;
+        image.src=new URL(`api/scenes/${state.scene.campaignId}/tokens/${summary.id}/image`,doc.baseURI).href;
         image.onerror=()=>{frame.replaceChildren();fallback();};
     } else fallback();
     const identity=add(header,'div'); add(identity,'h3',summary.name); add(identity,'p',summary.secondary);

@@ -48,23 +48,11 @@ public static class CharacterSheetChecks
             "A character on the map more than once has no single current value"
         );
 
-        using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        var services = new ServiceCollection();
-        services.AddDbContext<MtuDbContext>(o => o.UseSqlite(connection));
-        services.AddScoped<SceneService>();
-        using var provider = services.BuildServiceProvider();
-        using var scope = provider.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
-        await db.Database.MigrateAsync();
-        db.Campaigns.AddRange(
-            new CampaignEntity { Id = 1, Name = "Home" },
-            new CampaignEntity { Id = 2, Name = "Away" }
-        );
-        await db.SaveChangesAsync();
-        var characters = new CharacterService(db);
-        var npcs = new NpcService(db, characters);
-        var scenes = scope.ServiceProvider.GetRequiredService<SceneService>();
+        await using var data = await TestData.CreateAsync("Home", "Away");
+        var db = data.Campaign(1);
+        var characters = data.Get<CharacterService>();
+        var npcs = data.Get<NpcService>();
+        var scenes = data.Get<SceneService>();
 
         // Record counts for the tab badges.
         var scout = await characters.SaveAsync(
@@ -77,8 +65,8 @@ public static class CharacterSheetChecks
         var vest = new EquipmentItem { Kind = EquipmentKind.Armour, Name = "Sheet check vest" };
         var pistol = new EquipmentItem { Kind = EquipmentKind.Weapon, Name = "Sheet check pistol" };
         var knife = new EquipmentItem { Kind = EquipmentKind.Weapon, Name = "Sheet check knife" };
-        db.Equipment.AddRange(vest, pistol, knife);
-        await db.SaveChangesAsync();
+        data.Core.Equipment.AddRange(vest, pistol, knife);
+        await data.Core.SaveChangesAsync();
         db.CareerTerms.AddRange(
             new CareerTermEntity
             {

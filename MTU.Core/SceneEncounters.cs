@@ -9,8 +9,7 @@ public sealed partial class SceneService
 {
     public async Task<EncounterSnapshot?> LoadEncounterAsync(int campaignId, int sceneId)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await using var db = files.Open(campaignId);
         await RequireScene(db, campaignId, sceneId);
         var json = await db
             .Scenes.AsNoTracking()
@@ -22,8 +21,7 @@ public sealed partial class SceneService
 
     public async Task SaveEncounterAsync(int campaignId, int sceneId, EncounterSnapshot state)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await using var db = files.Open(campaignId);
         var json = JsonSerializer.Serialize(state);
         // Keep combat state independent of image revisions, grid changes and token movement.
         var changed = await db

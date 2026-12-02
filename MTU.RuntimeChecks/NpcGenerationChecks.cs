@@ -483,17 +483,9 @@ public static class NpcGenerationChecks
                 == ("Loyal", "Possesses telepathy or other unusual quality"),
             "Quirk table endpoints match the supplied image"
         );
-        using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        var options = new DbContextOptionsBuilder<MtuDbContext>().UseSqlite(connection).Options;
-        await using var db = new MtuDbContext(options);
-        await db.Database.MigrateAsync();
-        db.Campaigns.AddRange(
-            new CampaignEntity { Id = 1, Name = "NPC generation" },
-            new CampaignEntity { Id = 2, Name = "Other campaign" }
-        );
-        await db.SaveChangesAsync();
-        var store = new NpcService(db, new CharacterService(db));
+        await using var data = await TestData.CreateAsync("NPC generation", "Other campaign");
+        var db = data.Campaign(1);
+        var store = data.Get<NpcService>();
         var draft = NpcGenerator.Generate(1, d6: GenerationDice(1, 1, 4, 6));
         Check(!await db.Characters.AnyAsync(), "Generating and cancelling a draft writes nothing");
         draft = draft with { Character = draft.Character with { Name = "Generated officer" } };
@@ -529,7 +521,7 @@ public static class NpcGenerationChecks
         );
         Check(
             !(await store.ListAsync(2)).Any()
-                && !(await new CharacterService(db).ListAsync(1)).Any(),
+                && !(await data.Get<CharacterService>().ListAsync(1)).Any(),
             "Generated NPC is isolated from other campaigns and the player list"
         );
         await store.SaveAsync(
@@ -770,7 +762,8 @@ public static class NpcGenerationChecks
             Protection = 2,
         };
         var player = new CharacterEntity { CampaignId = 1, Name = "Equipment player" };
-        db.Equipment.AddRange(worn, carried);
+        data.Core.Equipment.AddRange(worn, carried);
+        await data.Core.SaveChangesAsync();
         db.Characters.Add(player);
         await db.SaveChangesAsync();
         foreach (var id in new[] { player.Id, savedSpecialist.Character.Id })
@@ -789,7 +782,7 @@ public static class NpcGenerationChecks
                 }
             );
         await db.SaveChangesAsync();
-        var characterStore = new CharacterService(db);
+        var characterStore = data.Get<CharacterService>();
         Check(
             (await characterStore.ListAsync(1, equippedOnly: true)).Single().Equipment!.Single().Id
                 == worn.Id,
@@ -803,10 +796,11 @@ public static class NpcGenerationChecks
             "NPC table summary excludes equipment not worn or equipped"
         );
         Check(
-            (await new EquipmentService(db).ListDetailsForCharacterAsync(1, player.Id)).Count == 2,
+            (await data.Get<EquipmentService>().ListDetailsForCharacterAsync(1, player.Id)).Count
+                == 2,
             "Equipment editor retains all carried and equipped items"
         );
-        await new EquipmentService(db).SetEquippedAsync(1, player.Id, worn.Id, false);
+        await data.Get<EquipmentService>().SetEquippedAsync(1, player.Id, worn.Id, false);
         Check(
             (await characterStore.ListAsync(1, equippedOnly: true)).Single().Equipment!.Count == 0,
             "Summary clears after the last item is unequipped"
@@ -882,22 +876,19 @@ public static class NpcGenerationChecks
         var autoSaved = (await store.ListAsync(1)).Single(n =>
             n.Character.Name == "Auto-equipped NPC"
         );
-        var autoDetails = await new EquipmentService(db).ListDetailsForCharacterAsync(
-            1,
-            autoSaved.Character.Id
-        );
+        var autoDetails = await data.Get<EquipmentService>()
+            .ListDetailsForCharacterAsync(1, autoSaved.Character.Id);
         Check(
             autoDetails.Count == 2 && autoDetails.All(e => e.Equipped && e.Quantity == 1),
             "New Combatant assignments are automatically worn/equipped with quantity one"
         );
-        await new EquipmentService(db).SetEquippedAsync(1, autoSaved.Character.Id, worn.Id, false);
+        await data.Get<EquipmentService>()
+            .SetEquippedAsync(1, autoSaved.Character.Id, worn.Id, false);
         await store.SaveAsync(autoSaved);
         Check(
             !(
-                await new EquipmentService(db).ListDetailsForCharacterAsync(
-                    1,
-                    autoSaved.Character.Id
-                )
+                await data.Get<EquipmentService>()
+                    .ListDetailsForCharacterAsync(1, autoSaved.Character.Id)
             )
                 .Single(e => e.Equipment.Id == worn.Id)
                 .Equipped,
@@ -917,10 +908,8 @@ public static class NpcGenerationChecks
         );
         Check(
             (
-                await new EquipmentService(db).ListDetailsForCharacterAsync(
-                    1,
-                    fallbackSaved.Character.Id
-                )
+                await data.Get<EquipmentService>()
+                    .ListDetailsForCharacterAsync(1, fallbackSaved.Character.Id)
             ).Any(e => e.Equipped),
             "Combatant creation outside the UI also selects a catalogue loadout automatically"
         );

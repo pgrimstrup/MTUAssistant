@@ -1,7 +1,7 @@
 @inject AnimalService Animals
 
-<section class="attacks-panel @(Embedded ? "embedded" : null)" aria-label="@($"{Animal.Character.Name} natural attacks")">
-    @if (!Embedded) { <div class="attacks-heading"><h2 id="attacks-heading">@Animal.Character.Name · Natural Attacks</h2><button type="button" class="btn btn-sm btn-outline-secondary" @onclick="OnClose" disabled="@busy">Close</button></div> }
+<section class="attacks-panel @(Embedded ? "embedded" : null)" aria-label="@($"{Animal.Name} natural attacks")">
+    @if (!Embedded) { <div class="attacks-heading"><h2 id="attacks-heading">@Animal.Name · Natural Attacks</h2><button type="button" class="btn btn-sm btn-outline-secondary" @onclick="OnClose" disabled="@busy">Close</button></div> }
     @if (error is not null) { <p class="error" role="alert">@error</p> }
     @if (attacks.Count == 0) { <p class="empty-message">No natural attacks recorded.</p> }
     else
@@ -56,7 +56,7 @@
     {
         busy = true;
         try {
-            await Animals.SaveAttacksAsync(Animal.Character.CampaignId, Animal.Character.Id, updated);
+            await Animals.SaveAttacksAsync(Animal.Id, updated);
             attacks = updated;
             CancelEdit();
             await OnChanged.InvokeAsync();

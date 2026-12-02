@@ -119,23 +119,24 @@ public class RouteEntity
     public string RawJson { get; set; } = "{}";
 }
 
-/// <summary>Per-sector/hex market survives system-row replacement during sector imports.</summary>
+/// <summary>A campaign's saved market for one world, keyed by sector and hex so it survives
+/// system-row replacement during sector imports. SectorId is a charted-space Sectors.Id; it lives
+/// in another data file, so there is no foreign key.</summary>
 public class TradeMarketEntity
 {
     public int Id { get; set; }
     public int SectorId { get; set; }
-    public SectorEntity Sector { get; set; } = null!;
     public string Hex { get; set; } = "";
     public string Mode { get; set; } = "";
     public string ResultJson { get; set; } = "";
 }
 
-/// <summary>Transport results remain associated with a sector and hex across data refreshes.</summary>
+/// <summary>A campaign's transport results for one world, kept by sector and hex across data
+/// refreshes. SectorId is a charted-space Sectors.Id, with no foreign key.</summary>
 public class TransportMarketEntity
 {
     public int Id { get; set; }
     public int SectorId { get; set; }
-    public SectorEntity Sector { get; set; } = null!;
     public string Hex { get; set; } = "";
     public string Kind { get; set; } = "";
     public string ResultJson { get; set; } = "";
@@ -156,7 +157,6 @@ public class CharacterEntity
 {
     public string Description { get; set; } = "";
     public bool IsNpc { get; set; }
-    public bool IsAnimal { get; set; }
 
     public int Id { get; set; }
     public int CampaignId { get; set; }
@@ -226,8 +226,10 @@ public class CharacterEquipmentEntity
     public bool SmartTracker { get; set; }
     public int CharacterId { get; set; }
     public CharacterEntity Character { get; set; } = null!;
+
+    /// <summary>A core-data Equipment.Id. The Supply Catalog lives in another data file, so there
+    /// is no foreign key: deleting an item removes these rows from every campaign.</summary>
     public int EquipmentId { get; set; }
-    public EquipmentItem Equipment { get; set; } = null!;
 }
 
 public class NpcEntity
@@ -243,23 +245,45 @@ public class NpcEntity
     public NpcSkillLevel SkillLevel { get; set; } = NpcSkillLevel.Novice;
 }
 
+/// <summary>An animal or creature in the shared core data. Animals are not characters, though they
+/// share a name, speed, token, skills and Injury Tolerance; every campaign can use them.</summary>
 public class AnimalEntity
 {
-    public bool Shared { get; set; }
-    public int CharacterId { get; set; }
-    public CharacterEntity Character { get; set; } = null!;
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public string Description { get; set; } = "";
+    public int Speed { get; set; } = 6;
+    public byte[]? TokenImage { get; set; }
     public int Hits { get; set; }
     public string AnimalType { get; set; } = "Herbivore";
     public string Behaviour { get; set; } = "Eater";
     public string Traits { get; set; } = "";
-    public string Description { get; set; } = "";
 }
 
 public class AnimalAttackEntity
 {
     public int Id { get; set; }
-    public int CharacterId { get; set; }
+    public int AnimalId { get; set; }
     public AnimalEntity Animal { get; set; } = null!;
     public string Name { get; set; } = "";
     public string Damage { get; set; } = "";
+}
+
+public class AnimalSkillEntity
+{
+    public int Id { get; set; }
+    public int AnimalId { get; set; }
+    public AnimalEntity Animal { get; set; } = null!;
+    public string Name { get; set; } = "";
+    public int Level { get; set; }
+}
+
+/// <summary>One Injury Tolerance record of an animal, in Sequence order.</summary>
+public class AnimalInjuryToleranceEntity
+{
+    public int Id { get; set; }
+    public int AnimalId { get; set; }
+    public AnimalEntity Animal { get; set; } = null!;
+    public int Sequence { get; set; }
+    public InjuryTolerance Tolerance { get; set; }
 }

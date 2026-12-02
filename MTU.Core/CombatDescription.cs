@@ -24,15 +24,57 @@ public sealed partial class SceneService
 {
     public async Task<CombatDescription> DescribeCombatantAsync(int campaignId, int sceneId, int id)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await using var db = files.Open(campaignId);
         var token =
             await Combatants(db, campaignId, sceneId)
                 .AsNoTracking()
                 .Include(t => t.Character)
                 .SingleOrDefaultAsync(t => t.Id == id)
             ?? throw new ArgumentException("Choose a combatant in this scene.");
-        var character = token.Character;
+        var overview = new List<DescriptionField>();
+        var attributes = new List<DescriptionField>();
+        var rows = new List<DescriptionField>();
+        if (token.AnimalId is { } animalId)
+        {
+            var animal =
+                (await AnimalService.LoadAsync(scopes, [animalId])).GetValueOrDefault(animalId)
+                ?? throw new ArgumentException("Choose a combatant in this scene.");
+            var animalSkills = (animal.Skills ?? [])
+                .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(s => s.Name + " " + s.Level)
+                .ToArray();
+            var animalSkillText =
+                animalSkills.Length == 0 ? "None" : string.Join(", ", animalSkills);
+            overview.Add(new("Animal", token.Name));
+            overview.Add(new("Hits", animal.Hits.ToString()));
+            overview.Add(new("Speed", animal.Speed + "m"));
+            rows.Add(new("Skills", animalSkillText));
+            rows.Add(
+                new(
+                    "Attacks",
+                    animal.NaturalAttacks.Count == 0
+                        ? "None"
+                        : string.Join(", ", animal.NaturalAttacks.Select(a => a.Name))
+                )
+            );
+            rows.Add(
+                new("Behaviour", AnimalTypes.Normalize(animal.AnimalType) + ", " + animal.Behaviour)
+            );
+            return new(
+                token.Id,
+                campaignId,
+                animalId,
+                token.Name,
+                animal.TokenImage != null,
+                true,
+                overview,
+                attributes,
+                animalSkillText,
+                rows,
+                animal.Description
+            );
+        }
+        var character = token.Character!;
         var skills = await db
             .CharacterSkills.AsNoTracking()
             .Where(s => s.CharacterId == character.Id)
@@ -40,33 +82,8 @@ public sealed partial class SceneService
             .Select(s => s.Name + " " + s.Level)
             .ToArrayAsync();
         var skillText = skills.Length == 0 ? "None" : string.Join(", ", skills);
-        var name = character.IsNpc || character.IsAnimal ? token.Name : character.Name;
-        var overview = new List<DescriptionField>();
-        var attributes = new List<DescriptionField>();
-        var rows = new List<DescriptionField>();
+        var name = character.IsNpc ? token.Name : character.Name;
         string description;
-        if (character.IsAnimal)
-        {
-            var animal = await db
-                .Animals.AsNoTracking()
-                .SingleAsync(a => a.CharacterId == character.Id);
-            overview.Add(new("Animal", name));
-            overview.Add(new("Hits", animal.Hits.ToString()));
-            overview.Add(new("Speed", character.Speed + "m"));
-            var attacks = await db
-                .AnimalAttacks.AsNoTracking()
-                .Where(a => a.CharacterId == character.Id)
-                .OrderBy(a => a.Id)
-                .Select(a => a.Name)
-                .ToArrayAsync();
-            rows.Add(new("Skills", skillText));
-            rows.Add(new("Attacks", attacks.Length == 0 ? "None" : string.Join(", ", attacks)));
-            rows.Add(
-                new("Behaviour", AnimalTypes.Normalize(animal.AnimalType) + ", " + animal.Behaviour)
-            );
-            description = animal.Description;
-        }
-        else
         {
             var npc = await db
                 .NPCs.AsNoTracking()
@@ -106,23 +123,26 @@ public sealed partial class SceneService
                                 : "—"
                         )
                     );
-            var gear = await db
+            var gearIds = await db
                 .CharacterEquipment.AsNoTracking()
                 .Where(e => e.CharacterId == character.Id && e.Equipped)
-                .Include(e => e.Equipment)
+                .Select(e => e.EquipmentId)
+                .ToArrayAsync();
+            await using var scope = scopes.CreateAsyncScope();
+            var gear = await scope
+                .ServiceProvider.GetRequiredService<CoreDataDbContext>()
+                .Equipment.AsNoTracking()
+                .Where(e => gearIds.Contains(e.Id))
                 .ToArrayAsync();
             foreach (var kind in new[] { EquipmentKind.Weapon, EquipmentKind.Armour })
             {
-                var names = gear.Where(e => e.Equipment.Kind == kind)
+                var names = gear.Where(e => e.Kind == kind)
                     .Select(e =>
                     {
-                        var detail =
-                            kind == EquipmentKind.Weapon
-                                ? e.Equipment.Traits
-                                : e.Equipment.RequiredSkill;
+                        var detail = kind == EquipmentKind.Weapon ? e.Traits : e.RequiredSkill;
                         return string.IsNullOrWhiteSpace(detail)
-                            ? e.Equipment.Name
-                            : $"{e.Equipment.Name} ({detail.Trim()})";
+                            ? e.Name
+                            : $"{e.Name} ({detail.Trim()})";
                     })
                     .Distinct()
                     .OrderBy(n => n)
@@ -142,7 +162,7 @@ public sealed partial class SceneService
             character.Id,
             name,
             character.TokenImage != null,
-            character.IsAnimal,
+            false,
             overview,
             attributes,
             skillText,

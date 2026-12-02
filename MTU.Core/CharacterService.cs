@@ -33,7 +33,10 @@ public sealed record CharacterSkill(int Id, int CharacterId, string Name, int Le
 
 public sealed record StewardModifier(int? Value, bool HasSkill, IReadOnlyList<string> MissingInt);
 
-public sealed class CharacterService(MtuDbContext db)
+/// <summary>Stores the Travellers (and, through <see cref="NpcService"/>, the Patrons and Enemies)
+/// of a campaign, in the campaign's own file. Their equipment comes from the shared Supply
+/// Catalog in the core data.</summary>
+public sealed class CharacterService(CampaignDatabases files, CoreDataDbContext core)
 {
     public async Task<IReadOnlyList<Character>> ListAsync(
         int campaignId,
@@ -41,9 +44,12 @@ public sealed class CharacterService(MtuDbContext db)
         bool equippedOnly = false
     )
     {
+        if (files.Find(campaignId) is null)
+            return [];
+        await using var db = files.Open(campaignId);
         var characters = await db
             .Characters.AsNoTracking()
-            .Where(t => t.CampaignId == campaignId && t.IsNpc == npcs && !t.IsAnimal)
+            .Where(t => t.CampaignId == campaignId && t.IsNpc == npcs)
             .OrderBy(t => t.Name)
             .ThenBy(t => t.Id)
             .Select(t => new Character(
@@ -83,20 +89,25 @@ public sealed class CharacterService(MtuDbContext db)
             .Select(s => new CharacterSkill(s.Id, s.CharacterId, s.Name, s.Level))
             .ToArrayAsync();
         var byCharacter = skills.ToLookup(s => s.CharacterId);
-        var equipment = await db
+        var carried = await db
             .CharacterEquipment.AsNoTracking()
             .Where(e =>
                 e.Character.CampaignId == campaignId
                 && e.Character.IsNpc == npcs
                 && (!equippedOnly || e.Equipped)
             )
-            .OrderBy(e => e.Equipment.Kind)
-            .ThenBy(e => e.Equipment.Name)
-            .ThenBy(e => e.Equipment.Tl)
-            .ThenBy(e => e.EquipmentId)
-            .Select(e => new { e.CharacterId, e.Equipment })
+            .Select(e => new { e.CharacterId, e.EquipmentId })
             .ToArrayAsync();
-        var byEquipment = equipment.ToLookup(e => e.CharacterId, e => e.Equipment);
+        var ids = carried.Select(e => e.EquipmentId).Distinct().ToArray();
+        var items = await core
+            .Equipment.AsNoTracking()
+            .Where(e => ids.Contains(e.Id))
+            .ToDictionaryAsync(e => e.Id);
+        var byEquipment = carried
+            .Where(e => items.ContainsKey(e.EquipmentId))
+            .Select(e => new { e.CharacterId, Equipment = items[e.EquipmentId] })
+            .OrderBy(e => e.Equipment, EquipmentService.CatalogueOrder)
+            .ToLookup(e => e.CharacterId, e => e.Equipment);
         var tolerances = await InjuryToleranceStore.LoadAsync(
             db.CharacterInjuryTolerances.Where(t =>
                 t.Character.CampaignId == campaignId && t.Character.IsNpc == npcs
@@ -117,6 +128,9 @@ public sealed class CharacterService(MtuDbContext db)
 
     public async Task<(int Rank, int? SocDm)> MailModifiersAsync(int campaignId)
     {
+        if (files.Find(campaignId) is null)
+            return (0, null);
+        await using var db = files.Open(campaignId);
         var characters = await db
             .Characters.AsNoTracking()
             .Where(t => t.CampaignId == campaignId && !t.Inactive && !t.IsNpc)
@@ -241,8 +255,9 @@ public sealed class CharacterService(MtuDbContext db)
             && (image.Length > CharacterToken.MaxBytes || CharacterToken.ContentType(image) is null)
         )
             throw new ArgumentException("Choose a PNG, JPEG, GIF or WebP image up to 2 MB.");
-        if (!await db.Campaigns.AnyAsync(c => c.Id == character.CampaignId))
+        if (files.Find(character.CampaignId) is null)
             throw new ArgumentException("The selected campaign no longer exists.");
+        await using var db = files.Open(character.CampaignId);
         var entity =
             character.Id == 0
                 ? new CharacterEntity { CampaignId = character.CampaignId }
@@ -271,13 +286,20 @@ public sealed class CharacterService(MtuDbContext db)
     /// tab badges of the character sheet. A character from another campaign counts as empty.</summary>
     public async Task<CharacterRecordCounts> RecordCountsAsync(int campaignId, int characterId)
     {
+        if (files.Find(campaignId) is null)
+            return new(0, 0, 0, 0);
+        await using var db = files.Open(campaignId);
         if (!await db.Characters.AnyAsync(c => c.Id == characterId && c.CampaignId == campaignId))
             return new(0, 0, 0, 0);
         var career = await db.CareerTerms.CountAsync(t => t.CharacterId == characterId);
         var skills = await db.CharacterSkills.CountAsync(s => s.CharacterId == characterId);
-        var kinds = await db
+        var ids = await db
             .CharacterEquipment.Where(e => e.CharacterId == characterId)
-            .Select(e => e.Equipment.Kind)
+            .Select(e => e.EquipmentId)
+            .ToListAsync();
+        var kinds = await core
+            .Equipment.Where(e => ids.Contains(e.Id))
+            .Select(e => e.Kind)
             .ToListAsync();
         return new(
             career,
@@ -290,20 +312,19 @@ public sealed class CharacterService(MtuDbContext db)
     public async Task<IReadOnlyList<CharacterSkill>> ListSkillsAsync(
         int campaignId,
         int characterId
-    ) =>
-        await db
+    )
+    {
+        if (files.Find(campaignId) is null)
+            return [];
+        await using var db = files.Open(campaignId);
+        return await db
             .CharacterSkills.AsNoTracking()
-            .Where(s =>
-                s.CharacterId == characterId
-                && (
-                    s.Character.CampaignId == campaignId
-                    || db.Animals.Any(a => a.CharacterId == s.Character.Id && a.Shared)
-                )
-            )
+            .Where(s => s.CharacterId == characterId && s.Character.CampaignId == campaignId)
             .OrderBy(s => s.Name)
             .ThenBy(s => s.Id)
             .Select(s => new CharacterSkill(s.Id, s.CharacterId, s.Name, s.Level))
             .ToArrayAsync();
+    }
 
     public async Task SaveSkillAsync(int campaignId, CharacterSkill skill)
     {
@@ -311,13 +332,12 @@ public sealed class CharacterService(MtuDbContext db)
         if (name.Length is 0 or > 120)
             throw new ArgumentException("Enter a skill name of up to 120 characters.");
         name = SkillRules.Validate(name, skill.Level);
+        if (files.Find(campaignId) is null)
+            throw new ArgumentException("This Traveller is not in the current campaign.");
+        await using var db = files.Open(campaignId);
         if (
             !await db.Characters.AnyAsync(t =>
-                t.Id == skill.CharacterId
-                && (
-                    t.CampaignId == campaignId
-                    || db.Animals.Any(a => a.CharacterId == t.Id && a.Shared)
-                )
+                t.Id == skill.CharacterId && t.CampaignId == campaignId
             )
         )
             throw new ArgumentException("This Traveller is not in the current campaign.");
@@ -333,10 +353,7 @@ public sealed class CharacterService(MtuDbContext db)
                 : await db.CharacterSkills.SingleAsync(s =>
                     s.Id == skill.Id
                     && s.CharacterId == skill.CharacterId
-                    && (
-                        s.Character.CampaignId == campaignId
-                        || db.Animals.Any(a => a.CharacterId == s.Character.Id && a.Shared)
-                    )
+                    && s.Character.CampaignId == campaignId
                 );
         if (skill.Id == 0)
             db.CharacterSkills.Add(entity);
@@ -347,13 +364,9 @@ public sealed class CharacterService(MtuDbContext db)
 
     public async Task DeleteSkillAsync(int campaignId, int characterId, int skillId)
     {
+        await using var db = files.Open(campaignId);
         var entity = await db.CharacterSkills.SingleAsync(s =>
-            s.Id == skillId
-            && s.CharacterId == characterId
-            && (
-                s.Character.CampaignId == campaignId
-                || db.Animals.Any(a => a.CharacterId == s.Character.Id && a.Shared)
-            )
+            s.Id == skillId && s.CharacterId == characterId && s.Character.CampaignId == campaignId
         );
         db.CharacterSkills.Remove(entity);
         await db.SaveChangesAsync();
@@ -361,6 +374,7 @@ public sealed class CharacterService(MtuDbContext db)
 
     public async Task DeleteAsync(int campaignId, int id)
     {
+        await using var db = files.Open(campaignId);
         var entity = await db.Characters.SingleAsync(t =>
             t.Id == id && t.CampaignId == campaignId && !t.IsNpc
         );

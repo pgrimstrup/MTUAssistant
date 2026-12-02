@@ -449,7 +449,7 @@ export class Battlemap {
         try {
             await new Promise((resolve,reject) => {
                 image.onload = resolve; image.onerror = reject;
-                image.src = new URL(`api/characters/${this.scene.campaignId}/${data.characterId}/token`,document.baseURI).href;
+                image.src = new URL(`api/scenes/${this.scene.campaignId}/tokens/${data.id}/image`,document.baseURI).href;
             });
             if (this.disposed || this.characterTokens.get(data.id) !== token) return;
             token.texture = PIXI.Texture.from(image);

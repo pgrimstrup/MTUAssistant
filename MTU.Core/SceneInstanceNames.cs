@@ -24,22 +24,28 @@ public sealed partial class SceneService
             : null;
     }
 
+    /// <summary>Numbers the automatic names of one character's or one animal's tokens in a scene.
+    /// baseName is the character's or animal's own name.</summary>
     private static async Task NormalizeInstanceNames(
-        MtuDbContext db,
+        CampaignDbContext db,
         int sceneId,
-        int characterId,
+        int? characterId,
+        int? animalId,
+        string baseName,
         int? addedId = null,
         int? removedId = null
     )
     {
         var tokens = await db
-            .SceneTokens.Include(t => t.Character)
-            .Where(t => t.SceneId == sceneId && t.CharacterId == characterId && t.Id != removedId)
+            .SceneTokens.Where(t =>
+                t.SceneId == sceneId
+                && (characterId != null ? t.CharacterId == characterId : t.AnimalId == animalId)
+                && t.Id != removedId
+            )
             .OrderBy(t => t.Id)
             .ToArrayAsync();
         if (tokens.Length == 0)
             return;
-        var baseName = tokens[0].Character.Name;
         if (tokens.Length == 1)
         {
             if (!tokens[0].HasCustomName)

@@ -15,21 +15,9 @@ public static class CombatDescriptionChecks
 
     public static async Task RunAsync()
     {
-        using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        var services = new ServiceCollection();
-        services.AddDbContext<MtuDbContext>(o => o.UseSqlite(connection));
-        services.AddScoped<SceneService>();
-        using var provider = services.BuildServiceProvider();
-        using var scope = provider.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
-        await db.Database.MigrateAsync();
-        db.Campaigns.AddRange(
-            new CampaignEntity { Id = 1, Name = "Home" },
-            new CampaignEntity { Id = 2, Name = "Away" }
-        );
-        await db.SaveChangesAsync();
-        var characters = new CharacterService(db);
+        await using var data = await TestData.CreateAsync("Home", "Away");
+        var db = data.Campaign(1);
+        var characters = data.Get<CharacterService>();
         await characters.SaveAsync(
             new Character(
                 0,
@@ -47,7 +35,7 @@ public static class CombatDescriptionChecks
             traveller.Description == "First line\nSecond line",
             "Traveller multiline description persists"
         );
-        var npcs = new NpcService(db, characters);
+        var npcs = data.Get<NpcService>();
         await npcs.SaveAsync(
             new Npc(
                 new Character(
@@ -81,8 +69,8 @@ public static class CombatDescriptionChecks
             Protection = 8,
             RequiredSkill = "Vacc Suit 1",
         };
-        db.Equipment.AddRange(weapon, armour);
-        await db.SaveChangesAsync();
+        data.Core.Equipment.AddRange(weapon, armour);
+        await data.Core.SaveChangesAsync();
         db.CharacterEquipment.AddRange(
             new CharacterEquipmentEntity
             {
@@ -98,7 +86,7 @@ public static class CombatDescriptionChecks
             }
         );
         await db.SaveChangesAsync();
-        var scenes = scope.ServiceProvider.GetRequiredService<SceneService>();
+        var scenes = data.Get<SceneService>();
         var scene = await scenes.SaveAsync(
             new SceneInput { CampaignId = 1, Name = "Test" },
             SceneImageChecks.Png(16, 16)
@@ -128,25 +116,26 @@ public static class CombatDescriptionChecks
                 && travellerBlock.Attributes.Single(f => f.Label == "STR").Value == "10",
             "Traveller stat block decodes extended attributes and description"
         );
-        var animals = new AnimalService(db);
+        var animals = data.Get<AnimalService>();
         await animals.SaveAsync(
             new Animal(
-                new Character(0, 1, "", "Beast", "Animal", "", 0, Speed: 9),
+                0,
+                "Beast",
                 20,
                 "Carnivore",
                 "Hunter",
                 "Large (+1)",
                 [new NaturalAttack("Bite", "2D")],
                 "Animal description",
-                true
+                Speed: 9
             )
         );
-        var animal = (await animals.ListAsync(1)).Single();
+        var animal = (await animals.ListAsync()).Single();
         var away = await scenes.SaveAsync(
             new SceneInput { CampaignId = 2, Name = "Away" },
             SceneImageChecks.Png(16, 16)
         );
-        var beast = await scenes.AddCharacterAsync(2, away.Id, animal.Character.Id);
+        var beast = await scenes.AddAnimalInstanceAsync(2, away.Id, animal.Id);
         var animalBlock = await scenes.DescribeCombatantAsync(2, away.Id, beast.Id);
         Check(
             animalBlock.IsAnimal

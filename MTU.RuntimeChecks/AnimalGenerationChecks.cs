@@ -15,7 +15,6 @@ public static class AnimalGenerationChecks
     {
         var queue = new Queue<int>(rolls);
         var animal = AnimalGenerator.Generate(
-            1,
             archetype,
             maximum =>
             {
@@ -62,7 +61,7 @@ public static class AnimalGenerationChecks
                     0
                 );
                 Check(
-                    animal.Character.Name == row.Item1
+                    animal.Name == row.Item1
                         && animal.Hits == row.Item2 + hitsRoll
                         && animal.Traits == row.Item4
                         && animal.NaturalAttacks.Single() == new NaturalAttack("Charge", row.Item5),
@@ -79,8 +78,7 @@ public static class AnimalGenerationChecks
         for (var second = 0; second < 6; second++)
         {
             var animal = Generate(AnimalArchetype.Prey, first, second, 0, 0, 0);
-            frequencies[animal.Character.Name] =
-                frequencies.GetValueOrDefault(animal.Character.Name) + 1;
+            frequencies[animal.Name] = frequencies.GetValueOrDefault(animal.Name) + 1;
         }
         Check(
             expected
@@ -170,11 +168,9 @@ public static class AnimalGenerationChecks
                 );
                 Check(
                     animal.Behaviour == options[roll]
-                        && animal.Character.Speed == profile.Speed
-                        && string.Join(
-                            ";",
-                            animal.Character.Skills!.Select(s => $"{s.Name} {s.Level}")
-                        ) == profile.Skills,
+                        && animal.Speed == profile.Speed
+                        && string.Join(";", animal.Skills!.Select(s => $"{s.Name} {s.Level}"))
+                            == profile.Skills,
                     "Behaviour has the specified Speed and skills: " + options[roll]
                 );
             }
@@ -184,33 +180,26 @@ public static class AnimalGenerationChecks
                 && AnimalCombat.Trait("Large (+6)", "Large") == 6,
             "Signed size traits retain the correct combat modifier magnitude"
         );
-        using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        using var db = new MtuDbContext(
-            new DbContextOptionsBuilder<MtuDbContext>().UseSqlite(connection).Options
-        );
-        await db.Database.MigrateAsync();
-        db.Campaigns.Add(new CampaignEntity { Id = 1, Name = "Generation" });
-        await db.SaveChangesAsync();
-        var service = new AnimalService(db);
+        await using var data = await TestData.CreateAsync("Generation");
+        var service = data.Get<AnimalService>();
         var generated = Generate(AnimalArchetype.Killer, 0, 0, 1, 0, 2);
         await service.SaveAsync(generated);
-        var saved = (await service.ListAsync(1)).Single();
+        var saved = (await service.ListAsync()).Single();
         Check(
             saved.Description == generated.Description
-                && saved.Character.Name == generated.Character.Name
+                && saved.Name == generated.Name
                 && saved.Hits == 2
                 && saved.Behaviour == "Killer"
-                && saved.Character.Speed == 12
-                && saved.Character.Skills!.Single().Name == "Melee (Natural)"
-                && saved.Character.Skills!.Single().Level == 2
+                && saved.Speed == 12
+                && saved.Skills!.Single().Name == "Melee (Natural)"
+                && saved.Skills!.Single().Level == 2
                 && saved.Traits == "Small (-4)"
                 && saved.NaturalAttacks.Single() == new NaturalAttack("Charge", "1"),
             "Generated animal, skills, traits and Charge persist together"
         );
-        await service.SaveAttacksAsync(1, saved.Character.Id, [new NaturalAttack("Charge", "1")]);
+        await service.SaveAttacksAsync(saved.Id, [new NaturalAttack("Charge", "1")]);
         Check(
-            (await service.ListAsync(1)).Single().NaturalAttacks.Single().Damage == "1",
+            (await service.ListAsync()).Single().NaturalAttacks.Single().Damage == "1",
             "Attack editor accepts the table's flat damage value"
         );
         Console.WriteLine(

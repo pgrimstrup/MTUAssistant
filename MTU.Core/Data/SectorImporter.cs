@@ -4,7 +4,7 @@ using MTU.Core.Models;
 namespace MTU.Core.Data;
 
 /// <summary>Stores parsed sector data in the database, replacing any previous import of the same sector.</summary>
-public class SectorImporter(MtuDbContext db)
+public class SectorImporter(ChartedSpaceDbContext db)
 {
     /// <summary>True if the sector has already been imported. Delete the sector row to force a refresh.</summary>
     public Task<bool> ExistsAsync(

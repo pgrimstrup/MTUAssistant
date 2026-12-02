@@ -16,19 +16,13 @@ public sealed partial class SceneService
         int characterId
     )
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await using var db = files.Open(campaignId);
         var isNpc =
             await db
                 .Characters.Where(c =>
-                    c.Id == characterId
-                    && (
-                        c.CampaignId == campaignId
-                        || db.Animals.Any(a => a.CharacterId == c.Id && a.Shared)
-                    )
-                    && (c.IsNpc || c.IsAnimal || !c.Inactive)
+                    c.Id == characterId && c.CampaignId == campaignId && (c.IsNpc || !c.Inactive)
                 )
-                .Select(c => (bool?)(c.IsNpc || c.IsAnimal))
+                .Select(c => (bool?)c.IsNpc)
                 .SingleOrDefaultAsync()
             ?? throw new ArgumentException(
                 "Choose an NPC, Animal or active Traveller from this campaign."
@@ -37,14 +31,13 @@ public sealed partial class SceneService
             return await AddNpcInstanceAsync(campaignId, sceneId, characterId);
         await AssignTravellersAsync(campaignId, sceneId, characterId);
         return (await CombatantsAsync(campaignId, sceneId)).Single(e =>
-            e.CharacterId == characterId
+            !e.IsAnimal && e.CharacterId == characterId
         );
     }
 
     private async Task AssignTravellersAsync(int campaignId, int sceneId, int? characterId)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await using var db = files.Open(campaignId);
         await using var transaction = await db.Database.BeginTransactionAsync();
         await RequireScene(db, campaignId, sceneId);
         var targetJson = await db
@@ -65,14 +58,17 @@ public sealed partial class SceneService
             .Characters.Where(c =>
                 c.CampaignId == campaignId
                 && !c.IsNpc
-                && !c.IsAnimal
                 && !c.Inactive
                 && (characterId == null || c.Id == characterId)
             )
             .ToListAsync();
         var ids = characters.Select(c => c.Id).ToArray();
         var tokens = await db
-            .SceneTokens.Where(t => t.Scene.CampaignId == campaignId && ids.Contains(t.CharacterId))
+            .SceneTokens.Where(t =>
+                t.Scene.CampaignId == campaignId
+                && t.CharacterId != null
+                && ids.Contains(t.CharacterId.Value)
+            )
             .ToListAsync();
         var sourceIds = tokens
             .Where(t => t.SceneId != sceneId)

@@ -82,14 +82,8 @@ public static class CharacteristicProfileChecks
         );
         Rejects(() => CharacteristicProfile.Join([7, 7, 7]), "A short score list was accepted");
 
-        using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        var options = new DbContextOptionsBuilder<MtuDbContext>().UseSqlite(connection).Options;
-        await using var db = new MtuDbContext(options);
-        await db.Database.EnsureCreatedAsync();
-        db.Campaigns.Add(new CampaignEntity { Id = 1, Name = "Profiles" });
-        await db.SaveChangesAsync();
-        var store = new CharacterService(db);
+        await using var data = await TestData.CreateAsync("Profiles");
+        var store = data.Get<CharacterService>();
         var id = await store.SaveAsync(
             new Character(0, 1, "", "Newcomer", "", CharacteristicProfile.Join(scores), 0)
         );
@@ -105,7 +99,7 @@ public static class CharacteristicProfileChecks
                     is { Name: "Renamed", Skills: [{ Name: "Broker" }] },
             "Saving an existing Traveller returns the same ID and keeps its skills"
         );
-        var npcs = new NpcService(db, store);
+        var npcs = data.Get<NpcService>();
         var npcId = await npcs.SaveAsync(
             new Npc(
                 new Character(
@@ -135,43 +129,35 @@ public static class CharacteristicProfileChecks
                     is { Gender: "Female", Character.Skills: [{ Name: "Streetwise" }] },
             "Saving an existing NPC returns the same ID and keeps its skills"
         );
-        var animals = new AnimalService(db);
+        var animals = data.Get<AnimalService>();
         var animalId = await animals.SaveAsync(
             new Animal(
-                new Character(
-                    0,
-                    1,
-                    "",
-                    "Kian",
-                    "Animal",
-                    "",
-                    0,
-                    Skills: [new CharacterSkill(0, 0, "Recon", 1)]
-                ),
+                0,
+                "Kian",
                 12,
                 AnimalTypes.All[0],
                 AnimalTypes.Behaviours[0],
                 "",
-                [new NaturalAttack("Bite", "1D")]
+                [new NaturalAttack("Bite", "1D")],
+                Skills: [new CharacterSkill(0, 0, "Recon", 1)]
             )
         );
         Check(
-            animalId > 0 && (await animals.ListAsync(1)).Single().Character.Id == animalId,
-            "Saving a new animal returns its character ID"
+            animalId > 0 && (await animals.ListAsync()).Single().Id == animalId,
+            "Saving a new animal returns its ID"
         );
         // The Animal dialog's tabs save skills and attacks on their own, then a details save
         // must start from the stored animal so it does not put the old ones back.
-        await store.SaveSkillAsync(1, new CharacterSkill(0, animalId, "Survival", 2));
+        await animals.SaveSkillAsync(new CharacterSkill(0, animalId, "Survival", 2));
         await animals.SaveAttacksAsync(
-            1,
             animalId,
             [new NaturalAttack("Bite", "1D"), new NaturalAttack("Claws", "2D")]
         );
-        var stored = (await animals.ListAsync(1)).Single();
+        var stored = (await animals.ListAsync()).Single();
         Check(
             await animals.SaveAsync(stored with { Hits = 20 }) == animalId
-                && (await animals.ListAsync(1)).Single()
-                    is { Hits: 20, NaturalAttacks.Count: 2, Character.Skills.Count: 2 },
+                && (await animals.ListAsync()).Single()
+                    is { Hits: 20, NaturalAttacks.Count: 2, Skills.Count: 2 },
             "Saving a re-read animal returns the same ID and keeps skills and attacks added since"
         );
         Console.WriteLine(

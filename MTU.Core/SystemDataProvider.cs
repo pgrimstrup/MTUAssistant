@@ -151,7 +151,7 @@ public sealed class SystemDataProvider(IServiceScopeFactory scopeFactory)
     private async Task LoadAsync()
     {
         using var scope = scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<ChartedSpaceDbContext>();
         var sectors = await db
             .Sectors.AsNoTracking()
             .Select(s => new CatalogueSector(s.Id, s.Name, s.X, s.Y, s.Milieu))

@@ -26,22 +26,10 @@ public static class PolygonChecks
                     && pair.First.Active == pair.Second.Active
                 );
 
-        using (var connection = new SqliteConnection("Data Source=:memory:"))
         {
-            await connection.OpenAsync();
-            var services = new ServiceCollection();
-            services.AddDbContext<MtuDbContext>(o => o.UseSqlite(connection));
-            services.AddScoped<SceneService>();
-            using var provider = services.BuildServiceProvider();
-            using var scope = provider.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
-            await db.Database.MigrateAsync();
-            db.Campaigns.AddRange(
-                new CampaignEntity { Id = 1, Name = "Home" },
-                new CampaignEntity { Id = 2, Name = "Away" }
-            );
-            await db.SaveChangesAsync();
-            var scenes = scope.ServiceProvider.GetRequiredService<SceneService>();
+            await using var data = await TestData.CreateAsync("Home", "Away");
+            var db = data.Campaign(1);
+            var scenes = data.Get<SceneService>();
             // 250 x 180 pixels at 100 per square: half squares run 0-5 across and 0-3 down.
             var scene = await scenes.SaveAsync(
                 new SceneInput
@@ -62,7 +50,8 @@ public static class PolygonChecks
                 scenes.SavePolygonsAsync(1, scene.Id, scene.Revision, 100, polygons);
             await Save(triangle, centres);
             var restored = await new SceneService(
-                provider.GetRequiredService<IServiceScopeFactory>()
+                data.Get<IServiceScopeFactory>(),
+                data.Files
             ).LoadPolygonsAsync(1, scene.Id);
             Check(
                 Same(restored, triangle, centres),
@@ -221,68 +210,32 @@ public static class PolygonChecks
             );
         }
 
-        // Migration: the column is added to existing scenes and removed again on rollback.
-        using (var connection = new SqliteConnection("Data Source=:memory:"))
+        // Polygons stored before the active flag existed are read back as active.
         {
-            await connection.OpenAsync();
-            var services = new ServiceCollection();
-            services.AddDbContext<MtuDbContext>(o => o.UseSqlite(connection));
-            using var provider = services.BuildServiceProvider();
-            using var scope = provider.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
-            var migrator = db.GetService<IMigrator>();
-            const string previous = "20261122010000_CareerTerms";
-            Task<int> ColumnCount() =>
-                db
-                    .Database.SqlQueryRaw<int>(
-                        "SELECT COUNT(*) AS Value FROM pragma_table_info('Scenes') WHERE name = 'PolygonState'"
-                    )
-                    .SingleAsync();
-            await migrator.MigrateAsync(previous);
-            Check(await ColumnCount() == 0, "Polygons are not stored before the migration");
-            // Insert with SQL: the Scenes table is still at the older schema. The JSON is passed as a
-            // parameter because raw SQL treats braces as placeholders.
-            await db.Database.ExecuteSqlRawAsync(
-                """
-                INSERT INTO Campaigns (Id, Name, Day, Year, IsActive) VALUES (1, 'Legacy', 1, 1105, 1);
-                INSERT INTO Scenes (Id, CampaignId, Name, Image, ContentType, GridSize, GridColour, GridOpacity, GridlineWidth, FogState, FogEnabled, Revision)
-                    VALUES (1, 1, 'Old scene', x'00', 'image/png', 100, '#000000', 50, 2, {0}, 1, 3);
-                """,
-                """[{"Column":0,"Row":0}]"""
+            await using var data = await TestData.CreateAsync("Legacy");
+            var scenes = data.Get<SceneService>();
+            var scene = await scenes.SaveAsync(
+                new SceneInput { CampaignId = 1, Name = "Old scene" },
+                SceneImageChecks.Png(250, 180)
             );
-            var scenes = new SceneService(provider.GetRequiredService<IServiceScopeFactory>());
-            for (var pass = 0; pass < 2; pass++)
-            {
-                await migrator.MigrateAsync();
-                Check(await ColumnCount() == 1, "The migration adds the polygon column");
-                Check(
-                    (await scenes.LoadPolygonsAsync(1, 1)).Count == 0
-                        && (await scenes.LoadFogAsync(1, 1)).Count == 1
-                        && await scenes.FogEnabledAsync(1, 1),
-                    "Existing scenes keep their fog and start with no polygons"
+            Check(
+                (await scenes.LoadPolygonsAsync(1, scene.Id)).Count == 0,
+                "Existing scenes start with no polygons"
+            );
+            // The JSON is passed as a parameter because raw SQL treats braces as placeholders.
+            await data.Campaign(1)
+                .Database.ExecuteSqlRawAsync(
+                    "UPDATE Scenes SET PolygonState = {0} WHERE Id = {1};",
+                    """[{"Points":[{"X":0,"Y":0},{"X":2,"Y":0},{"X":1,"Y":1}]}]""",
+                    scene.Id
                 );
-                await db.Database.ExecuteSqlRawAsync(
-                    "UPDATE Scenes SET PolygonState = {0} WHERE Id = 1;",
-                    """[{"Points":[{"X":0,"Y":0},{"X":2,"Y":0},{"X":1,"Y":1}]}]"""
-                );
-                Check(
-                    Same(await scenes.LoadPolygonsAsync(1, 1), Polygon((0, 0), (2, 0), (1, 1))),
-                    "Stored polygons are read back, and are active when no flag was stored"
-                );
-                await migrator.MigrateAsync(previous);
-                Check(
-                    await ColumnCount() == 0
-                        && await db
-                            .Database.SqlQueryRaw<int>(
-                                "SELECT COUNT(*) AS Value FROM Scenes WHERE Name = 'Old scene' AND Revision = 3"
-                            )
-                            .SingleAsync() == 1,
-                    "Rolling back removes the polygon column and keeps the scene"
-                );
-            }
+            Check(
+                Same(await scenes.LoadPolygonsAsync(1, scene.Id), Polygon((0, 0), (2, 0), (1, 1))),
+                "Stored polygons are read back, and are active when no flag was stored"
+            );
         }
         Console.WriteLine(
-            "Polygon migration and rollback, persistence, the active flag, snap-point and bounds validation, limits, campaign isolation, stale saves and grid/image resets passed."
+            "Polygon persistence, the active flag, snap-point and bounds validation, limits, campaign isolation, stale saves and grid/image resets passed."
         );
     }
 }

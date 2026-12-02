@@ -354,7 +354,7 @@
         busy = true;
         try
         {
-            passengerResult = savedPassengerResult = await PassengerMarkets.GetAsync(world.SectorId, world.Hex);
+            passengerResult = savedPassengerResult = await PassengerMarkets.GetAsync(activeCampaign?.Id ?? 0, world.SectorId, world.Hex);
             if (passengerResult is { } result)
             {
                 effect = result.Effect;
@@ -366,7 +366,7 @@
         catch (Exception) { passengerError = "Unable to load saved passenger results."; }
         try
         {
-            freightResult = savedFreightResult = await FreightMarkets.GetAsync(world.SectorId, world.Hex);
+            freightResult = savedFreightResult = await FreightMarkets.GetAsync(activeCampaign?.Id ?? 0, world.SectorId, world.Hex);
             if (freightResult is { } freight)
             {
                 freightEffect = freight.Effect;
@@ -405,7 +405,7 @@
         try
         {
             var updated = PassengerTraffic.Select(passengerResult, passage, count);
-            await PassengerMarkets.SaveAsync(world.SectorId, world.Hex, updated);
+            await PassengerMarkets.SaveAsync(activeCampaign?.Id ?? 0, world.SectorId, world.Hex, updated);
             passengerResult = savedPassengerResult = updated;
             passengerError = null;
         }
@@ -444,7 +444,7 @@
             var result = PassengerTraffic.RollRoute(system.MainWorld.Uwp, system.MainWorld.Zone,
                 target.System.MainWorld.Uwp, target.System.MainWorld.Zone, target.Distance, target.Sector.Id, target.System.Hex, effect, steward.Value, hasSteward: hasSteward)
                 with { TargetDay = CampaignDates.Today(campaign) };
-            await PassengerMarkets.SaveAsync(world.SectorId, world.Hex, result);
+            await PassengerMarkets.SaveAsync(activeCampaign?.Id ?? 0, world.SectorId, world.Hex, result);
             passengerResult = savedPassengerResult = result;
             passengerError = null;
         }
@@ -476,7 +476,7 @@
                 target.System.MainWorld.Uwp, target.System.MainWorld.Zone, target.Distance, target.Sector.Id, target.System.Hex, freightEffect)
                 with { TargetDay = CampaignDates.Today(campaign) };
             result = FreightTraffic.RollMail(result, mailRank, mailSoc ?? 0, armed: shipArmed);
-            await FreightMarkets.SaveAsync(world.SectorId, world.Hex, result);
+            await FreightMarkets.SaveAsync(activeCampaign?.Id ?? 0, world.SectorId, world.Hex, result);
             freightResult = savedFreightResult = result;
             freightError = null;
         }
@@ -493,7 +493,7 @@
         try
         {
             var result = FreightTraffic.TakeCargo(freightResult, cargoCapacity);
-            await FreightMarkets.SaveAsync(world.SectorId, world.Hex, result);
+            await FreightMarkets.SaveAsync(activeCampaign?.Id ?? 0, world.SectorId, world.Hex, result);
             freightResult = savedFreightResult = result;
             freightError = null;
         }
@@ -510,7 +510,7 @@
         try
         {
             var result = FreightTraffic.TakeMail(freightResult, cargoCapacity);
-            await FreightMarkets.SaveAsync(world.SectorId, world.Hex, result);
+            await FreightMarkets.SaveAsync(activeCampaign?.Id ?? 0, world.SectorId, world.Hex, result);
             freightResult = savedFreightResult = result;
             freightError = null;
         }

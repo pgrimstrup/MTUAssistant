@@ -4,16 +4,21 @@ using MTU.Core.Data;
 
 namespace MTU.Core;
 
-public sealed class FreightMarketService(MtuDbContext db)
+public sealed class FreightMarketService(CampaignDatabases files)
 {
     private const string Kind = "Freight";
 
+    /// <summary>The campaign's saved freight result for a world, or null.</summary>
     public async Task<FreightResult?> GetAsync(
+        int campaignId,
         int sectorId,
         string hex,
         CancellationToken ct = default
     )
     {
+        if (files.Find(campaignId) is null)
+            return null;
+        await using var db = files.Open(campaignId);
         var entity = await db
             .TransportMarkets.AsNoTracking()
             .SingleOrDefaultAsync(
@@ -42,12 +47,14 @@ public sealed class FreightMarketService(MtuDbContext db)
     }
 
     public async Task SaveAsync(
+        int campaignId,
         int sectorId,
         string hex,
         FreightResult result,
         CancellationToken ct = default
     )
     {
+        await using var db = files.Open(campaignId);
         var entity = await db.TransportMarkets.SingleOrDefaultAsync(
             m => m.SectorId == sectorId && m.Hex == hex && m.Kind == Kind,
             ct

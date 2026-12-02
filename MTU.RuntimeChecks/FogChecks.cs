@@ -13,21 +13,8 @@ public static class FogChecks
             if (!value)
                 throw new Exception(message);
         }
-        using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        var services = new ServiceCollection();
-        services.AddDbContext<MtuDbContext>(o => o.UseSqlite(connection));
-        services.AddScoped<SceneService>();
-        using var provider = services.BuildServiceProvider();
-        using var scope = provider.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
-        await db.Database.MigrateAsync();
-        db.Campaigns.AddRange(
-            new CampaignEntity { Id = 1, Name = "Home" },
-            new CampaignEntity { Id = 2, Name = "Away" }
-        );
-        await db.SaveChangesAsync();
-        var scenes = scope.ServiceProvider.GetRequiredService<SceneService>();
+        await using var data = await TestData.CreateAsync("Home", "Away");
+        var scenes = data.Get<SceneService>();
         var scene = await scenes.SaveAsync(
             new SceneInput
             {
@@ -49,7 +36,8 @@ public static class FogChecks
             [new(0, 0), new(2, 1), new(0, 0)]
         );
         var restored = await new SceneService(
-            provider.GetRequiredService<IServiceScopeFactory>()
+            data.Get<IServiceScopeFactory>(),
+            data.Files
         ).LoadFogAsync(1, scene.Id);
         Check(
             restored.SequenceEqual(new FogCell[] { new(0, 0), new(2, 1) }),

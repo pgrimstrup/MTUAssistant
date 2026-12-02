@@ -46,10 +46,13 @@ public sealed record Starship(
 }
 
 /// <summary>Stores a campaign's starships and their systems, and which one the party is using.</summary>
-public sealed class StarshipService(MtuDbContext db)
+public sealed class StarshipService(CampaignDatabases files)
 {
     public async Task<IReadOnlyList<Starship>> ListAsync(int campaignId)
     {
+        if (files.Find(campaignId) is null)
+            return [];
+        await using var db = files.Open(campaignId);
         var ships = await db
             .Starships.AsNoTracking()
             .Where(s => s.CampaignId == campaignId)
@@ -69,18 +72,24 @@ public sealed class StarshipService(MtuDbContext db)
     /// reads the J-Drive and M-Drive ratings from its <see cref="Starship.Performance"/>.</summary>
     public async Task<Starship?> EquippedAsync(int campaignId)
     {
+        if (files.Find(campaignId) is null)
+            return null;
+        await using var db = files.Open(campaignId);
         var ship = await db
             .Starships.AsNoTracking()
             .SingleOrDefaultAsync(s => s.CampaignId == campaignId && s.Equipped);
-        return ship is null ? null : await LoadAsync(ship);
+        return ship is null ? null : await LoadAsync(db, ship);
     }
 
     public async Task<Starship?> GetAsync(int campaignId, int id)
     {
+        if (files.Find(campaignId) is null)
+            return null;
+        await using var db = files.Open(campaignId);
         var ship = await db
             .Starships.AsNoTracking()
             .SingleOrDefaultAsync(s => s.Id == id && s.CampaignId == campaignId);
-        return ship is null ? null : await LoadAsync(ship);
+        return ship is null ? null : await LoadAsync(db, ship);
     }
 
     /// <summary>Adds a ship (Id 0) or updates one, replacing all its systems. Equipped isn't
@@ -130,8 +139,9 @@ public sealed class StarshipService(MtuDbContext db)
                     $"{label}: tons, cost, power and rating must be zero or greater."
                 );
         }
-        if (!await db.Campaigns.AnyAsync(c => c.Id == ship.CampaignId))
+        if (files.Find(ship.CampaignId) is null)
             throw new ArgumentException("The selected campaign no longer exists.");
+        await using var db = files.Open(ship.CampaignId);
 
         await using var transaction = await db.Database.BeginTransactionAsync();
         StarshipEntity entity;
@@ -178,13 +188,15 @@ public sealed class StarshipService(MtuDbContext db)
             );
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
-        db.ChangeTracker.Clear();
         return (await GetAsync(entity.CampaignId, entity.Id))!;
     }
 
     /// <summary>Makes this ship the one the party is using, unequipping any other, or unequips it.</summary>
     public async Task SetEquippedAsync(int campaignId, int id, bool equipped)
     {
+        if (files.Find(campaignId) is null)
+            throw new ArgumentException("This starship is not in the current campaign.");
+        await using var db = files.Open(campaignId);
         await using var transaction = await db.Database.BeginTransactionAsync();
         if (!await db.Starships.AnyAsync(s => s.Id == id && s.CampaignId == campaignId))
             throw new ArgumentException("This starship is not in the current campaign.");
@@ -203,6 +215,9 @@ public sealed class StarshipService(MtuDbContext db)
 
     public async Task DeleteAsync(int campaignId, int id)
     {
+        if (files.Find(campaignId) is null)
+            throw new ArgumentException("This starship is not in the current campaign.");
+        await using var db = files.Open(campaignId);
         if (
             await db
                 .Starships.Where(s => s.Id == id && s.CampaignId == campaignId)
@@ -213,7 +228,7 @@ public sealed class StarshipService(MtuDbContext db)
 
     private static bool InRange(decimal value) => value is >= 0 and <= StarshipRules.MaxCost;
 
-    private async Task<Starship> LoadAsync(StarshipEntity ship) =>
+    private static async Task<Starship> LoadAsync(CampaignDbContext db, StarshipEntity ship) =>
         ToModel(
             ship,
             await db

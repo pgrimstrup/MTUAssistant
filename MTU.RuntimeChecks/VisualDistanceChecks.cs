@@ -38,22 +38,9 @@ public static class VisualDistanceChecks
             "The higher of the two distances is used, and 0 for both clears nothing"
         );
 
-        using (var connection = new SqliteConnection("Data Source=:memory:"))
         {
-            await connection.OpenAsync();
-            var services = new ServiceCollection();
-            services.AddDbContext<MtuDbContext>(o => o.UseSqlite(connection));
-            services.AddScoped<SceneService>();
-            using var provider = services.BuildServiceProvider();
-            using var scope = provider.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
-            await db.Database.MigrateAsync();
-            db.Campaigns.AddRange(
-                new CampaignEntity { Id = 1, Name = "Home" },
-                new CampaignEntity { Id = 2, Name = "Away" }
-            );
-            await db.SaveChangesAsync();
-            var scenes = scope.ServiceProvider.GetRequiredService<SceneService>();
+            await using var data = await TestData.CreateAsync("Home", "Away");
+            var scenes = data.Get<SceneService>();
             var scene = await scenes.SaveAsync(
                 new SceneInput
                 {
@@ -72,7 +59,8 @@ public static class VisualDistanceChecks
             await scenes.SetAmbientVisualDistanceAsync(1, scene.Id, 24);
             Check(
                 await new SceneService(
-                    provider.GetRequiredService<IServiceScopeFactory>()
+                    data.Get<IServiceScopeFactory>(),
+                    data.Files
                 ).AmbientVisualDistanceAsync(1, scene.Id) == 24,
                 "The Ambient Light is saved with the scene"
             );
@@ -162,12 +150,12 @@ public static class VisualDistanceChecks
             );
 
             // A Traveller's own Visual Distance.
-            var characters = new CharacterService(db);
+            var characters = data.Get<CharacterService>();
             var id = await characters.SaveAsync(
                 new Character(0, 1, "Player", "Scout", "", "777777", 0)
             );
             async Task<Character> Scout() =>
-                (await new CharacterService(db).ListAsync(1)).Single(c => c.Id == id);
+                (await characters.ListAsync(1)).Single(c => c.Id == id);
             Check((await Scout()).VisualDistance == 0, "A new Traveller has no Visual Distance");
             await characters.SaveAsync(await Scout() with { VisualDistance = 12 });
             Check((await Scout()).VisualDistance == 12, "A Traveller's Visual Distance is saved");
@@ -198,69 +186,8 @@ public static class VisualDistanceChecks
             );
         }
 
-        // Migration: both columns are added at 0 to existing rows and removed again on rollback.
-        using (var connection = new SqliteConnection("Data Source=:memory:"))
-        {
-            await connection.OpenAsync();
-            var services = new ServiceCollection();
-            services.AddDbContext<MtuDbContext>(o => o.UseSqlite(connection));
-            using var provider = services.BuildServiceProvider();
-            using var scope = provider.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
-            var migrator = db.GetService<IMigrator>();
-            const string previous = "20261122020000_ScenePolygons";
-            Task<int> Count(string sql) => db.Database.SqlQueryRaw<int>(sql).SingleAsync();
-            Task<int> Columns() =>
-                Count(
-                    "SELECT (SELECT COUNT(*) FROM pragma_table_info('Scenes') WHERE name = 'AmbientVisualDistance') + (SELECT COUNT(*) FROM pragma_table_info('Characters') WHERE name = 'VisualDistance') AS Value"
-                );
-            await migrator.MigrateAsync(previous);
-            Check(await Columns() == 0, "The distances are not stored before the migration");
-            // Insert with SQL: both tables are still at the older schema.
-            await db.Database.ExecuteSqlRawAsync(
-                """
-                INSERT INTO Campaigns (Id, Name, Day, Year, IsActive) VALUES (1, 'Legacy', 1, 1105, 1);
-                INSERT INTO Characters (Id, CampaignId, Name, PlayerName, Race, Upp, NaturalDr, Inactive, IsNpc, IsAnimal, InjuryTolerance, Speed, Description)
-                    VALUES (1, 1, 'Old hand', 'Player', '', '777777', 0, 0, 0, 0, 0, 9, '');
-                INSERT INTO Scenes (Id, CampaignId, Name, Image, ContentType, GridSize, GridColour, GridOpacity, GridlineWidth, FogEnabled, Revision)
-                    VALUES (1, 1, 'Old scene', x'00', 'image/png', 100, '#000000', 50, 2, 1, 3);
-                """
-            );
-            var scenes = new SceneService(provider.GetRequiredService<IServiceScopeFactory>());
-            for (var pass = 0; pass < 2; pass++)
-            {
-                await migrator.MigrateAsync();
-                Check(await Columns() == 2, "The migration adds both distance columns");
-                Check(
-                    await scenes.AmbientVisualDistanceAsync(1, 1) == 0
-                        && (await new CharacterService(db).ListAsync(1)).Single()
-                            is { Name: "Old hand", Speed: 9, VisualDistance: 0 },
-                    "Existing scenes and characters start at 0 and keep their data"
-                );
-                await db.Database.ExecuteSqlRawAsync(
-                    "UPDATE Scenes SET AmbientVisualDistance = 24; UPDATE Characters SET VisualDistance = 12;"
-                );
-                Check(
-                    await scenes.AmbientVisualDistanceAsync(1, 1) == 24
-                        && (await new CharacterService(db).ListAsync(1)).Single().VisualDistance
-                            == 12,
-                    "Stored distances are read back"
-                );
-                await migrator.MigrateAsync(previous);
-                Check(
-                    await Columns() == 0
-                        && await Count(
-                            "SELECT COUNT(*) AS Value FROM Scenes WHERE Name = 'Old scene' AND Revision = 3"
-                        ) == 1
-                        && await Count(
-                            "SELECT COUNT(*) AS Value FROM Characters WHERE Name = 'Old hand' AND Speed = 9"
-                        ) == 1,
-                    "Rolling back removes both columns and keeps the scene and the character"
-                );
-            }
-        }
         Console.WriteLine(
-            "Visual distance migration and rollback, ambient and character distances, limits, campaign isolation, scene edits and the combatant value passed."
+            "Visual distance: ambient and character distances, limits, campaign isolation, scene edits and the combatant value passed."
         );
     }
 }

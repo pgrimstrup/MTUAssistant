@@ -199,25 +199,22 @@ public static class InjuryToleranceChecks
                 "Tolerance damage dice count " + sample.Item1
             );
 
-        await RecordMigrationAsync(Check);
-
-        using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        using var db = new MtuDbContext(
-            new DbContextOptionsBuilder<MtuDbContext>().UseSqlite(connection).Options
+        await using var data = await TestData.CreateAsync("Tolerance");
+        var db = data.Campaign(1);
+        db.Characters.Add(
+            new CharacterEntity
+            {
+                Id = 1,
+                CampaignId = 1,
+                Name = "Existing traveller",
+                Upp = "777777",
+            }
         );
-        var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20261105002402_CoverProtection");
-        db.Campaigns.Add(new CampaignEntity { Id = 1, Name = "Tolerance" });
         await db.SaveChangesAsync();
-        await db.Database.ExecuteSqlRawAsync(
-            "INSERT INTO Characters (Id, CampaignId, Name, PlayerName, Race, Upp, TermsServed, HighestNavalRank, HighestScoutRank, NaturalDr, Inactive, IsNpc) VALUES (1,1,'Existing traveller','','','777777','0',0,0,0,0,0)"
-        );
-        await migrator.MigrateAsync();
-        var characters = new CharacterService(db);
+        var characters = data.Get<CharacterService>();
         Check(
             (await characters.ListAsync(1)).Single().InjuryTolerances is { Count: 0 },
-            "Existing characters upgrade with no tolerance"
+            "A character with no tolerance records has no tolerance"
         );
         static bool Same(
             IReadOnlyList<InjuryTolerance>? actual,
@@ -256,7 +253,7 @@ public static class InjuryToleranceChecks
             ),
             "Saving replaces a Traveller's records"
         );
-        var npcs = new NpcService(db, characters);
+        var npcs = data.Get<NpcService>();
         var npcId = await npcs.SaveAsync(
             new Npc(
                 new Character(
@@ -302,42 +299,35 @@ public static class InjuryToleranceChecks
             !await db.CharacterInjuryTolerances.AnyAsync(t => t.CharacterId == npcId),
             "Deleting a character deletes its tolerance records"
         );
-        var animals = new AnimalService(db);
+        var animals = data.Get<AnimalService>();
         await animals.SaveAsync(
             new Animal(
-                new Character(
-                    0,
-                    1,
-                    "",
-                    "Armoured Beast",
-                    "Animal",
-                    "",
-                    0,
-                    InjuryTolerances: [reductions | InjuryTolerance.Kinetic]
-                ),
+                0,
+                "Armoured Beast",
                 20,
                 "Carnivores",
                 "Hunter",
                 "",
-                []
+                [],
+                InjuryTolerances: [reductions | InjuryTolerance.Kinetic]
             )
         );
-        var animal = (await animals.ListAsync(1)).Single();
+        var animal = (await animals.ListAsync()).Single();
         Check(animal.Description == "", "Existing animal description defaults to empty");
         await animals.SaveAsync(animal with { Description = "Striped hide.\nLong tail." });
-        animal = (await animals.ListAsync(1)).Single();
+        animal = (await animals.ListAsync()).Single();
         Check(
             animal.Description == "Striped hide.\nLong tail.",
             "Animal multiline description persists"
         );
         Check(
-            Same(animal.Character.InjuryTolerances, reductions | InjuryTolerance.Kinetic),
+            Same(animal.InjuryTolerances, reductions | InjuryTolerance.Kinetic),
             "Animal tolerance persists on creation and through other edits"
         );
         Check(
             InjuryToleranceRules.Apply(
                 13,
-                InjuryToleranceRules.Applicable(animal.Character.InjuryTolerances, slug, false),
+                InjuryToleranceRules.Applicable(animal.InjuryTolerances, slug, false),
                 3
             ) == 5,
             "Animal tolerance uses the same injury reductions as NPCs"
@@ -345,42 +335,34 @@ public static class InjuryToleranceChecks
         await animals.SaveAsync(
             animal with
             {
-                Character = animal.Character with
-                {
-                    InjuryTolerances =
-                    [
-                        reductions | InjuryTolerance.Energy | InjuryTolerance.Laser,
-                        halveKinetic,
-                    ],
-                },
+                InjuryTolerances =
+                [
+                    reductions | InjuryTolerance.Energy | InjuryTolerance.Laser,
+                    halveKinetic,
+                ],
             }
         );
-        animal = (await animals.ListAsync(1)).Single();
+        animal = (await animals.ListAsync()).Single();
         Check(
             Same(
-                animal.Character.InjuryTolerances,
+                animal.InjuryTolerances,
                 reductions | InjuryTolerance.Energy | InjuryTolerance.Laser,
                 halveKinetic
             ),
             "Animal tolerance can be updated"
         );
-        await animals.SaveAsync(
-            animal with
-            {
-                Character = animal.Character with { InjuryTolerances = [] },
-            }
-        );
+        await animals.SaveAsync(animal with { InjuryTolerances = [] });
         Check(
-            (await animals.ListAsync(1)).Single().Character.InjuryTolerances is { Count: 0 },
+            (await animals.ListAsync()).Single().InjuryTolerances is { Count: 0 },
             "Animal tolerance can be cleared"
         );
         Check(
-            (await animals.ListAsync(1)).Single().Description == "Striped hide.\nLong tail.",
+            (await animals.ListAsync()).Single().Description == "Striped hide.\nLong tail.",
             "Editing animal preserves description"
         );
         await animals.SaveAsync(animal with { Description = "" });
         Check(
-            (await animals.ListAsync(1)).Single().Description == "",
+            (await animals.ListAsync()).Single().Description == "",
             "Animal description can be cleared"
         );
         var actor = new SceneCombatant(1, 1, "Hero", false, false, true, 0, 0, "777777");
@@ -459,80 +441,7 @@ public static class InjuryToleranceChecks
             "Attack outcomes saved with a single tolerance keep their reduced injury"
         );
         Console.WriteLine(
-            "Injury Tolerance records, Disruptor, stacking, migration, persistence, type filters and confirmed injury passed."
+            "Injury Tolerance records, Disruptor, stacking, persistence, type filters and confirmed injury passed."
         );
-    }
-
-    /// <summary>The single value becomes the first record, and rolling back merges the records
-    /// into one value again.</summary>
-    private static async Task RecordMigrationAsync(Action<bool, string> check)
-    {
-        const string previous = "20261122030000_VisualDistances";
-        using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        var options = new DbContextOptionsBuilder<MtuDbContext>().UseSqlite(connection).Options;
-        using (var db = new MtuDbContext(options))
-        {
-            await db.GetService<IMigrator>().MigrateAsync(previous);
-            // Insert with SQL: the Characters table still has the single InjuryTolerance column.
-            await db.Database.ExecuteSqlRawAsync(
-                """
-                INSERT INTO Campaigns (Id, Name, Day, Year, IsActive) VALUES (1, 'Legacy', 1, 1105, 1);
-                INSERT INTO Characters (Id, CampaignId, Name, PlayerName, Race, Upp, NaturalDr, Inactive, IsNpc, IsAnimal, InjuryTolerance, Speed, Description)
-                    VALUES (1, 1, 'Armoured', '', '', '777777', 0, 0, 0, 0, 7, 6, ''),
-                           (2, 1, 'Plain', '', '', '777777', 0, 0, 1, 0, 0, 6, ''),
-                           (3, 1, 'Beast', '', 'Animal', '', 0, 0, 0, 1, 19, 6, '');
-                """
-            );
-            await db.Database.MigrateAsync();
-            Task<int[]> Records(int id) =>
-                db
-                    .Database.SqlQueryRaw<int>(
-                        "SELECT Tolerance AS Value FROM CharacterInjuryTolerances WHERE CharacterId = {0} ORDER BY Sequence",
-                        id
-                    )
-                    .ToArrayAsync();
-            check(
-                (await Records(1)).SequenceEqual([7])
-                    && (await Records(2)).Length == 0
-                    && (await Records(3)).SequenceEqual([19]),
-                "Each existing Injury Tolerance becomes the character's first record"
-            );
-            check(
-                await db
-                    .Database.SqlQueryRaw<int>(
-                        "SELECT COUNT(*) AS Value FROM pragma_table_info('Characters') WHERE name = 'InjuryTolerance'"
-                    )
-                    .SingleAsync() == 0,
-                "The single Injury Tolerance column is removed"
-            );
-            var travellers = await new CharacterService(db).ListAsync(1);
-            check(
-                travellers.Single().InjuryTolerances is [var only] && (int)only == 7,
-                "The converted record loads through the Traveller service"
-            );
-            await db.Database.ExecuteSqlRawAsync(
-                "INSERT INTO CharacterInjuryTolerances (CharacterId, Sequence, Tolerance) VALUES (1, 2, 82)"
-            );
-            await db.GetService<IMigrator>().MigrateAsync(previous);
-            check(
-                (
-                    await db
-                        .Database.SqlQueryRaw<int>(
-                            "SELECT InjuryTolerance AS Value FROM Characters ORDER BY Id"
-                        )
-                        .ToArrayAsync()
-                ).SequenceEqual([7 | 16, 0, 19]),
-                "Rolling back merges the records into one value and drops Disruptor"
-            );
-            await db.Database.MigrateAsync();
-        }
-        using (var db = new MtuDbContext(options))
-            check(
-                (await new CharacterService(db).ListAsync(1)).Single().InjuryTolerances
-                    is [var merged]
-                    && merged == (InjuryTolerance)(7 | 16),
-                "Migrating up again restores the merged value as a record"
-            );
     }
 }

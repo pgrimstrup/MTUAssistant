@@ -33,8 +33,7 @@ public sealed partial class SceneService
     /// <summary>The scene's Ambient Light in metres. 0 by default.</summary>
     public async Task<int> AmbientVisualDistanceAsync(int campaignId, int sceneId)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await using var db = files.Open(campaignId);
         return await db
                 .Scenes.AsNoTracking()
                 .Where(s => s.Id == sceneId && s.CampaignId == campaignId)
@@ -46,8 +45,7 @@ public sealed partial class SceneService
     public async Task SetAmbientVisualDistanceAsync(int campaignId, int sceneId, int metres)
     {
         LineOfSight.Validate(metres, "Ambient Light");
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await using var db = files.Open(campaignId);
         var changed = await db
             .Scenes.Where(s => s.Id == sceneId && s.CampaignId == campaignId)
             .ExecuteUpdateAsync(s => s.SetProperty(s => s.AmbientVisualDistance, metres));

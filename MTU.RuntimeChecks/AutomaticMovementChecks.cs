@@ -125,16 +125,8 @@ public static class AutomaticMovementChecks
             fast.ActionFor(1).MoveSelections == 1 && fast.ActionFor(1).MovementDiameter == 19.5,
             "Automatic actions and circle both use the current character Speed"
         );
-        using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        var services = new ServiceCollection();
-        services.AddDbContext<MtuDbContext>(o => o.UseSqlite(connection));
-        services.AddScoped<SceneService>();
-        using var provider = services.BuildServiceProvider();
-        using var scope = provider.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
-        await db.Database.MigrateAsync();
-        db.Campaigns.Add(new CampaignEntity { Id = 1, Name = "Auto Move" });
+        await using var data = await TestData.CreateAsync("Auto Move");
+        var db = data.Campaign(1);
         db.Characters.Add(
             new CharacterEntity
             {
@@ -145,7 +137,7 @@ public static class AutomaticMovementChecks
             }
         );
         await db.SaveChangesAsync();
-        var scenes = scope.ServiceProvider.GetRequiredService<SceneService>();
+        var scenes = data.Get<SceneService>();
         var scene = await scenes.SaveAsync(
             new SceneInput { CampaignId = 1, Name = "Map" },
             SceneImageChecks.Png(16, 16)

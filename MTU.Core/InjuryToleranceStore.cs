@@ -22,7 +22,7 @@ internal static class InjuryToleranceStore
     /// <summary>Replaces a character's records with the given ones, dropping empty records. The
     /// caller saves the changes. Works for a character that is not saved yet.</summary>
     public static async Task ReplaceAsync(
-        MtuDbContext db,
+        CampaignDbContext db,
         CharacterEntity character,
         IReadOnlyList<InjuryTolerance>? records
     )

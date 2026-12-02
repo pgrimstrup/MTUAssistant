@@ -64,7 +64,7 @@
         @* GM-only: these dialogs are rendered on this page and never enter the player snapshot. *@
         @if (editingTraveller is { } editedTraveller) { <TravellerDialog @key="editedTraveller" Item="editedTraveller" OnSaved="() => CharacterEdited(editedTraveller.Id, close: true)" OnChanged="() => CharacterEdited(editedTraveller.Id, close: false)" OnClose="CloseEdit" /> }
         @if (editingNpc is { } editedNpc) { <NpcDialog @key="editedNpc" Item="editedNpc" OnSaved="() => CharacterEdited(editedNpc.Character.Id, close: true)" OnChanged="() => CharacterEdited(editedNpc.Character.Id, close: false)" OnClose="CloseEdit" /> }
-        @if (editingAnimal is { } editedAnimal) { <AnimalDialog @key="editedAnimal" Item="editedAnimal" CampaignId="scene.CampaignId" OnSaved="() => CharacterEdited(editedAnimal.Character.Id, close: true)" OnChanged="() => CharacterEdited(editedAnimal.Character.Id, close: false)" OnClose="CloseEdit" /> }
+        @if (editingAnimal is { } editedAnimal) { <AnimalDialog @key="editedAnimal" Item="editedAnimal" OnSaved="() => CharacterEdited(editedAnimal.Id, close: true, animal: true)" OnChanged="() => CharacterEdited(editedAnimal.Id, close: false, animal: true)" OnClose="CloseEdit" /> }
         @if (attackResolution is { } attack) { <AttackResolutionDialog @key="attack" Resolution="attack" TargetNumber="@(attackVolleyIndex + 1)" TargetCount="@(attackVolley?.Count ?? 1)" Busy="busy" Error="@error" OnChanged="AttackPreviewChanged" OnApply="ApplyAttackDamage" OnCancel="CancelAttack" /> }
         @if (preEngagement)
         {
@@ -145,23 +145,23 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
         if (SelectedActor is not { } actor) return;
         if (!await FlushTokenMoves()) return;
         CloseEdit();
-        if (actor.IsAnimal) editingAnimal = (await AnimalsStore.ListAsync(scene.CampaignId)).FirstOrDefault(a => a.Character.Id == actor.CharacterId);
+        if (actor.IsAnimal) editingAnimal = await AnimalsStore.GetAsync(actor.CharacterId);
         else if (actor.IsNpc) editingNpc = (await NpcStore.ListAsync(scene.CampaignId)).FirstOrDefault(n => n.Character.Id == actor.CharacterId);
         else editingTraveller = (await CharactersStore.ListAsync(scene.CampaignId)).FirstOrDefault(c => c.Id == actor.CharacterId);
         if (editingTraveller is null && editingNpc is null && editingAnimal is null)
             throw new ArgumentException("This combatant is no longer in the campaign.");
     });
     // Details, skills, equipment or attacks changed: reload the roster and that character's loadout.
-    private Task CharacterEdited(int characterId, bool close)
+    private Task CharacterEdited(int characterId, bool close, bool animal = false)
     {
         if (close) CloseEdit();
-        return RefreshCharacter(characterId);
+        return RefreshCharacter(characterId, animal);
     }
-    private Task RefreshCharacter(int characterId) => Run(async scene =>
+    private Task RefreshCharacter(int characterId, bool animal = false) => Run(async scene =>
     {
         entries = (await ScenesStore.CombatantsAsync(scene.CampaignId, scene.Id)).ToList();
-        if (entries.FirstOrDefault(e => e.CharacterId == characterId) is { } entry)
-            loadouts[characterId] = await LoadoutFor(scene.CampaignId, entry);
+        if (entries.FirstOrDefault(e => e.CharacterId == characterId && e.IsAnimal == animal) is { } entry)
+            loadouts[LoadoutKey(entry)] = await LoadoutFor(scene.CampaignId, entry);
         await SyncEncounterMap();
     });
     private AttackResolution? attackResolution;
@@ -191,8 +191,8 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
         await Run(async scene =>
         {
             if (!await FlushTokenMoves()) return;
-            loadouts[actor.CharacterId] = await LoadoutFor(scene.CampaignId, actor);
-            encounter.RefreshAutoWeapon(actor.Id, loadouts[actor.CharacterId].AutoScore, entries);
+            loadouts[LoadoutKey(actor)] = await LoadoutFor(scene.CampaignId, actor);
+            encounter.RefreshAutoWeapon(actor.Id, loadouts[LoadoutKey(actor)].AutoScore, entries);
             var slots = encounter.ActionFor(actor.Id).AttackTargets;
             if (slots[0].TargetId is null) throw new ArgumentException("Choose a target before resolving the attack.");
             var volley = new List<AttackResolution>();
@@ -200,10 +200,10 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
             {
                 if (slots[index].TargetId is not int targetId) continue;
                 var target = entries.First(e => e.Id == targetId);
-                var character = await FindCharacter(scene.CampaignId, target)
+                var defence = await TargetDefence(scene.CampaignId, target)
                     ?? throw new ArgumentException("The target is no longer in the campaign.");
-                loadouts[target.CharacterId] = await LoadoutFor(scene.CampaignId, target);
-                volley.Add(encounter.BeginAttack(actor.Id, entries, loadouts[actor.CharacterId], loadouts[target.CharacterId], character.NaturalDr, character.InjuryTolerances, index));
+                loadouts[LoadoutKey(target)] = await LoadoutFor(scene.CampaignId, target);
+                volley.Add(encounter.BeginAttack(actor.Id, entries, loadouts[LoadoutKey(actor)], loadouts[LoadoutKey(target)], defence.NaturalDr, defence.InjuryTolerances, index));
             }
             attackVolley = volley;
             attackVolleyIndex = 0;
@@ -290,19 +290,25 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
     private Task SetTargetReactionStance(string stance) => SelectedActor is { } actor ? ChangeEncounter(() => encounter.SetTargetReactionStance(actor.Id, stance, entries)) : Task.CompletedTask;
     private Task SetStance(string stance) => SelectedActor is { } actor ? ChangeEncounter(() => encounter.SetStance(actor.Id, stance, entries)) : Task.CompletedTask;
     private Task SetHitPoints((int Id, int Hp) change) => ChangeEncounter(() => encounter.SetHp(change.Id, change.Hp, entries));
-    private async Task<Character?> FindCharacter(int campaignId, SceneCombatant entry) => entry.IsAnimal
-        ? (await AnimalsStore.ListAsync(campaignId)).FirstOrDefault(a => a.Character.Id == entry.CharacterId)?.Character
-        : (await CharactersStore.ListAsync(campaignId, npcs: entry.IsNpc)).FirstOrDefault(c => c.Id == entry.CharacterId);
+    // An attack target's Natural DR and Injury Tolerance. Animals have no Natural DR of their own.
+    private async Task<(int NaturalDr, IReadOnlyList<InjuryTolerance>? InjuryTolerances)?> TargetDefence(int campaignId, SceneCombatant entry)
+    {
+        if (entry.IsAnimal) return (0, entry.InjuryTolerances);
+        return (await CharactersStore.ListAsync(campaignId, npcs: entry.IsNpc)).FirstOrDefault(c => c.Id == entry.CharacterId) is { } character
+            ? (character.NaturalDr, character.InjuryTolerances) : null;
+    }
     private async Task<CombatLoadout> LoadoutFor(int campaignId, SceneCombatant entry) => entry.IsAnimal
         ? AnimalCombat.Loadout(entry)
         : new CombatLoadout(await EquipmentStore.ListDetailsForCharacterAsync(campaignId, entry.CharacterId));
-    private readonly Dictionary<int, CombatLoadout> loadouts = [];
-    private CombatLoadout? SelectedLoadout => SelectedActor is { } actor ? loadouts.GetValueOrDefault(actor.CharacterId) : null;
+    // Loadouts by combatant subject: an animal's CharacterId is its animal ID, so IsAnimal is part of the key.
+    private readonly Dictionary<(bool IsAnimal, int Id), CombatLoadout> loadouts = [];
+    private static (bool IsAnimal, int Id) LoadoutKey(SceneCombatant entry) => (entry.IsAnimal, entry.CharacterId);
+    private CombatLoadout? SelectedLoadout => SelectedActor is { } actor ? loadouts.GetValueOrDefault(LoadoutKey(actor)) : null;
     private async Task SyncEncounterMap()
     {
         if (BattlemapState.Current is not { } scene) return;
-        foreach (var entry in entries.DistinctBy(e => e.CharacterId).Where(e => !loadouts.ContainsKey(e.CharacterId)))
-            loadouts[entry.CharacterId] = await LoadoutFor(scene.CampaignId, entry);
+        foreach (var entry in entries.DistinctBy(LoadoutKey).Where(e => !loadouts.ContainsKey(LoadoutKey(e))))
+            loadouts[LoadoutKey(entry)] = await LoadoutFor(scene.CampaignId, entry);
         if (SelectedActor is { } selectedActor) { encounter.RefreshAutoWeapon(selectedActor.Id, SelectedLoadout?.AutoScore ?? 0, entries); encounter.PruneAutoTargets(selectedActor.Id, entries); }
         if (map is null) return;
         await UpdateMap("setEncounterState", encounter.Active, encounter.SelectedId, entries.Where(encounter.IsDead).Select(e => e.Id).ToArray(), encounter.Round, encounter.PlayerTracker(entries), entries.Select(e => new { e.Id, HealthWidth = encounter.HealthWidth(e), HealthColour = encounter.HealthColour(e) }).ToArray(), encounter.MovementRanges(entries), encounter.SelectedId is int selected ? encounter.ActionFor(selected).TargetIds : [], SelectedActor is { } actor && encounter.ActionFor(actor.Id).MajorAction == "Ranged Attack" ? SelectedLoadout?.RangeFor(encounter.ActionFor(actor.Id)) : null, CombatActionSummary.Create(encounter, SelectedActor, entries, SelectedLoadout, player: true), entries.Where(e => encounter.ActionFor(e.Id).Unconscious).Select(e => e.Id).ToArray(), encounter.AutomaticMoveFor(entries), MapTargetingContext());
@@ -425,10 +431,12 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
         }
         await SyncEncounterMap();
     });
-    private Task AddNpc(int characterId) => Run(async scene =>
+    private Task AddNpc(SceneNpcChoice choice) => Run(async scene =>
     {
         if (!await FlushTokenMoves()) return;
-        var entry = await ScenesStore.AddCharacterAsync(scene.CampaignId, scene.Id, characterId);
+        var entry = choice.IsAnimal
+            ? await ScenesStore.AddAnimalInstanceAsync(scene.CampaignId, scene.Id, choice.CharacterId)
+            : await ScenesStore.AddCharacterAsync(scene.CampaignId, scene.Id, choice.CharacterId);
         if (entry.IsNpc)
         {
             entries.Add(entry);

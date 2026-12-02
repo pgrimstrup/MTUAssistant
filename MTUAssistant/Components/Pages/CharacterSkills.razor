@@ -1,11 +1,12 @@
 @inject CharacterService CharacterStore
+@inject AnimalService Animals
 
-<section class="skills-panel @(Embedded ? "embedded" : null)" aria-label="@($"{Character.Name} skills")">
+<section class="skills-panel @(Embedded ? "embedded" : null)" aria-label="@($"{Name} skills")">
     @if (!Embedded)
     {
     <div class="skills-heading"><div class="traveller-identity">
-        @if (CharacterToken.DataUri(Character.TokenImage) is { } token) { <img class="header-token" src="@token" alt="@($"{Character.Name} token")" /> }
-        <h2 id="skills-heading">@Character.Name · Skills</h2></div><button type="button" class="btn btn-sm btn-outline-secondary" @onclick="OnClose">Close</button></div>
+        @if (CharacterToken.DataUri(Character?.TokenImage ?? Animal?.TokenImage) is { } token) { <img class="header-token" src="@token" alt="@($"{Name} token")" /> }
+        <h2 id="skills-heading">@Name · Skills</h2></div><button type="button" class="btn btn-sm btn-outline-secondary" @onclick="OnClose">Close</button></div>
     }
     @if (error is not null) { <p class="error" role="alert">@error</p> }
     @if (skills.Count == 0 && !loading) { <p class="empty-message">No skills recorded.</p> }
@@ -40,7 +41,10 @@
 </section>
 
 @code {
-    [Parameter, EditorRequired] public Character Character { get; set; } = default!;
+    /// <summary>The Traveller or NPC whose skills are edited. Give this or <see cref="Animal"/>.</summary>
+    [Parameter] public Character? Character { get; set; }
+    /// <summary>The shared animal whose skills are edited, instead of a character.</summary>
+    [Parameter] public Animal? Animal { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public EventCallback OnChanged { get; set; }
     /// <summary>Shown inside another panel (a Traveller dialog tab): no heading, Close button or frame.</summary>
@@ -51,10 +55,18 @@
     private int level, editingId;
     private bool busy, loading;
     private string? error;
+    private string Name => Character?.Name ?? Animal?.Name ?? "";
+    private Task<IReadOnlyList<CharacterSkill>> ListSkills() =>
+        Animal is { } animal ? Animals.ListSkillsAsync(animal.Id) : CharacterStore.ListSkillsAsync(Character!.CampaignId, Character.Id);
+    private Task SaveSkill(int id, string name, int skillLevel) =>
+        Animal is { } animal ? Animals.SaveSkillAsync(new CharacterSkill(id, animal.Id, name, skillLevel))
+            : CharacterStore.SaveSkillAsync(Character!.CampaignId, new CharacterSkill(id, Character.Id, name, skillLevel));
+    private Task DeleteSkill(int id) =>
+        Animal is { } animal ? Animals.DeleteSkillAsync(animal.Id, id) : CharacterStore.DeleteSkillAsync(Character!.CampaignId, Character.Id, id);
     protected override async Task OnInitializedAsync()
     {
         loading = true;
-        try { skills = await CharacterStore.ListSkillsAsync(Character.CampaignId, Character.Id); }
+        try { skills = await ListSkills(); }
         catch (Exception) { error = "Unable to load skills."; }
         finally { loading = false; }
     }
@@ -84,8 +96,8 @@
         busy = true;
         try
         {
-            await CharacterStore.SaveSkillAsync(Character.CampaignId, new CharacterSkill(editingId, Character.Id, SkillName(), level));
-            skills = await CharacterStore.ListSkillsAsync(Character.CampaignId, Character.Id);
+            await SaveSkill(editingId, SkillName(), level);
+            skills = await ListSkills();
             CancelEdit();
             await OnChanged.InvokeAsync();
         }
@@ -99,8 +111,8 @@
         busy = true;
         try
         {
-            await CharacterStore.DeleteSkillAsync(Character.CampaignId, Character.Id, skill.Id);
-            skills = await CharacterStore.ListSkillsAsync(Character.CampaignId, Character.Id);
+            await DeleteSkill(skill.Id);
+            skills = await ListSkills();
             if (editingId == skill.Id) CancelEdit();
             error = null;
             await OnChanged.InvokeAsync();

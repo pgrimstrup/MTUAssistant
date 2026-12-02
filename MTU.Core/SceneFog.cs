@@ -12,8 +12,7 @@ public sealed partial class SceneService
     /// <summary>Whether fog of war is shown in this scene's GM and player views. Off by default.</summary>
     public async Task<bool> FogEnabledAsync(int campaignId, int sceneId)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await using var db = files.Open(campaignId);
         return await db
                 .Scenes.AsNoTracking()
                 .Where(s => s.Id == sceneId && s.CampaignId == campaignId)
@@ -25,8 +24,7 @@ public sealed partial class SceneService
     /// <summary>Turns fog on or off. The painted fog state is kept, so turning fog back on restores it.</summary>
     public async Task SetFogEnabledAsync(int campaignId, int sceneId, bool enabled)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await using var db = files.Open(campaignId);
         var changed = await db
             .Scenes.Where(s => s.Id == sceneId && s.CampaignId == campaignId)
             .ExecuteUpdateAsync(s => s.SetProperty(s => s.FogEnabled, enabled));
@@ -36,8 +34,7 @@ public sealed partial class SceneService
 
     public async Task<IReadOnlyList<FogCell>> LoadFogAsync(int campaignId, int sceneId)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await using var db = files.Open(campaignId);
         await RequireScene(db, campaignId, sceneId);
         var json = await db
             .Scenes.AsNoTracking()
@@ -55,8 +52,7 @@ public sealed partial class SceneService
         IReadOnlyList<FogCell> cells
     )
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await using var db = files.Open(campaignId);
         var scene =
             await db
                 .Scenes.AsNoTracking()

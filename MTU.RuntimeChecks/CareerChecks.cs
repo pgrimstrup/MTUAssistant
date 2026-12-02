@@ -302,20 +302,11 @@ public static class CareerChecks
         );
 
         // Storage.
-        using (var connection = new SqliteConnection("Data Source=:memory:"))
         {
-            await connection.OpenAsync();
-            var options = new DbContextOptionsBuilder<MtuDbContext>().UseSqlite(connection).Options;
-            await using var db = new MtuDbContext(options);
-            await db.Database.EnsureCreatedAsync();
-            db.Campaigns.AddRange(
-                new CampaignEntity { Id = 1, Name = "Careers" },
-                new CampaignEntity { Id = 2, Name = "Elsewhere" }
-            );
-            await db.SaveChangesAsync();
-            var characters = new CharacterService(db);
-            var npcs = new NpcService(db, characters);
-            var careers = new CareerService(db);
+            await using var data = await TestData.CreateAsync("Careers", "Elsewhere");
+            var characters = data.Get<CharacterService>();
+            var npcs = data.Get<NpcService>();
+            var careers = data.Get<CareerService>();
             var id = await characters.SaveAsync(
                 new Character(0, 1, "", "Veteran", "", "777777", 0, Birthday: 120)
             );
@@ -479,16 +470,19 @@ public static class CareerChecks
                     && (await careers.ListAsync(1, id)).Count == 3,
                 "Careers are isolated by campaign"
             );
-            var animalId = await new AnimalService(db).SaveAsync(
-                new Animal(
-                    new Character(0, 1, "", "Beast", "Animal", "", 0),
-                    10,
-                    AnimalTypes.All[0],
-                    AnimalTypes.Behaviours[0],
-                    "",
-                    []
-                )
-            );
+            // Animals are shared core data, not characters, so their IDs name no character.
+            var animalId = await data.Get<AnimalService>()
+                .SaveAsync(
+                    new Animal(
+                        0,
+                        "Beast",
+                        10,
+                        AnimalTypes.All[0],
+                        AnimalTypes.Behaviours[0],
+                        "",
+                        []
+                    )
+                );
             await Rejects(
                 () => careers.SaveAsync(1, new CareerTerm(0, animalId, 0, "Drifter")),
                 "Animal given a career"
@@ -504,116 +498,15 @@ public static class CareerChecks
             );
             await characters.DeleteAsync(1, id);
             Check(
-                await db.CareerTerms.CountAsync() == 1,
+                await data.Campaign(1).CareerTerms.CountAsync()
+                    + await data.Campaign(2).CareerTerms.CountAsync()
+                    == 1,
                 "Deleting a Traveller deletes its career terms"
             );
         }
 
-        // Migration: Terms Served text and stored ranks become career terms, in both directions.
-        using (var connection = new SqliteConnection("Data Source=:memory:"))
-        {
-            await connection.OpenAsync();
-            var options = new DbContextOptionsBuilder<MtuDbContext>().UseSqlite(connection).Options;
-            await using var db = new MtuDbContext(options);
-            var migrator = db.GetService<IMigrator>();
-            const string previous = "20261107050000_SceneFogEnabled";
-            await migrator.MigrateAsync(previous);
-            // Insert with SQL: the Characters table still has the old columns.
-            await db.Database.ExecuteSqlRawAsync(
-                """
-                INSERT INTO Campaigns (Id, Name, Day, Year, IsActive) VALUES (1, 'Legacy', 1, 1105, 1);
-                INSERT INTO Characters (Id, CampaignId, Name, PlayerName, Race, Upp, TermsServed, HighestNavalRank, HighestScoutRank, NaturalDr, Inactive, IsNpc, IsAnimal, InjuryTolerance, Speed, Description) VALUES
-                    (1, 1, 'Officer', '', '', '777777', 'Navy 3, Diplomat 1', 2, 0, 0, 0, 0, 0, 0, 6, ''),
-                    (2, 1, 'Plain', '', '', '777777', '3', 0, 0, 0, 0, 0, 0, 0, 6, ''),
-                    (3, 1, 'Ranked', '', '', '777777', ' scouts 2 ,Navy', 5, 1, 0, 0, 0, 0, 0, 6, ''),
-                    (4, 1, 'Fresh', '', '', '777777', '0', 3, 0, 0, 0, 0, 0, 0, 6, ''),
-                    (5, 1, 'Blank', '', '', '777777', '', 0, 0, 0, 0, 0, 0, 0, 6, ''),
-                    (6, 1, 'Ancient', '', '', '777777', 'Navy 300', 0, 0, 0, 0, 0, 0, 0, 6, ''),
-                    (7, 1, 'Contact', '', '', '777777', 'Rogue 2', 0, 0, 0, 0, 1, 0, 0, 6, ''),
-                    (8, 1, 'Beast', '', 'Animal', '', '4', 0, 0, 0, 0, 0, 1, 0, 6, '');
-                """
-            );
-            for (var pass = 0; pass < 2; pass++)
-            {
-                await migrator.MigrateAsync();
-                var careers = new CareerService(db);
-                var officer = await careers.ListAsync(1, 1);
-                Check(
-                    officer
-                        .Select(t => (t.Service, t.Advancement))
-                        .SequenceEqual([
-                            ("Navy", true),
-                            ("Navy", true),
-                            ("Navy", false),
-                            ("Diplomat", false),
-                        ])
-                        && officer.All(t => t is { Survival: true, Commission: false, Notes: "" })
-                        && CareerRules.HighestRank(officer, "Navy") == 2,
-                    "Migration turns the text into terms and reproduces the stored Naval rank"
-                );
-                Check(
-                    CareerRules.Summary(await careers.ListAsync(1, 2)) == "Unknown 3",
-                    "A plain number becomes that many terms in an unknown service"
-                );
-                var ranked = await careers.ListAsync(1, 3);
-                Check(
-                    ranked
-                        .Select(t => (t.Service, t.Advancement))
-                        .SequenceEqual([("Scout", true), ("Scout", false), ("Navy", true)])
-                        && CareerRules.HighestRank(ranked, "Scout") == 1
-                        && CareerRules.HighestRank(ranked, "Navy") == 1,
-                    "Plural names, loose spacing and a name with no number are converted"
-                );
-                if (pass == 0)
-                    Check(
-                        ranked[0].Notes
-                            == "Highest Naval Rank was 5 before career terms were added."
-                            && ranked.Skip(1).All(t => t.Notes == ""),
-                        "A rank that cannot be reproduced is recorded in the first term's notes"
-                    );
-                Check(
-                    (await careers.ListAsync(1, 4)).Count == 0
-                        && (await careers.ListAsync(1, 5)).Count == 0
-                        && (await careers.ListAsync(1, 6)).Count == 20
-                        && CareerRules.Summary(await careers.ListAsync(1, 7)) == "Rogue 2"
-                        && await db.CareerTerms.CountAsync(t => t.CharacterId == 8) == 0,
-                    "Zero and blank give no terms, long entries are capped, NPCs convert and animals do not"
-                );
-                Check(
-                    (await new CharacterService(db).ListAsync(1)).All(c => c.Birthday == 1)
-                        && await db
-                            .Database.SqlQueryRaw<int>(
-                                "SELECT COUNT(*) AS Value FROM pragma_table_info('Characters') WHERE name IN ('TermsServed','HighestNavalRank','HighestScoutRank')"
-                            )
-                            .SingleAsync() == 0,
-                    "Existing characters get birthday 1 and the old columns are removed"
-                );
-                if (pass == 0)
-                {
-                    await migrator.MigrateAsync(previous);
-                    Check(
-                        await db
-                            .Database.SqlQueryRaw<string>(
-                                "SELECT TermsServed || '|' || HighestNavalRank || '|' || HighestScoutRank AS Value FROM Characters WHERE Id = 1"
-                            )
-                            .SingleAsync() == "Navy 3, Diplomat 1|2|0"
-                            && await db
-                                .Database.SqlQueryRaw<string>(
-                                    "SELECT TermsServed || '|' || HighestScoutRank AS Value FROM Characters WHERE Id = 3"
-                                )
-                                .SingleAsync() == "Scout 2, Navy 1|1"
-                            && await db
-                                .Database.SqlQueryRaw<int>(
-                                    "SELECT COUNT(*) AS Value FROM sqlite_master WHERE name = 'CareerTerms'"
-                                )
-                                .SingleAsync() == 0,
-                        "Rollback rebuilds the Terms Served text and ranks from the terms"
-                    );
-                }
-            }
-        }
         Console.WriteLine(
-            "Career ranks, commissions, age and birthdays, term storage, campaign isolation and the terms migration checks passed."
+            "Career ranks, commissions, age and birthdays, term storage and campaign isolation checks passed."
         );
     }
 }

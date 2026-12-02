@@ -9,7 +9,7 @@ The app is well advanced. Extend and refine what's here; don't redesign it. If a
 - **Never change git state.** Paul handles all commits, pushes and pulls. Don't run `commit`, `push`, `pull`, `fetch`, `merge`, `rebase`, `checkout`/`switch`, `branch`, `stash`, `reset`, `restore`, `clean` or `add`. Read-only commands (`status`, `diff`, `log`) are fine.
 - **Check `git status` before starting.** If there's uncommitted work, ask whether to wait or build on top of it.
 - **When a change is ready**, list the changed files and suggest a one-line commit message.
-- **Don't touch Paul's real database** in `%LOCALAPPDATA%\MTU` (SQLite). The app applies EF migrations to it automatically at startup, so **don't launch the app after adding a migration** without asking first. The RuntimeChecks use their own in-memory databases, so they're safe.
+- **Don't touch Paul's real data**: the SQLite files in `%ProgramData%\mtu` (`charted-space.dat`, `core-data.dat`, `campaigns\*.dat`) and the legacy `%LOCALAPPDATA%\MTU\mtu.dat`. The app applies EF migrations to them automatically at startup, so **don't launch the app after adding a migration** without asking first. The RuntimeChecks use in-memory databases or their own temporary data folders (`TestData`), so they're safe.
 - **Don't run the app.** Don't start it, including through a preview or dev server, to verify a change, and never leave a copy running. A running copy locks the build output. Paul runs the app himself, outside the agent.
 - **Ask before:** migrations or other changes that could lose campaign data, deleting files or data, swapping frameworks or libraries, changing a rules interpretation, or building anything out of scope.
 - **Otherwise, decide.** For routine or easily reversible choices, go with sensible defaults and list the choices you made at the end.
@@ -42,20 +42,20 @@ The app is well advanced. Extend and refine what's here; don't redesign it. If a
 ## Stack and layout
 
 - **.NET 10** with nullable enabled. A **Blazor Web App** with Interactive Server rendering applied globally.
-- **EF Core 10 + SQLite.** Migrations are applied automatically at startup.
+- **EF Core 10 + SQLite.** Three contexts, one per data file: `ChartedSpaceDbContext` (sector data), `CoreDataDbContext` (Supply Catalog, Cover Protection, animals) and `CampaignDbContext` (one file per campaign, opened through `CampaignDatabases`). Migrations are applied automatically at startup. `ARCHITECTURE.md` (Data files) has the detail.
 - **UI:** Bootstrap 5 dark theme with no component library; use plain Razor components with scoped `.razor.css`.
 - **Maps:** PixiJS + pixi-viewport in JS modules under `MTUAssistant/wwwroot/js`, called through `IJSRuntime` imports.
 
 | Project | Purpose |
 |---|---|
-| `MTU.Core` | Rules, services, EF entities, `MtuDbContext`, migrations, generators, combat, trade, map projections |
+| `MTU.Core` | Rules, services, EF entities, the three data contexts, migrations, generators, combat, trade, map projections |
 | `MTU.Mapping` | Minimal-API map endpoints |
 | `MTU.TravellerMap` | travellermap.com client |
 | `MTUAssistant` | Blazor app: pages, layout, map components, UI state services |
 | `MTU.RuntimeChecks` | Console app of deterministic checks (the test suite). **Not in the `.slnx`**, so run it explicitly. |
 
 Use the names already in the code:
-- **Travellers** are PCs and **Patrons and Enemies** are NPCs. Both share the `Characters` table, and NPCs add an `NPCs` profile. **Animals and Creatures** live in `Characters` too, with an `Animals` profile.
+- **Travellers** are PCs and **Patrons and Enemies** are NPCs. Both share the `Characters` table, and NPCs add an `NPCs` profile. **Animals and Creatures** are separate: an `Animals` table in core data, shared by every campaign.
 - **Scenes** are battlemap definitions.
 - The **Combat Tracker** holds the per-scene encounter roster.
 
@@ -63,18 +63,19 @@ Use the names already in the code:
 
 - **Domain logic lives in `MTU.Core`,** in plain C# with no Blazor dependencies. Keep Razor pages and JS thin. Put testable JS logic in pure exported functions.
 - **Services** are registered in `ServiceCollectionExtensions.AddMtuDatabase`. Data services are scoped. The catalogue services (`SystemDataProvider`, `SearchService`, `MapDataService`, `WorldSelectionService`) are singletons publishing immutable snapshots, so never mutate them.
-- **Campaign isolation:** every campaign-owned query and command is scoped by `campaignId` and rejects cross-campaign IDs. Shared data is the deliberate exception: the Supply Catalog, Cover Protection, animals marked Shared, and saved trade, passenger and freight results (kept by world) belong to every campaign.
+- **Campaign isolation:** every campaign-owned query and command is scoped by `campaignId`, opens that campaign's file and rejects cross-campaign IDs. Saved trade, passenger and freight results belong to a campaign too. Shared data is the deliberate exception: the Supply Catalog, Cover Protection and animals (core data) and sector data belong to every campaign. References across files have no foreign keys, so deletes that cross files are done in code (`CampaignDatabases.EquipmentDeletedAsync`, `AnimalDeletedAsync`).
 - **Large binaries** (scene images, tokens) go through campaign-scoped endpoints, never Blazor UI state.
 - **Randomness:** follow the existing approach in the class you're changing. Don't add a parallel dice abstraction without discussing it first.
 - **Dependencies:** don't add NuGet or JS packages without saying why.
 
 ## Migrations
 
-- Every schema change needs a new migration in `MTU.Core/Data/Migrations` that preserves existing data.
-- **IDs:** existing migrations use hand-picked timestamps (e.g. `20261107050000_SceneFogEnabled`), some later than the real time. Rename a generated migration's ID (file names and the `[Migration("…")]` attribute) so it sorts after the latest one.
-- **Model snapshot:** `MtuDbContextModelSnapshot.cs` has been hand-edited and isn't in EF's canonical order. Don't replace it with a regenerated one; add only the new lines. Then confirm with `dotnet ef migrations has-pending-model-changes --project MTU.Core --startup-project MTU.Core`.
-- **`Down()`:** EF can't rebuild SQLite tables when the previous migration has no Designer file (e.g. `TrackerInstanceNames`). Use `migrationBuilder.Sql("ALTER TABLE … DROP COLUMN …;")` instead of `DropColumn`. The RuntimeChecks roll migrations back, so they'll catch this.
-- **Migration-history checks** (e.g. `InstanceNameChecks`, the rename rollback in `RuntimeChecks/Program.cs`) migrate to an older schema and then insert data. Insert that data with raw SQL, not with current services or entities, or every new column breaks them.
+- Every schema change needs a new migration that preserves existing data, in the folder of its context: `MTU.Core/Data/Migrations/ChartedSpace`, `CoreData` or `Campaign`. Pass `--context` to `dotnet ef`. Each folder starts from a `20261202010000_…Baseline` migration.
+- **IDs:** migrations use hand-picked timestamps (e.g. `20261202010000_CampaignBaseline`), some later than the real time. Rename a generated migration's ID (file names and the `[Migration("…")]` attribute) so it sorts after the latest one.
+- **Model snapshots:** add only the new lines to the context's snapshot rather than replacing it with a regenerated one. Then confirm with `dotnet ef migrations has-pending-model-changes --project MTU.Core --startup-project MTU.Core --context <Context>` for each context you changed.
+- **`Down()`:** keep a Designer file with every migration, or EF can't rebuild SQLite tables when rolling back past it. Without one, use `migrationBuilder.Sql("ALTER TABLE … DROP COLUMN …;")` instead of `DropColumn`.
+- **Migration checks** that migrate to an older schema and then insert data must insert it with raw SQL, not with current services or entities, or every new column breaks them.
+- **Legacy mtu.dat:** `LegacyDataMigration` copies the old single file into the new ones once. It reads only the final legacy schema (`MTU.RuntimeChecks/LegacyMtuSchema.sql`), so a new column in the new files needs a default, not a change to the legacy copy.
 
 ## Formatting: CSharpier
 
@@ -98,7 +99,7 @@ Get-ChildItem MTUAssistant -Recurse -Filter *.test.mjs | ForEach-Object { node $
 csharpier check .
 ```
 
-**Baseline (28 Nov 2026):** 0 warnings, 0 errors, all RuntimeChecks pass, all 24 `.mjs` tests pass. A new warning counts as a regression. When you add or remove a test file, update this count and date in the same change. If you can't run something, say so plainly. Paul checks the UI in a browser himself, so finish by telling him what to look at.
+**Baseline (2 Dec 2026):** 0 warnings, 0 errors, all RuntimeChecks pass, all 24 `.mjs` tests pass. A new warning counts as a regression. When you add or remove a test file, update this count and date in the same change. If you can't run something, say so plainly. Paul checks the UI in a browser himself, so finish by telling him what to look at.
 
 ## Documentation
 

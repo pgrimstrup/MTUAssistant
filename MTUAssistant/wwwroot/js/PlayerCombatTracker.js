@@ -36,7 +36,7 @@ export function renderPlayerTracker(host,state,doc = globalThis.document) {
         frame.setAttribute('aria-hidden','true'); row.appendChild(frame);
         if (entry.hasTokenImage) {
             const portrait = doc.createElement('img'); portrait.className = 'portrait'; portrait.alt = '';
-            portrait.src = new URL(`api/characters/${state.scene.campaignId}/${entry.characterId}/token`,doc.baseURI).href;
+            portrait.src = new URL(`api/scenes/${state.scene.campaignId}/tokens/${entry.id}/image`,doc.baseURI).href;
             portrait.onerror = () => portrait.replaceWith(fallback);
             frame.appendChild(portrait);
         } else frame.appendChild(fallback);

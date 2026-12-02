@@ -38,21 +38,21 @@ public sealed partial class SceneService
         int characterId
     )
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        if (files.Find(campaignId) is null)
+            return CurrentCharacteristics.None;
+        await using var db = files.Open(campaignId);
         var tokens = await db
             .SceneTokens.AsNoTracking()
             .Where(t =>
                 t.CharacterId == characterId
                 && t.Scene.CampaignId == campaignId
-                && t.Character.CampaignId == campaignId
-                && !t.Character.IsAnimal
+                && t.Character!.CampaignId == campaignId
             )
             .Select(t => new
             {
                 t.Id,
                 t.Scene.EncounterState,
-                t.Character.Upp,
+                t.Character!.Upp,
             })
             .Take(2)
             .ToListAsync();

@@ -49,7 +49,11 @@ public sealed record Npc(
     NpcType Type = NpcType.AllyEnemy
 );
 
-public sealed class NpcService(MtuDbContext db, CharacterService characterStore)
+public sealed class NpcService(
+    CampaignDatabases files,
+    CoreDataDbContext core,
+    CharacterService characterStore
+)
 {
     public async Task<IReadOnlyList<Npc>> ListAsync(int campaignId, bool equippedOnly = false)
     {
@@ -58,6 +62,9 @@ public sealed class NpcService(MtuDbContext db, CharacterService characterStore)
             npcs: true,
             equippedOnly: equippedOnly
         );
+        if (files.Find(campaignId) is null)
+            return [];
+        await using var db = files.Open(campaignId);
         var details = await db
             .NPCs.AsNoTracking()
             .Where(p => p.Character.CampaignId == campaignId && p.Character.IsNpc)
@@ -140,12 +147,13 @@ public sealed class NpcService(MtuDbContext db, CharacterService characterStore)
         )
             throw new ArgumentException("Choose a PNG, JPEG, GIF or WebP image up to 2 MB.");
         initialSkills = NpcGenerator.RecordedSkills(initialSkills);
-        if (!await db.Campaigns.AnyAsync(c => c.Id == actor.CampaignId))
+        if (files.Find(actor.CampaignId) is null)
             throw new ArgumentException("The selected campaign no longer exists.");
+        await using var db = files.Open(actor.CampaignId);
         IReadOnlyList<EquipmentItem> initialEquipment = [];
         if (actor.Id == 0 && character.Type == NpcType.Combatant)
         {
-            var catalogue = await db.Equipment.AsNoTracking().ToArrayAsync();
+            var catalogue = await core.Equipment.AsNoTracking().ToArrayAsync();
             var selected = actor.Equipment ?? CombatantLoadouts.Select(character, catalogue);
             var ids = selected.Select(e => e.Id).Distinct().ToArray();
             initialEquipment = catalogue.Where(e => ids.Contains(e.Id)).ToArray();
@@ -249,6 +257,11 @@ public sealed class NpcService(MtuDbContext db, CharacterService characterStore)
 
     public async Task DeleteAsync(int campaignId, int characterId)
     {
+        if (files.Find(campaignId) is null)
+            throw new ArgumentException(
+                "This character is not a patron or enemy in the current campaign."
+            );
+        await using var db = files.Open(campaignId);
         var entity =
             await db.Characters.SingleOrDefaultAsync(t =>
                 t.Id == characterId && t.CampaignId == campaignId && t.IsNpc

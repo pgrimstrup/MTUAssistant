@@ -170,7 +170,7 @@ public static class CoverProtectionDefaults
     ];
 }
 
-public sealed class CoverProtectionService(MtuDbContext db)
+public sealed class CoverProtectionService(CoreDataDbContext db)
 {
     public async Task<IReadOnlyList<CoverProtection>> ListAsync() =>
         await db.CoverProtections.AsNoTracking().OrderBy(c => c.Name).ToArrayAsync();

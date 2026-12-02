@@ -31,7 +31,7 @@ public sealed class SectorDataService(IServiceScopeFactory scopeFactory)
     )
     {
         await using var scope = scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<ChartedSpaceDbContext>();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var sectors = await db.Sectors.CountAsync(cancellationToken);
         var names = await db.SectorNames.CountAsync(cancellationToken);
@@ -83,7 +83,7 @@ public sealed class SectorDataService(IServiceScopeFactory scopeFactory)
         if (completedUtc.Kind != DateTimeKind.Utc)
             throw new ArgumentException("Refresh completion must use UTC.", nameof(completedUtc));
         await using var scope = scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<ChartedSpaceDbContext>();
         var state = await db.SectorRefreshState.SingleOrDefaultAsync(s => s.Id == 1);
         if (state is null)
         {

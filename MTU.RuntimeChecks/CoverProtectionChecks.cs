@@ -14,13 +14,9 @@ public static class CoverProtectionChecks
 
     public static async Task RunAsync()
     {
-        using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        using var db = new MtuDbContext(
-            new DbContextOptionsBuilder<MtuDbContext>().UseSqlite(connection).Options
-        );
-        await db.Database.MigrateAsync();
-        var store = new CoverProtectionService(db);
+        await using var data = await TestData.CreateAsync();
+        var db = data.Core;
+        var store = data.Get<CoverProtectionService>();
         var seeds = await store.ListAsync();
         Check(
             seeds.Count == 21

@@ -115,22 +115,10 @@ public static class StarshipChecks
             "A multiplier without a position name is kept as the name"
         );
 
-        using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        var services = new ServiceCollection();
-        services.AddDbContext<MtuDbContext>(o => o.UseSqlite(connection));
-        services.AddScoped<StarshipService>();
-        using var provider = services.BuildServiceProvider();
-        using (var scope = provider.CreateScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
-            await db.Database.MigrateAsync();
-            db.Campaigns.AddRange(
-                new CampaignEntity { Id = 1, Name = "Home" },
-                new CampaignEntity { Id = 2, Name = "Away" }
-            );
-            await db.SaveChangesAsync();
-            var ships = scope.ServiceProvider.GetRequiredService<StarshipService>();
+            await using var data = await TestData.CreateAsync("Home", "Away");
+            var db = data.Campaign(1);
+            var ships = data.Get<StarshipService>();
             Starship New(
                 int campaignId,
                 string name,
@@ -393,31 +381,15 @@ public static class StarshipChecks
                 () => ships.DeleteAsync(1, beowulf.Id),
                 "A deleted ship can't be deleted again"
             );
-            db.ChangeTracker.Clear();
-            db.Campaigns.Remove(await db.Campaigns.SingleAsync(c => c.Id == 2));
-            await db.SaveChangesAsync();
+            var awayFile = data.Files.Find(2)!.Path;
+            data.Files.Delete(2);
             Check(
-                !await db.Starships.AnyAsync(s => s.CampaignId == 2),
-                "Deleting a campaign deletes its ships"
-            );
-
-            // The migration rolls back and forward again.
-            var migrator = db.GetService<IMigrator>();
-            await migrator.MigrateAsync("20261122040000_InjuryToleranceRecords");
-            var tables = await db
-                .Database.SqlQueryRaw<string>(
-                    "SELECT name AS Value FROM sqlite_master WHERE type = 'table' AND name LIKE 'Starship%'"
-                )
-                .ToListAsync();
-            Check(tables.Count == 0, "Rolling back the Starships migration drops its tables");
-            await migrator.MigrateAsync();
-            Check(
-                !await db.Starships.AnyAsync(),
-                "The Starships migration applies again after a rollback"
+                !File.Exists(awayFile) && (await ships.ListAsync(2)).Count == 0,
+                "Deleting a campaign deletes its file and its ships"
             );
         }
         Console.WriteLine(
-            "Starship performance, crew, saving, validation, equipping, campaign isolation, deletion and migration checks passed."
+            "Starship performance, crew, saving, validation, equipping, campaign isolation and deletion checks passed."
         );
     }
 }

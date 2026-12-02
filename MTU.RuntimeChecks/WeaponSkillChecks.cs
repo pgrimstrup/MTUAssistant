@@ -14,19 +14,18 @@ public static class WeaponSkillChecks
             if (!value)
                 throw new Exception(message);
         }
-        using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        await using var db = new MtuDbContext(
-            new DbContextOptionsBuilder<MtuDbContext>().UseSqlite(connection).Options
+        await using var data = await TestData.CreateAsync("Weapon skills");
+        var campaign = data.Campaign(1);
+        var db = data.Core;
+        campaign.Characters.Add(
+            new CharacterEntity
+            {
+                Id = 1,
+                CampaignId = 1,
+                Name = "Traveller",
+            }
         );
-        var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20261103221959_EncounterPersistence");
-        db.Campaigns.Add(new CampaignEntity { Id = 1, Name = "Weapon skills" });
-        await db.SaveChangesAsync();
-        // Use the historical schema before new character columns are migrated.
-        await db.Database.ExecuteSqlRawAsync(
-            "INSERT INTO Characters (Id, CampaignId, Name, PlayerName, Race, Upp, TermsServed, HighestNavalRank, HighestScoutRank, NaturalDr, Inactive, IsNpc) VALUES (1,1,'Traveller','','','','0',0,0,0,0,0)"
-        );
+        await campaign.SaveChangesAsync();
         db.Equipment.AddRange(
             new EquipmentItem
             {
@@ -45,17 +44,22 @@ public static class WeaponSkillChecks
             }
         );
         await db.SaveChangesAsync();
-        await db.Database.ExecuteSqlRawAsync(
-            "INSERT INTO CharacterEquipment (CharacterId, EquipmentId, Equipped) VALUES (1, 1, 1)"
+        campaign.CharacterEquipment.Add(
+            new CharacterEquipmentEntity
+            {
+                CharacterId = 1,
+                EquipmentId = 1,
+                Equipped = true,
+            }
         );
-        await migrator.MigrateAsync();
+        await campaign.SaveChangesAsync();
         Check(
-            await db.CharacterEquipment.CountAsync() == 1
+            await campaign.CharacterEquipment.CountAsync() == 1
                 && (await db.Equipment.AsNoTracking().SingleAsync(e => e.Id == 2)).RequiredSkill
                     == "Vacc Suit 1",
-            "Nullable skill migration preserves loadouts and armour requirements"
+            "Loadouts and armour requirements are stored"
         );
-        var store = new EquipmentService(db);
+        var store = data.Get<EquipmentService>();
         await store.SaveCharacterDetailsAsync(
             1,
             1,

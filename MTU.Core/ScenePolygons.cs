@@ -22,8 +22,7 @@ public sealed partial class SceneService
 
     public async Task<IReadOnlyList<ScenePolygon>> LoadPolygonsAsync(int campaignId, int sceneId)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await using var db = files.Open(campaignId);
         await RequireScene(db, campaignId, sceneId);
         var json = await db
             .Scenes.AsNoTracking()
@@ -43,8 +42,7 @@ public sealed partial class SceneService
         IReadOnlyList<ScenePolygon> polygons
     )
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
+        await using var db = files.Open(campaignId);
         var scene =
             await db
                 .Scenes.AsNoTracking()

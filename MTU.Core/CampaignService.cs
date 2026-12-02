@@ -13,21 +13,24 @@ public sealed record Campaign(
     bool IsActive
 );
 
-public sealed class CampaignService(MtuDbContext db)
+/// <summary>Lists, edits, switches and deletes campaigns. Each campaign has its own data file (see
+/// <see cref="CampaignDatabases"/>): renaming a campaign renames its file, and deleting one deletes
+/// its file.</summary>
+public sealed class CampaignService(CampaignDatabases files)
 {
     public event Action<Campaign?>? Changed;
 
     private async Task PublishAsync() =>
         Changed?.Invoke((await ListAsync()).FirstOrDefault(c => c.IsActive));
 
-    private static Campaign ToCampaign(CampaignEntity e) =>
-        new(e.Id, e.Name, e.Day, e.Year, e.LocationSectorId, e.LocationHex, e.IsActive);
+    private static Campaign ToCampaign(CampaignFile f) =>
+        new(f.Id, f.Name, f.Day, f.Year, f.LocationSectorId, f.LocationHex, f.IsActive);
 
-    public async Task<IReadOnlyList<Campaign>> ListAsync() =>
-        (await db.Campaigns.AsNoTracking().OrderBy(c => c.Name).ThenBy(c => c.Id).ToListAsync())
-            .Select(ToCampaign)
-            .ToArray();
+    public Task<IReadOnlyList<Campaign>> ListAsync() =>
+        Task.FromResult<IReadOnlyList<Campaign>>(files.List().Select(ToCampaign).ToArray());
 
+    /// <summary>Adds a campaign (Id 0), which gets a new file and becomes the active campaign, or
+    /// updates one. A new name renames the campaign's file.</summary>
     public async Task SaveAsync(Campaign campaign)
     {
         var name = campaign.Name?.Trim();
@@ -39,78 +42,66 @@ public sealed class CampaignService(MtuDbContext db)
             throw new ArgumentException("Year must be at least 1.");
         if ((campaign.LocationSectorId is null) != (campaign.LocationHex is null))
             throw new ArgumentException("Select a valid current location.");
-        await using var transaction = await db.Database.BeginTransactionAsync();
-        var entity =
-            campaign.Id == 0
-                ? new CampaignEntity()
-                : await db.Campaigns.SingleAsync(c => c.Id == campaign.Id);
+        // Two campaigns with exactly the same name would share a data file name.
+        if (files.List().Any(c => c.Id != campaign.Id && c.Name == name))
+            throw new ArgumentException($"There is already a campaign called {name}.");
         if (campaign.Id == 0)
         {
-            foreach (var active in await db.Campaigns.Where(c => c.IsActive).ToListAsync())
-                active.IsActive = false;
-            await db.SaveChangesAsync();
-            entity.IsActive = true;
-            db.Campaigns.Add(entity);
+            files.Create(
+                name,
+                campaign.Day,
+                campaign.Year,
+                campaign.LocationSectorId,
+                campaign.LocationHex
+            );
+            await PublishAsync();
+            return;
         }
-        entity.Name = name;
-        entity.Day = campaign.Day;
-        entity.Year = campaign.Year;
-        entity.LocationSectorId = campaign.LocationSectorId;
-        entity.LocationHex = campaign.LocationHex;
-        await db.SaveChangesAsync();
-        await transaction.CommitAsync();
+        var file =
+            files.Find(campaign.Id)
+            ?? throw new ArgumentException("The selected campaign no longer exists.");
+        if (file.Name != name)
+            files.Rename(campaign.Id, name);
+        await using (var db = files.Open(campaign.Id))
+        {
+            var entity = await db.Campaigns.SingleAsync(c => c.Id == campaign.Id);
+            entity.Day = campaign.Day;
+            entity.Year = campaign.Year;
+            entity.LocationSectorId = campaign.LocationSectorId;
+            entity.LocationHex = campaign.LocationHex;
+            await db.SaveChangesAsync();
+        }
         await PublishAsync();
     }
 
     public async Task AdjustDateAsync(int id, int days)
     {
-        var campaign = await db.Campaigns.SingleAsync(c => c.Id == id);
-        var absoluteDay = ((long)campaign.Year - 1) * 365 + campaign.Day - 1 + days;
-        if (absoluteDay < 0 || absoluteDay >= (long)int.MaxValue * 365)
-            throw new ArgumentException(
-                "The resulting campaign date is outside the supported range."
-            );
-        campaign.Year = (int)(absoluteDay / 365) + 1;
-        campaign.Day = (int)(absoluteDay % 365) + 1;
-        await db.SaveChangesAsync();
+        await using (var db = files.Open(id))
+        {
+            var campaign = await db.Campaigns.SingleAsync(c => c.Id == id);
+            var absoluteDay = ((long)campaign.Year - 1) * 365 + campaign.Day - 1 + days;
+            if (absoluteDay < 0 || absoluteDay >= (long)int.MaxValue * 365)
+                throw new ArgumentException(
+                    "The resulting campaign date is outside the supported range."
+                );
+            campaign.Year = (int)(absoluteDay / 365) + 1;
+            campaign.Day = (int)(absoluteDay % 365) + 1;
+            await db.SaveChangesAsync();
+        }
         await PublishAsync();
     }
 
+    /// <summary>Switches to another campaign.</summary>
     public async Task ActivateAsync(int id)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync();
-        var target = await db.Campaigns.SingleAsync(c => c.Id == id);
-        foreach (
-            var active in await db.Campaigns.Where(c => c.IsActive && c.Id != id).ToListAsync()
-        )
-            active.IsActive = false;
-        await db.SaveChangesAsync();
-        target.IsActive = true;
-        await db.SaveChangesAsync();
-        await transaction.CommitAsync();
+        files.Activate(id);
         await PublishAsync();
     }
 
+    /// <summary>Deletes a campaign and its data file.</summary>
     public async Task DeleteAsync(int id)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync();
-        var target = await db.Campaigns.SingleAsync(c => c.Id == id);
-        var wasActive = target.IsActive;
-        db.Campaigns.Remove(target);
-        await db.SaveChangesAsync();
-        if (wasActive)
-        {
-            var next = await db
-                .Campaigns.OrderBy(c => c.Name)
-                .ThenBy(c => c.Id)
-                .FirstOrDefaultAsync();
-            if (next is not null)
-            {
-                next.IsActive = true;
-                await db.SaveChangesAsync();
-            }
-        }
-        await transaction.CommitAsync();
+        files.Delete(id);
         await PublishAsync();
     }
 }

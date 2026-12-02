@@ -9,7 +9,7 @@
             var state = Encounter.ActionFor(actor.Id);
             <header class="actor-heading">
                 <span class="portrait-frame @(Encounter.Active ? actor.IsNpc ? "foe" : "friend" : null)">
-                    @if (actor.HasTokenImage) { <img src="@($"api/characters/{CampaignId}/{actor.CharacterId}/token")" alt="" /> }
+                    @if (actor.HasTokenImage) { <img src="@($"api/scenes/{CampaignId}/tokens/{actor.Id}/image")" alt="" /> }
                     else { <span class="initials">@Initials(actor.Name)</span> }
                 </span>
                 <div><h3>@actor.Name</h3><p>@(actor.IsNpc ? actor.Occupation : actor.PlayerName)</p><small>Stance: @state.Stance</small>@if (!actor.IsNpc) { <small class="visual-distance" title="This Traveller's own Light. Fog clears as far as the higher of this and the map's Ambient Light.">Light: @actor.VisualDistance m</small> }</div>

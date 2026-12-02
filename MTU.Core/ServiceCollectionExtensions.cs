@@ -6,18 +6,26 @@ namespace MTU.Core;
 
 public static class ServiceCollectionExtensions
 {
-    public static string ConnectionString(string path) => $"Data Source={path}";
+    public const string DefaultCampaignName = "Default Campaign";
 
-    /// <summary>Registers the scoped <see cref="MtuDbContext"/> backed by a SQLite file.</summary>
+    /// <summary>Registers the data files: the scoped charted-space and core-data contexts, the
+    /// <see cref="CampaignDatabases"/> that opens each campaign's own file, and the services.</summary>
     public static IServiceCollection AddMtuDatabase(
         this IServiceCollection services,
-        string? databasePath = null
+        MtuDataPaths? paths = null
     )
     {
-        databasePath ??= MtuDbContext.DefaultDatabasePath;
-        Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
+        paths ??= MtuDataPaths.Default;
+        Directory.CreateDirectory(paths.DataDirectory);
 
-        services.AddDbContext<MtuDbContext>(o => o.UseSqlite(ConnectionString(databasePath)));
+        services.AddSingleton(paths);
+        services.AddDbContext<ChartedSpaceDbContext>(o =>
+            o.UseSqlite(MtuDataPaths.ConnectionString(paths.ChartedSpacePath))
+        );
+        services.AddDbContext<CoreDataDbContext>(o =>
+            o.UseSqlite(MtuDataPaths.ConnectionString(paths.CoreDataPath))
+        );
+        services.AddSingleton<CampaignDatabases>();
         services.AddScoped<SectorImporter>();
         services.AddScoped<SectorDataService>();
         services.AddScoped<TradingService>();
@@ -46,10 +54,21 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>Creates the database if needed and applies pending migrations.</summary>
+    /// <summary>Prepares the data files at startup: moves the data out of a legacy mtu.dat once,
+    /// creates or migrates charted-space.dat, core-data.dat and every campaign file, and creates a
+    /// Default Campaign when there are none. Throws when the legacy migration fails, so that the
+    /// app does not start without the data.</summary>
     public static void MigrateMtuDatabase(this IServiceProvider services)
     {
-        using var scope = services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<MtuDbContext>().Database.Migrate();
+        var paths = services.GetRequiredService<MtuDataPaths>();
+        LegacyDataMigration.Run(paths);
+        using (var scope = services.CreateScope())
+        {
+            scope.ServiceProvider.GetRequiredService<ChartedSpaceDbContext>().Database.Migrate();
+            scope.ServiceProvider.GetRequiredService<CoreDataDbContext>().Database.Migrate();
+        }
+        var campaigns = services.GetRequiredService<CampaignDatabases>();
+        if (campaigns.List().Count == 0)
+            campaigns.Create(DefaultCampaignName);
     }
 }

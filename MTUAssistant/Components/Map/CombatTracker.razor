@@ -16,7 +16,7 @@
             <div class="npc-results" id="combat-npc-results" role="listbox" aria-label="Matching combatants">
                 @foreach (var npc in Matches.Take(25))
                 {
-                    <button type="button" role="option" aria-selected="false" disabled="@(Disabled || (Encounter.Active && !npc.IsNpc))" @onclick="() => AddNpc.InvokeAsync(npc.CharacterId)">
+                    <button type="button" role="option" aria-selected="false" disabled="@(Disabled || (Encounter.Active && !npc.IsNpc))" @onclick="() => AddNpc.InvokeAsync(npc)">
                         <span>@npc.Name</span><small>@(npc.IsAnimal ? $"{AnimalTypes.Normalize(npc.AnimalType)} - {npc.Behaviour}" : string.Join(" · ", new[] { npc.IsNpc ? npc.Occupation : "Traveller", npc.Race }.Where(s => !string.IsNullOrWhiteSpace(s))))</small><span class="add-mark" aria-hidden="true">+</span>
                     </button>
                 }
@@ -37,7 +37,7 @@
                         <input @key="(entry.Id, editVersions.GetValueOrDefault(entry.Id))" class="visibility" type="checkbox" @onclick:stopPropagation="true" checked="@entry.IsVisible" aria-label="@($"Show {entry.Name} to players")" title="Visible to players" disabled="@Disabled"
                                @onchange="e => ChangeVisibility(entry.Id, e)" />
                         <span class="portrait-frame @(Encounter.Active ? (entry.IsNpc ? "foe" : "friend") : null)" aria-hidden="true">
-                        @if (entry.HasTokenImage) { <img class="portrait" src="@($"api/characters/{CampaignId}/{entry.CharacterId}/token")" alt="" /> }
+                        @if (entry.HasTokenImage) { <img class="portrait" src="@($"api/scenes/{CampaignId}/tokens/{entry.Id}/image")" alt="" /> }
                         else { <span class="portrait initials" aria-hidden="true">@Initials(entry.Name)</span> }
                         </span>
                         @if (entry.IsNpc)
@@ -78,7 +78,7 @@
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public int? PlacingId { get; set; }
     [Parameter] public EventCallback AddTravellers { get; set; }
-    [Parameter] public EventCallback<int> AddNpc { get; set; }
+    [Parameter] public EventCallback<SceneNpcChoice> AddNpc { get; set; }
     [Parameter] public EventCallback<int> Place { get; set; }
     [Parameter] public EventCallback<int> Unplace { get; set; }
     [Parameter] public EventCallback<int> Remove { get; set; }

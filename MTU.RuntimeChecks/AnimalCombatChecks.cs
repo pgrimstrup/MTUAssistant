@@ -15,49 +15,29 @@ public static class AnimalCombatChecks
 
     public static async Task RunAsync()
     {
-        using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        var services = new ServiceCollection();
-        services.AddDbContext<MtuDbContext>(o => o.UseSqlite(connection));
-        services.AddScoped<SceneService>();
-        using var provider = services.BuildServiceProvider();
-        using var scope = provider.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
-        await db.Database.MigrateAsync();
-        db.Campaigns.AddRange(
-            new CampaignEntity { Id = 1, Name = "Animals" },
-            new CampaignEntity { Id = 2, Name = "Other" }
-        );
-        await db.SaveChangesAsync();
-        var animals = new AnimalService(db);
+        await using var data = await TestData.CreateAsync("Animals", "Other");
+        var animals = data.Get<AnimalService>();
         var tolerance =
             InjuryTolerance.MinusOnePerDie | InjuryTolerance.HalveInjury | InjuryTolerance.Kinetic;
         await animals.SaveAsync(
             new Animal(
-                new Character(
-                    0,
-                    1,
-                    "",
-                    "Tentacled Hunter",
-                    "Animal",
-                    "",
-                    0,
-                    Skills:
-                    [
-                        new CharacterSkill(0, 0, "Melee (Natural)", 3),
-                        new CharacterSkill(0, 0, "Tactics (Military)", 2),
-                    ],
-                    InjuryTolerances: [tolerance]
-                ),
+                0,
+                "Tentacled Hunter",
                 30,
                 "Carnivores",
                 "Hunter",
                 "Armour (4), Large 2, Small: 1, Long Reach 3",
-                [new NaturalAttack("Bite", "2D"), new NaturalAttack("Tentacle", "3D+1")]
+                [new NaturalAttack("Bite", "2D"), new NaturalAttack("Tentacle", "3D+1")],
+                Skills:
+                [
+                    new CharacterSkill(0, 0, "Melee (Natural)", 3),
+                    new CharacterSkill(0, 0, "Tactics (Military)", 2),
+                ],
+                InjuryTolerances: [tolerance]
             )
         );
-        var animal = (await animals.ListAsync(1)).Single();
-        var scenes = scope.ServiceProvider.GetRequiredService<SceneService>();
+        var animal = (await animals.ListAsync()).Single();
+        var scenes = data.Get<SceneService>();
         var scene = await scenes.SaveAsync(
             new SceneInput { CampaignId = 1, Name = "Wilds" },
             SceneImageChecks.Png(16, 16)
@@ -72,12 +52,10 @@ public static class AnimalCombatChecks
             choices.Single().IsAnimal && choices.Single().IsNpc,
             "Animals use the same instance picker as NPCs"
         );
-        var first = await scenes.AddCharacterAsync(1, scene.Id, animal.Character.Id);
-        var second = await scenes.AddCharacterAsync(1, scene.Id, animal.Character.Id);
+        var first = await scenes.AddAnimalInstanceAsync(1, scene.Id, animal.Id);
+        var second = await scenes.AddAnimalInstanceAsync(1, scene.Id, animal.Id);
         Check(
-            first.Id != second.Id
-                && first.Name == animal.Character.Name
-                && second.Name == animal.Character.Name + " 2",
+            first.Id != second.Id && first.Name == animal.Name && second.Name == animal.Name + " 2",
             "Animal tracker instances have independent identities and automatic suffixes"
         );
         Check(
@@ -439,9 +417,9 @@ public static class AnimalCombatChecks
                 && resumed.Snapshot().AnimalTactics!["New Species"] == 3,
             "Reinforcement initiatives and species Tactics persist"
         );
-        var third = await scenes.AddCharacterAsync(1, scene.Id, animal.Character.Id);
+        var third = await scenes.AddAnimalInstanceAsync(1, scene.Id, animal.Id);
         Check(
-            third.IsAnimal && third.Name == animal.Character.Name + " 3",
+            third.IsAnimal && third.Name == animal.Name + " 3",
             "Animals can be instanced during active encounters"
         );
         await scenes.RemoveNpcInstanceAsync(1, scene.Id, third.Id);
@@ -453,13 +431,13 @@ public static class AnimalCombatChecks
         var rejected = false;
         try
         {
-            await scenes.AddCharacterAsync(2, scene.Id, animal.Character.Id);
+            await scenes.AddAnimalInstanceAsync(2, scene.Id, animal.Id);
         }
         catch (ArgumentException)
         {
             rejected = true;
         }
-        Check(rejected, "Animals cannot cross campaign boundaries");
+        Check(rejected, "Animal instances cannot be added to another campaign's scene");
         Console.WriteLine(
             "Animal instances, species Tactics, natural attacks, Hits, traits, tolerance and Flying checks passed."
         );

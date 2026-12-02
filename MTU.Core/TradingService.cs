@@ -248,9 +248,11 @@ public static class MarketGenerator
     }
 }
 
-public sealed class TradingService(MtuDbContext db)
+/// <summary>Stores each campaign's trade markets, by world.</summary>
+public sealed class TradingService(CampaignDatabases files)
 {
     public async Task<MarketResult?> GetAsync(
+        int campaignId,
         int sectorId,
         string hex,
         string mode,
@@ -258,6 +260,9 @@ public sealed class TradingService(MtuDbContext db)
         CancellationToken ct = default
     )
     {
+        if (files.Find(campaignId) is null)
+            return null;
+        await using var db = files.Open(campaignId);
         var entity = await db.TradeMarkets.SingleOrDefaultAsync(
             m => m.SectorId == sectorId && m.Hex == hex && m.Mode == mode,
             ct
@@ -286,6 +291,7 @@ public sealed class TradingService(MtuDbContext db)
     }
 
     public async Task<MarketResult> RollAsync(
+        int campaignId,
         int sectorId,
         string hex,
         string mode,
@@ -307,6 +313,7 @@ public sealed class TradingService(MtuDbContext db)
         {
             TargetDay = targetDay,
         };
+        await using var db = files.Open(campaignId);
         var market = await db.TradeMarkets.SingleOrDefaultAsync(
             m => m.SectorId == sectorId && m.Hex == hex && m.Mode == mode,
             ct
@@ -327,6 +334,7 @@ public sealed class TradingService(MtuDbContext db)
     }
 
     public async Task<MarketResult?> GetSalesAsync(
+        int campaignId,
         int sectorId,
         string hex,
         string mode,
@@ -334,7 +342,7 @@ public sealed class TradingService(MtuDbContext db)
     )
     {
         var key = "Sale:" + mode;
-        var result = await GetAsync(sectorId, hex, key, ct: ct);
+        var result = await GetAsync(campaignId, sectorId, hex, key, ct: ct);
         if (result is null || result.DemandVersion != 0)
             return result;
         // Add demand once to older saved Imports without changing their price rolls.
@@ -354,6 +362,7 @@ public sealed class TradingService(MtuDbContext db)
                 .ToArray(),
             DemandVersion = 1,
         };
+        await using var db = files.Open(campaignId);
         var entity = await db.TradeMarkets.SingleAsync(
             m => m.SectorId == sectorId && m.Hex == hex && m.Mode == key,
             ct
@@ -364,6 +373,7 @@ public sealed class TradingService(MtuDbContext db)
     }
 
     public async Task<MarketResult> RollSalesAsync(
+        int campaignId,
         int sectorId,
         string hex,
         string mode,
@@ -386,6 +396,7 @@ public sealed class TradingService(MtuDbContext db)
             TargetDay = targetDay,
         };
         var key = "Sale:" + mode;
+        await using var db = files.Open(campaignId);
         var market = await db.TradeMarkets.SingleOrDefaultAsync(
             m => m.SectorId == sectorId && m.Hex == hex && m.Mode == key,
             ct

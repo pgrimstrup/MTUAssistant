@@ -28,7 +28,7 @@ const list=host.children[1], rows=list.children;
 assert.equal(rows[0].children[0].className,'portrait-frame friend');
 assert.equal(rows[1].children[0].className,'portrait-frame foe');
 assert.equal(rows.length,2); assert.equal(rows[0].attributes['aria-current'],'true');
-assert.equal(rows[0].children[0].children[0].tag,'img'); assert.equal(rows[0].children[0].children[0].src,'https://example.test/app/api/characters/4/11/token');
+assert.equal(rows[0].children[0].children[0].tag,'img'); assert.equal(rows[0].children[0].children[0].src,'https://example.test/app/api/scenes/4/tokens/1/image');
 assert.equal(rows[0].children[1].textContent,traveller.name,'names are assigned as text, not HTML');
 assert.equal(rows[0].children[2].textContent,'12');
 assert.equal(rows[0].children.some(e=>e.className==='hp'),false,'Traveller HP totals are not displayed');

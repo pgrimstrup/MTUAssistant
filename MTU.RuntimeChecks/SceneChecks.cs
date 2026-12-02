@@ -29,48 +29,9 @@ public static class SceneChecks
             }
             throw new Exception("Invalid scene operation accepted");
         }
-        using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        var services = new ServiceCollection();
-        services.AddDbContext<MtuDbContext>(o => o.UseSqlite(connection));
-        services.AddScoped<SceneService>();
-        using var provider = services.BuildServiceProvider();
-        using var scope = provider.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<MtuDbContext>();
-        var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20261103071653_NpcType");
-        db.Campaigns.AddRange(
-            new CampaignEntity { Id = 1, Name = "Scenes" },
-            new CampaignEntity { Id = 2, Name = "Other" }
-        );
-        await db.SaveChangesAsync();
-        await migrator.MigrateAsync("20261103095749_Scenes");
-        // Insert using the historical schema before the encounter-state column exists.
-        await db.Database.ExecuteSqlRawAsync(
-            """
-            INSERT INTO "Scenes" ("CampaignId", "Name", "Image", "ContentType", "GridSize", "GridColour", "GridOpacity", "GridlineWidth", "Revision")
-            VALUES (1, 'Existing scene', X'01', 'image/png', 100, '#000000', 50, 2, 1)
-            """
-        );
-        await migrator.MigrateAsync("20261103103811_SceneTokens");
-        var legacyScene = await db
-            .Scenes.Where(s => s.Name == "Existing scene")
-            .Select(s => new { s.Id })
-            .SingleAsync();
-        // Historical fixture must not reference character columns added by later migrations.
-        await db.Database.ExecuteSqlRawAsync(
-            "INSERT INTO Characters (Id, CampaignId, Name, PlayerName, Race, Upp, TermsServed, HighestNavalRank, HighestScoutRank, NaturalDr, Inactive, IsNpc) VALUES (301,1,'Legacy Traveller','','','','0',0,0,0,0,0),(302,1,'Legacy Mercenary','','','','0',0,0,0,0,1)"
-        );
-        await db.Database.ExecuteSqlAsync(
-            $"INSERT INTO SceneTokens (SceneId, CharacterId, \"Column\", \"Row\") VALUES ({legacyScene.Id}, {301}, {2}, {3}), ({legacyScene.Id}, {302}, {4}, {5})"
-        );
-        await migrator.MigrateAsync();
-        Check(await db.Campaigns.CountAsync() == 2, "Scene migration preserves campaigns");
-        Check(
-            await db.Scenes.AnyAsync(s => s.Name == "Existing scene"),
-            "Token migration preserves existing scenes"
-        );
-        var store = scope.ServiceProvider.GetRequiredService<SceneService>();
+        await using var data = await TestData.CreateAsync("Scenes", "Other");
+        var db = data.Campaign(1);
+        var store = data.Get<SceneService>();
         var png = SceneImageChecks.Png(16, 16);
         var input = new SceneInput { CampaignId = 1, Name = "Hangar" };
         var saved = await store.SaveAsync(input, png);
@@ -231,6 +192,45 @@ public static class SceneChecks
                 SceneImageChecks.Png(1, 4097)
             )
         );
+        // Tokens stored directly, as the old single-file migration left them.
+        var legacyScene = await store.SaveAsync(
+            new SceneInput { CampaignId = 1, Name = "Existing scene" },
+            png
+        );
+        db.Characters.AddRange(
+            new CharacterEntity
+            {
+                Id = 301,
+                CampaignId = 1,
+                Name = "Legacy Traveller",
+            },
+            new CharacterEntity
+            {
+                Id = 302,
+                CampaignId = 1,
+                Name = "Legacy Mercenary",
+                IsNpc = true,
+            }
+        );
+        db.SceneTokens.AddRange(
+            new SceneTokenEntity
+            {
+                SceneId = legacyScene.Id,
+                CharacterId = 301,
+                Column = 2,
+                Row = 3,
+            },
+            new SceneTokenEntity
+            {
+                SceneId = legacyScene.Id,
+                CharacterId = 302,
+                Name = "Legacy Mercenary",
+                Column = 4,
+                Row = 5,
+            }
+        );
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
         var legacyEntries = await store.CombatantsAsync(1, legacyScene.Id);
         Check(
             legacyEntries.Count == 2
@@ -238,7 +238,7 @@ public static class SceneChecks
                 && legacyEntries.Single(t => t.CharacterId == 302)
                     is { Name: "Legacy Mercenary", Column: 4, Row: 5, IsVisible: true }
                 && legacyEntries.Single(t => t.CharacterId == 301) is { Column: 2, Row: 3 },
-            "Migration preserves placements and allocates independent instance IDs"
+            "Stored placements load with independent instance IDs"
         );
         db.Characters.AddRange(
             new CharacterEntity
@@ -257,13 +257,6 @@ public static class SceneChecks
             },
             new CharacterEntity
             {
-                Id = 103,
-                CampaignId = 2,
-                Name = "Other campaign",
-                IsNpc = true,
-            },
-            new CharacterEntity
-            {
                 Id = 104,
                 CampaignId = 1,
                 Name = "Inactive",
@@ -271,6 +264,17 @@ public static class SceneChecks
             }
         );
         await db.SaveChangesAsync();
+        data.Campaign(2)
+            .Characters.Add(
+                new CharacterEntity
+                {
+                    Id = 103,
+                    CampaignId = 2,
+                    Name = "Other campaign",
+                    IsNpc = true,
+                }
+            );
+        await data.Campaign(2).SaveChangesAsync();
         var choices = await store.NpcChoicesAsync(1);
         Check(
             choices.Any(c => c.CharacterId == 102)
@@ -704,7 +708,7 @@ public static class SceneChecks
         var imageRevision = (await store.FindAsync(1, saved.Id))!.Revision;
         var before = combat.Snapshot();
         await store.SaveEncounterAsync(1, saved.Id, before);
-        using (var reloadScope = provider.CreateScope())
+        using (var reloadScope = data.NewScope())
         {
             var reloadedStore = reloadScope.ServiceProvider.GetRequiredService<SceneService>();
             var persisted = await reloadedStore.LoadEncounterAsync(1, saved.Id);
@@ -794,7 +798,7 @@ public static class SceneChecks
             "The scene list flags the scene holding active Travellers, and only that one"
         );
         await store.SaveEncounterAsync(1, large.Id, new Encounter().Snapshot());
-        var npcCountBefore = await db.SceneTokens.CountAsync(t => t.Character.IsNpc);
+        var npcCountBefore = await db.SceneTokens.CountAsync(t => t.Character!.IsNpc);
         await store.MoveTravellersHereAsync(1, large.Id);
         var movedRoster = await store.CombatantsAsync(1, large.Id);
         Check(
@@ -806,8 +810,8 @@ public static class SceneChecks
         Check(
             !await db.SceneTokens.AnyAsync(t =>
                 t.SceneId != large.Id
-                && t.Character.CampaignId == 1
-                && !t.Character.IsNpc
+                && t.Character!.CampaignId == 1
+                && !t.Character!.IsNpc
                 && !t.Character.Inactive
             ),
             "Active Travellers are removed from every other scene"
@@ -820,7 +824,7 @@ public static class SceneChecks
             "The Travellers flag follows them to the new scene, unplaced tokens included"
         );
         Check(
-            await db.SceneTokens.CountAsync(t => t.Character.IsNpc) == npcCountBefore,
+            await db.SceneTokens.CountAsync(t => t.Character!.IsNpc) == npcCountBefore,
             "Moving Travellers leaves all NPC instances intact"
         );
         var movedEncounter = new Encounter();
@@ -913,12 +917,14 @@ public static class SceneChecks
                 && await store.ImageAsync(1, large.Id) is null,
             "Delete removes the scene and background"
         );
-        db.Campaigns.Remove(await db.Campaigns.SingleAsync(c => c.Id == 1));
-        await db.SaveChangesAsync();
-        Check(!(await store.ListAsync(1)).Any(), "Campaign deletion cascades scenes");
-        Check(!await db.SceneTokens.AnyAsync(), "Campaign deletion cascades tokens");
+        var campaignFile = data.Files.Find(1)!.Path;
+        data.Files.Delete(1);
+        Check(
+            !(await store.ListAsync(1)).Any() && !File.Exists(campaignFile),
+            "Deleting a campaign deletes its file, with its scenes and tokens"
+        );
         Console.WriteLine(
-            "Combat Tracker migration, instances, active Travellers, visibility, placement, live grid, image limits, cascades and campaign isolation checks passed."
+            "Combat Tracker instances, active Travellers, visibility, placement, live grid, image limits, cascades and campaign isolation checks passed."
         );
     }
 }
