@@ -2,13 +2,13 @@ namespace MTU.Core;
 
 public sealed record PopulationWorld(
     string Milieu,
-    int SectorId,
+    string Sector,
     string Uwp,
     string Pbg,
     string AllegianceCode
 );
 
-public sealed record PopulationAllegiance(string Milieu, int SectorId, string Code, string Name);
+public sealed record PopulationAllegiance(string Milieu, string Sector, string Code, string Name);
 
 public sealed record PolityPopulation(
     string Code,

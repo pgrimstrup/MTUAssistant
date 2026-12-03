@@ -23,48 +23,62 @@ public class SectorImporter(ChartedSpaceDbContext db)
         CancellationToken cancellationToken = default
     )
     {
+        // The abbreviation is the sector's key, and what campaign data stores to name the sector.
+        var abbreviation = (summary.Abbreviation ?? data.Abbreviation)?.Trim();
+        if (string.IsNullOrEmpty(abbreviation))
+            throw new InvalidDataException(
+                $"Sector {summary.Name} ({summary.X}, {summary.Y}) has no abbreviation, so it cannot be stored."
+            );
+
         await using var transaction = await db.BeginWriteTransactionAsync(cancellationToken);
 
+        // A different sector already at this position (its abbreviation has changed) is replaced.
+        await db
+            .Sectors.Where(s =>
+                s.Milieu == summary.Milieu
+                && s.X == summary.X
+                && s.Y == summary.Y
+                && s.Abbreviation != abbreviation
+            )
+            .ExecuteDeleteAsync(cancellationToken);
+
         var sector = await db.Sectors.FirstOrDefaultAsync(
-            s => s.Milieu == summary.Milieu && s.X == summary.X && s.Y == summary.Y,
+            s => s.Abbreviation == abbreviation,
             cancellationToken
         );
 
         if (sector is null)
         {
-            sector = new SectorEntity
-            {
-                Milieu = summary.Milieu,
-                X = summary.X,
-                Y = summary.Y,
-            };
+            sector = new SectorEntity { Abbreviation = abbreviation };
             db.Sectors.Add(sector);
         }
         else
         {
-            // Keep the sector row (and its Id) stable; replace only the children.
+            // Keep the sector row; replace only the children.
             await db
-                .SectorNames.Where(n => n.SectorId == sector.Id)
+                .SectorNames.Where(n => n.SectorAbbreviation == abbreviation)
                 .ExecuteDeleteAsync(cancellationToken);
             await db
-                .Subsectors.Where(n => n.SectorId == sector.Id)
+                .Subsectors.Where(n => n.SectorAbbreviation == abbreviation)
                 .ExecuteDeleteAsync(cancellationToken);
             await db
-                .Allegiances.Where(n => n.SectorId == sector.Id)
+                .Allegiances.Where(n => n.SectorAbbreviation == abbreviation)
                 .ExecuteDeleteAsync(cancellationToken);
             await db
-                .Systems.Where(n => n.SectorId == sector.Id)
+                .Systems.Where(n => n.SectorAbbreviation == abbreviation)
                 .ExecuteDeleteAsync(cancellationToken);
             await db
-                .Borders.Where(n => n.SectorId == sector.Id)
+                .Borders.Where(n => n.SectorAbbreviation == abbreviation)
                 .ExecuteDeleteAsync(cancellationToken);
             await db
-                .Routes.Where(n => n.SectorId == sector.Id)
+                .Routes.Where(n => n.SectorAbbreviation == abbreviation)
                 .ExecuteDeleteAsync(cancellationToken);
         }
 
+        sector.Milieu = summary.Milieu;
+        sector.X = summary.X;
+        sector.Y = summary.Y;
         sector.Name = summary.Name;
-        sector.Abbreviation = summary.Abbreviation ?? data.Abbreviation;
         sector.Tags = summary.Tags;
         sector.Credits = data.Credits;
         sector.Source = data.Source;

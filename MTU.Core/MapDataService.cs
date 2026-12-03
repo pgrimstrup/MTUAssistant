@@ -7,8 +7,9 @@ public sealed record MapSubsector(string Letter, string Name);
 
 public sealed record MapOverviewWorld(string Hex, string Name, string Uwp, string Remarks);
 
+/// <summary>A sector on the map, identified by its abbreviation.</summary>
 public sealed record MapSector(
-    int Id,
+    string Abbreviation,
     string Name,
     int X,
     int Y,
@@ -45,7 +46,7 @@ public sealed class MapDataService
     private readonly object _gate = new();
     private SystemCatalogue? _source;
     private MapOverview _overview = null!;
-    private FrozenDictionary<int, IReadOnlyList<MapWorld>> _worlds = null!;
+    private FrozenDictionary<string, IReadOnlyList<MapWorld>> _worlds = null!;
 
     public MapDataService(SystemDataProvider provider) => _provider = provider;
 
@@ -56,15 +57,15 @@ public sealed class MapDataService
             .OrderBy(s => s.Y)
             .ThenBy(s => s.X)
             .ToArray();
-        var worlds = data.Systems.ToLookup(s => s.SectorId);
-        var subsectors = data.Subsectors.ToLookup(s => s.SectorId);
-        var borders = data.Borders.ToLookup(s => s.SectorId);
-        var routes = data.Routes.ToLookup(s => s.SectorId);
+        var worlds = data.Systems.ToLookup(s => s.SectorAbbreviation);
+        var subsectors = data.Subsectors.ToLookup(s => s.SectorAbbreviation);
+        var borders = data.Borders.ToLookup(s => s.SectorAbbreviation);
+        var routes = data.Routes.ToLookup(s => s.SectorAbbreviation);
         _worlds = sectors.ToFrozenDictionary(
-            s => s.Id,
+            s => s.Abbreviation,
             s =>
                 (IReadOnlyList<MapWorld>)
-                    worlds[s.Id]
+                    worlds[s.Abbreviation]
                         .OrderBy(w => w.Hex)
                         .Select(w => new MapWorld(
                             w.Hex,
@@ -76,7 +77,8 @@ public sealed class MapDataService
                             w.MainWorld.Remarks,
                             w.MainWorld.AllegianceCode
                         ))
-                        .ToImmutableArray()
+                        .ToImmutableArray(),
+            StringComparer.OrdinalIgnoreCase
         );
         var minX = Math.Min(
             TravellerMapRefreshWorker.MinX,
@@ -101,18 +103,18 @@ public sealed class MapDataService
             maxY - minY + 1,
             sectors
                 .Select(s => new MapSector(
-                    s.Id,
+                    s.Abbreviation,
                     s.Name,
                     s.X,
                     s.Y,
-                    _worlds[s.Id].Select(w => w.Hex).ToImmutableArray(),
-                    subsectors[s.Id]
+                    _worlds[s.Abbreviation].Select(w => w.Hex).ToImmutableArray(),
+                    subsectors[s.Abbreviation]
                         .Select(ss => new MapSubsector(ss.Letter, ss.Name))
                         .ToImmutableArray(),
-                    _worlds[s.Id]
+                    _worlds[s.Abbreviation]
                         .Select(w => new MapOverviewWorld(w.Hex, w.Name, w.Uwp, w.Remarks))
                         .ToImmutableArray(),
-                    borders[s.Id]
+                    borders[s.Abbreviation]
                         .Select(b =>
                             b with
                             {
@@ -120,7 +122,7 @@ public sealed class MapDataService
                             }
                         )
                         .ToImmutableArray(),
-                    routes[s.Id]
+                    routes[s.Abbreviation]
                         .Select(r =>
                             r with
                             {
@@ -148,8 +150,9 @@ public sealed class MapDataService
         }
     }
 
+    /// <summary>The worlds of the sector with this abbreviation (any case), or null.</summary>
     public Task<IReadOnlyList<MapWorld>?> GetSectorAsync(
-        int sectorId,
+        string sector,
         CancellationToken cancellationToken = default
     )
     {
@@ -162,7 +165,7 @@ public sealed class MapDataService
                 Update(data);
                 _source = data;
             }
-            return Task.FromResult(_worlds.GetValueOrDefault(sectorId));
+            return Task.FromResult(_worlds.GetValueOrDefault(sector));
         }
     }
 }

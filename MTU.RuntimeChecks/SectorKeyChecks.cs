@@ -57,7 +57,7 @@ public static class SectorKeyChecks
         var trade = await old.TradeMarkets.AsNoTracking().ToListAsync();
         Check(
             trade.Single() is { Sector: "Spin", Hex: "1910", Mode: "Broker", ResultJson: "{}" },
-            "Saved trade markets keep their world; those of unknown sectors and other milieux are dropped"
+            "Saved trade markets keep their world; those of sectors with no kept ID are dropped"
         );
         var transport = await old
             .TransportMarkets.AsNoTracking()
@@ -177,7 +177,29 @@ public static class SectorKeyChecks
             );
         }
 
-        // Once the sector data is there, the file that was left alone is converted.
+        // Sectors downloaded since have no old IDs, so they cannot name the worlds either.
+        data.ChartedSpace.Sectors.Add(
+            new SectorEntity
+            {
+                X = 0,
+                Y = 0,
+                Milieu = TravellerMapRefreshWorker.Milieu,
+                Name = "Core",
+                Abbreviation = "Core",
+            }
+        );
+        await data.ChartedSpace.SaveChangesAsync();
+        Check(
+            data.Files.List().Single().Name == "Empty",
+            "Sector data without old sector IDs does not convert a campaign file"
+        );
+        SqliteConnection.ClearAllPools();
+        Check(
+            (await File.ReadAllBytesAsync(path)).SequenceEqual(before),
+            "The campaign file is still exactly as it was"
+        );
+
+        // Once the sector data it was used with is there, the file that was left alone is converted.
         await AddSectorsAsync(data);
         Check(
             data.Files.List().Single(f => f.Name == "Old")
@@ -186,32 +208,30 @@ public static class SectorKeyChecks
         );
     }
 
-    /// <summary>Sectors 7 (Spin) and 9 (Dene) in the milieu the app shows, 11 with Spin's
-    /// abbreviation in another milieu, and 12 without an abbreviation.</summary>
+    /// <summary>Sectors Spin and Dene, with the IDs (7 and 9) that charted-space.dat kept for them
+    /// when its sectors were re-keyed by abbreviation. It kept none for the sectors it dropped.</summary>
     private static async Task AddSectorsAsync(TestData data)
     {
-        SectorEntity Sector(int id, int x, string milieu, string name, string? abbreviation) =>
+        SectorEntity Sector(int x, string name, string abbreviation) =>
             new()
             {
-                Id = id,
                 X = x,
                 Y = -1,
-                Milieu = milieu,
+                Milieu = TravellerMapRefreshWorker.Milieu,
                 Name = name,
                 Abbreviation = abbreviation,
             };
         var db = data.ChartedSpace;
-        db.Sectors.AddRange(
-            Sector(7, -4, TravellerMapRefreshWorker.Milieu, "Spinward Marches", "Spin"),
-            Sector(9, -3, TravellerMapRefreshWorker.Milieu, "Deneb", "Dene"),
-            Sector(11, -4, "M1900", "Spinward Marches", "Spin"),
-            Sector(12, -2, TravellerMapRefreshWorker.Milieu, "Unnamed", null)
+        db.Sectors.AddRange(Sector(-4, "Spinward Marches", "Spin"), Sector(-3, "Deneb", "Dene"));
+        db.LegacySectorIds.AddRange(
+            new LegacySectorIdEntity { Id = 7, Abbreviation = "Spin" },
+            new LegacySectorIdEntity { Id = 9, Abbreviation = "Dene" }
         );
         await db.SaveChangesAsync();
     }
 
-    /// <summary>A campaign with a location, and markets in sectors 7 (known), 11 (another milieu),
-    /// 12 (no abbreviation) and 99 (unknown).</summary>
+    /// <summary>A campaign with a location, and markets in sector 7 (known) and in 11, 12 and 99,
+    /// which charted-space.dat has no ID for.</summary>
     private static string OldRows(int id, string name, string location) =>
         $$"""
             INSERT INTO Campaigns (Id, Name, Day, Year, LocationSectorId, LocationHex, IsActive)

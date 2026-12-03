@@ -140,7 +140,7 @@
     private string? TravelZone(SelectedWorld world)
     {
         var data = SystemData.Catalogue;
-        if (!data.SectorsById.TryGetValue(world.SectorId, out var sector)
+        if (!data.SectorsByAbbreviation.TryGetValue(world.SectorAbbreviation, out var sector)
             || !data.SystemsByHex.TryGetValue((sector.Milieu, sector.X, sector.Y, world.Hex), out var system)) return null;
         return system.MainWorld.Zone?.Trim().ToUpperInvariant() switch
         {

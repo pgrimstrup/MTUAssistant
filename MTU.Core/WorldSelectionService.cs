@@ -11,7 +11,6 @@ public sealed record SelectedWorld(
     string Remarks,
     string AllegianceCode,
     string? AllegianceName,
-    int SectorId = 0,
     string SectorAbbreviation = ""
 );
 
@@ -30,7 +29,7 @@ public sealed class WorldSelectionService(SystemDataProvider provider)
         )
             return Task.FromResult<SelectedWorld?>(null);
         var world = system.MainWorld;
-        var sector = data.SectorsById[system.SectorId];
+        var sector = data.SectorsByAbbreviation[system.SectorAbbreviation];
         return Task.FromResult<SelectedWorld?>(
             new SelectedWorld(
                 world.Name,
@@ -43,7 +42,6 @@ public sealed class WorldSelectionService(SystemDataProvider provider)
                 world.Remarks,
                 world.AllegianceCode,
                 world.AllegianceName,
-                system.SectorId,
                 sector.Abbreviation
             )
         );

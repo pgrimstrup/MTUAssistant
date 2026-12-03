@@ -35,6 +35,7 @@ await StarshipChecks.RunAsync();
 await DataFileChecks.RunAsync();
 await DataFileTransferChecks.RunAsync();
 await SectorKeyChecks.RunAsync();
+await ChartedSpaceKeyChecks.RunAsync();
 await UserAuthChecks.RunAsync();
 
 static void Check(bool condition, string message)
@@ -64,16 +65,16 @@ var populationFixtureAllegiances = new List<PopulationAllegiance>();
 for (var i = 1; i <= 12; i++)
 {
     populationFixtureWorlds.Add(
-        new("M1105", 1, "A000600-0", "0123456789ABC"[i] + "00", $"{(char)('A' + i - 1)}a01")
+        new("M1105", "S1", "A000600-0", "0123456789ABC"[i] + "00", $"{(char)('A' + i - 1)}a01")
     );
     populationFixtureAllegiances.Add(
-        new("M1105", 1, $"{(char)('A' + i - 1)}a01", $"Polity {i:00}")
+        new("M1105", "S1", $"{(char)('A' + i - 1)}a01", $"Polity {i:00}")
     );
 }
-populationFixtureWorlds.Add(new("M1105", 2, "A000600-0", "200", "la99"));
-populationFixtureWorlds.Add(new("M1105", 1, "A000000-0", "000", "ZER0"));
-populationFixtureWorlds.Add(new("M1105", 1, "A000?00-0", "703", "Aa01"));
-populationFixtureWorlds.Add(new("M1120", 3, "A000900-0", "900", "La01"));
+populationFixtureWorlds.Add(new("M1105", "S2", "A000600-0", "200", "la99"));
+populationFixtureWorlds.Add(new("M1105", "S1", "A000000-0", "000", "ZER0"));
+populationFixtureWorlds.Add(new("M1105", "S1", "A000?00-0", "703", "Aa01"));
+populationFixtureWorlds.Add(new("M1120", "S3", "A000900-0", "900", "La01"));
 var populationFixture = SectorPopulation.Calculate(
     ["M1105", "M1120"],
     populationFixtureWorlds,
@@ -112,8 +113,11 @@ Check(
 var legacyPolities = SectorPopulation
     .Calculate(
         ["M1105"],
-        [new("M1105", 1, "A000100-0", "100", "XX"), new("M1105", 2, "A000100-0", "100", "XX")],
-        [new("M1105", 1, "XX", "State A"), new("M1105", 2, "XX", "State B")]
+        [
+            new("M1105", "S1", "A000100-0", "100", "XX"),
+            new("M1105", "S2", "A000100-0", "100", "XX"),
+        ],
+        [new("M1105", "S1", "XX", "State A"), new("M1105", "S2", "XX", "State B")]
     )
     .Single();
 Check(
@@ -125,13 +129,13 @@ var imperialPopulation = SectorPopulation
     .Calculate(
         ["M1105"],
         [
-            new("M1105", 1, "A000600-0", "300", "ImDd"),
-            new("M1105", 2, "A000600-0", "200", "imDa"),
-            new("M1105", 3, "A000600-0", "100", "Im"),
+            new("M1105", "S1", "A000600-0", "300", "ImDd"),
+            new("M1105", "S2", "A000600-0", "200", "imDa"),
+            new("M1105", "S3", "A000600-0", "100", "Im"),
         ],
         [
-            new("M1105", 1, "ImDd", "Third Imperium, Domain of Deneb"),
-            new("M1105", 2, "ImDa", "Third Imperium, Domain of Antares"),
+            new("M1105", "S1", "ImDd", "Third Imperium, Domain of Deneb"),
+            new("M1105", "S2", "ImDa", "Third Imperium, Domain of Antares"),
         ]
     )
     .Single();
@@ -145,11 +149,14 @@ Check(
 var namedMajorPolity = SectorPopulation
     .Calculate(
         ["M1105"],
-        [new("M1105", 1, "A000600-0", "100", "As01"), new("M1105", 2, "A000600-0", "100", "As02")],
         [
-            new("M1105", 1, "As", "Aslan Hierate"),
-            new("M1105", 1, "As01", "Clan One"),
-            new("M1105", 2, "As02", "Clan Two"),
+            new("M1105", "S1", "A000600-0", "100", "As01"),
+            new("M1105", "S2", "A000600-0", "100", "As02"),
+        ],
+        [
+            new("M1105", "S1", "As", "Aslan Hierate"),
+            new("M1105", "S1", "As01", "Clan One"),
+            new("M1105", "S2", "As02", "Clan Two"),
         ]
     )
     .Single();
@@ -162,11 +169,11 @@ var fallbackPolities = SectorPopulation
     .Calculate(
         ["M1105"],
         [
-            new("M1105", 1, "A000100-0", "100", "NaHu"),
-            new("M1105", 2, "A000100-0", "100", "naAs"),
-            new("M1105", 1, "A000100-0", "100", "JuPr"),
+            new("M1105", "S1", "A000100-0", "100", "NaHu"),
+            new("M1105", "S2", "A000100-0", "100", "naAs"),
+            new("M1105", "S1", "A000100-0", "100", "JuPr"),
         ],
-        [new("M1105", 1, "NaHu", "Independent Humans")]
+        [new("M1105", "S1", "NaHu", "Independent Humans")]
     )
     .Single();
 Check(
@@ -178,8 +185,8 @@ Check(
 var explicitPolityName = SectorPopulation
     .Calculate(
         ["M1105"],
-        [new("M1105", 1, "A000100-0", "100", "NaHu")],
-        [new("M1105", 1, "Na", "Custom Independent Polity")]
+        [new("M1105", "S1", "A000100-0", "100", "NaHu")],
+        [new("M1105", "S1", "Na", "Custom Independent Polity")]
     )
     .Single();
 Check(
@@ -198,7 +205,7 @@ Check(
     "Empty population statistics have zero other polities"
 );
 var unspecifiedPopulation = SectorPopulation
-    .Calculate(["M1105"], [new("M1105", 1, "A000100-0", "100", "????")], [])
+    .Calculate(["M1105"], [new("M1105", "S1", "A000100-0", "100", "????")], [])
     .Single();
 Check(
     unspecifiedPopulation.TotalPopulation == 10
@@ -210,7 +217,7 @@ var hugePopulation = SectorPopulation
         ["M1105"],
         Enumerable
             .Range(0, 2000)
-            .Select(_ => new PopulationWorld("M1105", 1, "A000F00-0", "900", "MEGA")),
+            .Select(_ => new PopulationWorld("M1105", "S1", "A000F00-0", "900", "MEGA")),
         []
     )
     .Single();
@@ -923,6 +930,7 @@ using (var scope = provider.CreateScope())
     db.Sectors.AddRange(
         new SectorEntity
         {
+            Abbreviation = "Spin",
             Name = "Spinward Marches",
             X = -4,
             Y = -1,
@@ -956,6 +964,7 @@ using (var scope = provider.CreateScope())
         },
         new SectorEntity
         {
+            Abbreviation = "Late",
             Name = "Different era",
             X = -4,
             Y = -1,
@@ -991,7 +1000,7 @@ Check(
     "All milieus loaded with no invented system bodies"
 );
 var spinward = snapshot.Sectors.Single(s => s.Milieu == "M1105");
-var adjacent = new CatalogueSector(-1, "Adjacent", spinward.X + 1, spinward.Y, "M1105");
+var adjacent = new CatalogueSector("Adja", "Adjacent", spinward.X + 1, spinward.Y, "M1105");
 Check(
     TradeDestinations.Distance(spinward, "3201", adjacent, "0101") == 1,
     "Distance across sector seam"
@@ -1009,7 +1018,7 @@ Check(
     TradeDestinations.Distance(spinward, "0000", spinward, "1910") is null,
     "Invalid hex does not produce a destination"
 );
-var nearby = TradeDestinations.Within(snapshot, spinward.Id, "1910");
+var nearby = TradeDestinations.Within(snapshot, spinward.Abbreviation, "1910");
 Check(
     nearby
         .Select(d => d.System.MainWorld.Name)
@@ -1019,15 +1028,14 @@ Check(
 Check(nearby.All(d => d.Distance <= 6), "Only nearby destinations included");
 var mapDestination = nearby[0];
 Check(
-    TradeDestinations.Find(nearby, mapDestination.Sector.Id, mapDestination.System.Hex)
-        == mapDestination,
-    "Galaxy Map destination found by sector ID and hex"
+    TradeDestinations.Find(nearby, "spin", mapDestination.System.Hex) == mapDestination,
+    "Galaxy Map destination found by sector abbreviation, in any case, and hex"
 );
 Check(
-    TradeDestinations.Find(nearby, spinward.Id, "1910") is null
-        && TradeDestinations.Find(nearby, mapDestination.Sector.Id + 999, mapDestination.System.Hex)
-            is null
-        && TradeDestinations.Find(nearby, mapDestination.Sector.Id, null) is null,
+    TradeDestinations.Find(nearby, "Spin", "1910") is null
+        && TradeDestinations.Find(nearby, "Zzzz", mapDestination.System.Hex) is null
+        && TradeDestinations.Find(nearby, null, mapDestination.System.Hex) is null
+        && TradeDestinations.Find(nearby, "Spin", null) is null,
     "Origin, unknown sector and missing hex are not destinations"
 );
 commands.Reads = 0;
@@ -1097,7 +1105,7 @@ using (var scope = provider.CreateScope())
             is { Name: "Regina", Uwp: "A788899-C", Remarks: "Sa" },
         "Overview includes world label classifications before sector details load"
     );
-    var details = await service.GetSectorAsync(overview.Sectors[0].Id);
+    var details = await service.GetSectorAsync("spin");
     Check(
         details is not null
             && details.Single(w => w.Hex == "1910")
@@ -1108,11 +1116,27 @@ using (var scope = provider.CreateScope())
                     Remarks: "Sa",
                     Allegiance: "ImDd"
                 },
-        "Sector detail fields"
+        "Sector detail fields, with the sector named by its abbreviation in any case"
     );
-    Check(await service.GetSectorAsync(-1) is null, "Missing sector is not an empty valid sector");
-    var otherEra = snapshot.Sectors.Single(s => s.Milieu == "M1120");
-    Check(await service.GetSectorAsync(otherEra.Id) is null, "Sector detail filters milieu");
+    Check(
+        overview.Sectors[0].Abbreviation == "Spin",
+        "The map overview names each sector by its abbreviation"
+    );
+    Check(
+        await service.GetSectorAsync("Zzzz") is null && await service.GetSectorAsync("") is null,
+        "Missing sector is not an empty valid sector"
+    );
+    Check(await service.GetSectorAsync("Late") is null, "Sector detail filters milieu");
+    Check(
+        snapshot.FindSystem("spin", "1910") is { Key: "Spin 1910" } found
+            && ReferenceEquals(snapshot.FindSystem("Spin 1910"), found)
+            && snapshot.FindSystem("Spin", "0101") is null
+            && snapshot.FindSystem("Zzzz", "1910") is null
+            && snapshot.FindSystem(null, "1910") is null
+            && snapshot.FindSystem("Spin1910") is null
+            && snapshot.FindSystem((string?)null) is null,
+        "A system is found by sector abbreviation and hex, or by its key"
+    );
 }
 using (var emptyConnection = new SqliteConnection("Data Source=:memory:"))
 {
@@ -1169,9 +1193,13 @@ Check(
             SubsectorLetter: "C",
             SubsectorName: "Regina",
             SubsectorHex: "0310",
-            SectorHex: "1910"
-        },
-    "Search subsector context preserved"
+            SectorHex: "1910",
+            SectorAbbreviation: "Spin",
+            IsSystem: true,
+            IsSubsector: false
+        }
+        && results[0] is { SectorAbbreviation: "Spin", SubsectorLetter: "C", IsSubsector: true },
+    "Search subsector context preserved, with the natural keys the result links use"
 );
 Check(
     regina is { Title: "Regina", Kind: "System", Detail: "Spinward Marches 1910 - A788899-C" }
@@ -1179,7 +1207,6 @@ Check(
         && new SearchResult
         {
             SectorName = "Spinward Marches",
-            SystemId = 1,
             SystemName = "Nowhere",
             SubsectorLetter = "C",
             SectorHex = "1910",
@@ -2345,6 +2372,7 @@ Check(
         X = -4,
         Y = -1,
         Milieu = "M1105",
+        Abbreviation = "Spin",
         Names = [new SectorName { Text = "Spinward Marches" }],
     };
     var mock = new RefreshClient(summary);
@@ -2353,7 +2381,8 @@ Check(
     var progress = new InlineProgress<TravellerMapRefreshProgress>(reports.Add);
     await worker.RunAsync(progress);
     var sector = await db.Sectors.SingleAsync();
-    var id = sector.Id;
+    var id = sector.Abbreviation;
+    Check(id == "Spin", "An imported sector is keyed by its abbreviation");
     Check((await db.Borders.SingleAsync()).Color == "lightblue", "Stylesheet border colour");
     var route = await db.Routes.SingleAsync();
     Check(
@@ -3427,9 +3456,10 @@ Check(
     await worker.RunAsync(progress);
     db.ChangeTracker.Clear();
     Check(
-        (await db.Sectors.SingleAsync()).Id == id
-            && (await db.Systems.SingleAsync()).Name == "Updated",
-        "Existing sector fully refreshed with stable sector ID"
+        (await db.Sectors.SingleAsync()).Abbreviation == id
+            && (await db.Systems.SingleAsync())
+                is { Name: "Updated", SectorAbbreviation: "Spin", Hex: "1910" },
+        "Existing sector fully refreshed, keeping its key and its system's"
     );
     Check(
         (await db.Borders.SingleAsync()).Color == "red"

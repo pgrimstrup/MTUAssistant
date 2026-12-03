@@ -6,21 +6,19 @@ using MTU.Core.Data;
 
 namespace MTU.Core;
 
-/// <summary>A sector. Abbreviation ("Spin") is what campaign data stores to name it, because it is
-/// the same in every charted-space file; Id is only this file's row ID.</summary>
-public sealed record CatalogueSector(
-    int Id,
-    string Name,
-    int X,
-    int Y,
-    string Milieu,
-    string Abbreviation = ""
+/// <summary>A sector, named by its Traveller Map abbreviation ("Spin"). That is its key here and
+/// in charted-space.dat, and what campaign data stores.</summary>
+public sealed record CatalogueSector(string Abbreviation, string Name, int X, int Y, string Milieu);
+
+public sealed record CatalogueBorder(
+    string SectorAbbreviation,
+    string Path,
+    string? Allegiance,
+    string? Color
 );
 
-public sealed record CatalogueBorder(int SectorId, string Path, string? Allegiance, string? Color);
-
 public sealed record CatalogueRoute(
-    int SectorId,
+    string SectorAbbreviation,
     string Start,
     string End,
     int StartOffsetX,
@@ -31,7 +29,8 @@ public sealed record CatalogueRoute(
     string? Color
 );
 
-public sealed record CatalogueSubsector(int Id, int SectorId, string Letter, string Name);
+/// <summary>A subsector, identified by its sector and its letter (A to P).</summary>
+public sealed record CatalogueSubsector(string SectorAbbreviation, string Letter, string Name);
 
 public sealed record MainWorldData(
     string Name,
@@ -57,9 +56,9 @@ public sealed record MainWorldData(
 /// </summary>
 public abstract record SystemBodyData(string Id, string Name, string? ParentId);
 
+/// <summary>A system, identified by its sector and its hex within the sector.</summary>
 public sealed record CatalogueSystem(
-    int Id,
-    int SectorId,
+    string SectorAbbreviation,
     string Hex,
     string SubsectorLetter,
     string SubsectorHex,
@@ -69,9 +68,13 @@ public sealed record CatalogueSystem(
 )
 {
     public ImmutableArray<SystemBodyData> Bodies { get; init; } = [];
+
+    /// <summary>The sector abbreviation and hex as one value ("Spin 1910"), for lists and links.</summary>
+    public string Key => $"{SectorAbbreviation} {Hex}";
 }
 
-/// <summary>Immutable process-wide catalogue. IDs retain their database identity across consumers.</summary>
+/// <summary>Immutable process-wide catalogue. Sectors are identified by abbreviation, subsectors by
+/// sector and letter, and systems by sector and hex, as in the database.</summary>
 public sealed class SystemCatalogue
 {
     public ImmutableArray<CatalogueSector> Sectors { get; }
@@ -79,17 +82,15 @@ public sealed class SystemCatalogue
     public ImmutableArray<CatalogueSystem> Systems { get; }
     public ImmutableArray<CatalogueBorder> Borders { get; }
     public ImmutableArray<CatalogueRoute> Routes { get; }
-    public FrozenDictionary<int, CatalogueSector> SectorsById { get; }
 
-    /// <summary>Sectors by abbreviation, ignoring case. A sector without one is not listed.</summary>
+    /// <summary>Sectors by abbreviation, ignoring case.</summary>
     public FrozenDictionary<string, CatalogueSector> SectorsByAbbreviation { get; }
-    public FrozenDictionary<int, CatalogueSystem> SystemsById { get; }
     public FrozenDictionary<
         (string Milieu, int X, int Y, string Hex),
         CatalogueSystem
     > SystemsByHex { get; }
     public FrozenDictionary<
-        (int SectorId, string Letter),
+        (string SectorAbbreviation, string Letter),
         CatalogueSubsector
     > SubsectorsByLetter { get; }
 
@@ -103,22 +104,43 @@ public sealed class SystemCatalogue
     {
         Borders = borders.ToImmutableArray();
         Routes = routes.ToImmutableArray();
-        Sectors = sectors.OrderBy(s => s.Name).ThenBy(s => s.Id).ToImmutableArray();
-        Subsectors = subsectors.OrderBy(s => s.Name).ThenBy(s => s.Id).ToImmutableArray();
-        Systems = systems.OrderBy(s => s.MainWorld.Name).ThenBy(s => s.Id).ToImmutableArray();
-        SectorsById = Sectors.ToFrozenDictionary(s => s.Id);
+        Sectors = sectors
+            .OrderBy(s => s.Name)
+            .ThenBy(s => s.Abbreviation, StringComparer.Ordinal)
+            .ToImmutableArray();
+        Subsectors = subsectors
+            .OrderBy(s => s.Name)
+            .ThenBy(s => s.SectorAbbreviation, StringComparer.Ordinal)
+            .ThenBy(s => s.Letter, StringComparer.Ordinal)
+            .ToImmutableArray();
+        Systems = systems
+            .OrderBy(s => s.MainWorld.Name)
+            .ThenBy(s => s.SectorAbbreviation, StringComparer.Ordinal)
+            .ThenBy(s => s.Hex, StringComparer.Ordinal)
+            .ToImmutableArray();
         SectorsByAbbreviation = Sectors
-            .Where(s => s.Abbreviation.Length > 0)
             .GroupBy(s => s.Abbreviation, StringComparer.OrdinalIgnoreCase)
             .ToFrozenDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
-        SystemsById = Systems.ToFrozenDictionary(s => s.Id);
-        SubsectorsByLetter = Subsectors.ToFrozenDictionary(s => (s.SectorId, s.Letter));
+        SubsectorsByLetter = Subsectors.ToFrozenDictionary(s => (s.SectorAbbreviation, s.Letter));
         SystemsByHex = Systems.ToFrozenDictionary(s =>
         {
-            var sector = SectorsById[s.SectorId];
+            var sector = SectorsByAbbreviation[s.SectorAbbreviation];
             return (sector.Milieu, sector.X, sector.Y, s.Hex);
         });
     }
+
+    /// <summary>The system at a sector abbreviation (any case) and hex, or null.</summary>
+    public CatalogueSystem? FindSystem(string? sector, string? hex) =>
+        sector is not null
+        && hex is not null
+        && SectorsByAbbreviation.TryGetValue(sector, out var found)
+        && SystemsByHex.TryGetValue((found.Milieu, found.X, found.Y, hex), out var system)
+            ? system
+            : null;
+
+    /// <summary>The system with this <see cref="CatalogueSystem.Key"/> ("Spin 1910"), or null.</summary>
+    public CatalogueSystem? FindSystem(string? key) =>
+        key?.Split(' ') is [var sector, var hex] ? FindSystem(sector, hex) : null;
 }
 
 /// <summary>
@@ -170,31 +192,24 @@ public sealed class SystemDataProvider(IServiceScopeFactory scopeFactory)
         var db = scope.ServiceProvider.GetRequiredService<ChartedSpaceDbContext>();
         var sectors = await db
             .Sectors.AsNoTracking()
-            .Select(s => new CatalogueSector(
-                s.Id,
-                s.Name,
-                s.X,
-                s.Y,
-                s.Milieu,
-                s.Abbreviation ?? ""
-            ))
+            .Select(s => new CatalogueSector(s.Abbreviation, s.Name, s.X, s.Y, s.Milieu))
             .ToListAsync();
         var subsectors = await db
             .Subsectors.AsNoTracking()
-            .Select(s => new CatalogueSubsector(s.Id, s.SectorId, s.Letter, s.Name))
+            .Select(s => new CatalogueSubsector(s.SectorAbbreviation, s.Letter, s.Name))
             .ToListAsync();
         var allegiances = (await db.Allegiances.AsNoTracking().ToListAsync()).ToDictionary(
-            a => (a.SectorId, a.Code),
+            a => (a.SectorAbbreviation, a.Code),
             a => a.Name
         );
         var borders = await db
             .Borders.AsNoTracking()
-            .Select(b => new CatalogueBorder(b.SectorId, b.Path, b.Allegiance, b.Color))
+            .Select(b => new CatalogueBorder(b.SectorAbbreviation, b.Path, b.Allegiance, b.Color))
             .ToListAsync();
         var routes = await db
             .Routes.AsNoTracking()
             .Select(r => new CatalogueRoute(
-                r.SectorId,
+                r.SectorAbbreviation,
                 r.Start,
                 r.End,
                 r.StartOffsetX,
@@ -210,8 +225,7 @@ public sealed class SystemDataProvider(IServiceScopeFactory scopeFactory)
         {
             var (letter, hex) = SubsectorPosition(s.Hex);
             return new CatalogueSystem(
-                s.Id,
-                s.SectorId,
+                s.SectorAbbreviation,
                 s.Hex,
                 letter,
                 hex,
@@ -230,7 +244,7 @@ public sealed class SystemDataProvider(IServiceScopeFactory scopeFactory)
                     s.Pbg,
                     s.W,
                     s.A,
-                    allegiances.GetValueOrDefault((s.SectorId, s.A)),
+                    allegiances.GetValueOrDefault((s.SectorAbbreviation, s.A)),
                     s.Stellar
                 )
             );

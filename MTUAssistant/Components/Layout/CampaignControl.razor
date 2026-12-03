@@ -130,12 +130,11 @@
         locationSearch = args.Value?.ToString() ?? "";
         var query = locationSearch;
         var results = await Search.SearchAsync(query);
-        if (query == locationSearch) locationResults = results.Where(r => r.SystemId != 0).ToArray();
+        if (query == locationSearch) locationResults = results.Where(r => r.IsSystem).ToArray();
     }
     private async Task SetLocationAsync(SearchResult item)
     {
-        if (!Data.Catalogue.SectorsById.TryGetValue(item.SectorId, out var sector) || sector.Abbreviation.Length == 0) return;
-        locationSector = sector.Abbreviation; locationHex = item.SectorHex; locationSearch = ""; locationResults = [];
+        locationSector = item.SectorAbbreviation; locationHex = item.SectorHex; locationSearch = ""; locationResults = [];
         await SelectOnGalaxyMap(item);
     }
     // Picking a world also makes it the Galaxy Map's selected world. On the map page this pans to it the
@@ -144,10 +143,10 @@
     {
         if (Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].Length == 0)
         {
-            Navigation.NavigateTo($"{Navigation.BaseUri}?system={item.SystemId}&focus={Guid.NewGuid():N}");
+            Navigation.NavigateTo($"{Navigation.BaseUri}?sector={Uri.EscapeDataString(item.SectorAbbreviation)}&hex={item.SectorHex}&focus={Guid.NewGuid():N}");
             return;
         }
-        if (!Data.Catalogue.SectorsById.TryGetValue(item.SectorId, out var sector) || item.SectorHex.Length != 4) return;
+        if (!Data.Catalogue.SectorsByAbbreviation.TryGetValue(item.SectorAbbreviation, out var sector) || item.SectorHex.Length != 4) return;
         if (!int.TryParse(item.SectorHex[..2], out var column) || !int.TryParse(item.SectorHex[2..], out var row)) return;
         if (await Worlds.FindAsync(sector.X, sector.Y, column, row) is { } world) WorldState.World = world;
     }

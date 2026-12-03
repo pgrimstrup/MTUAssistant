@@ -117,9 +117,11 @@
         _text = result.Title;
         selectTextAfterRender = true;
         Close();
-        var target = result.SystemId > 0 ? $"system={result.SystemId}"
-            : result.SubsectorId > 0 ? $"subsector={result.SubsectorId}"
-            : $"sector={result.SectorId}";
+        // A sector by abbreviation, with a hex for a system or a letter for a subsector.
+        var sector = Uri.EscapeDataString(result.SectorAbbreviation);
+        var target = result.IsSystem ? $"sector={sector}&hex={result.SectorHex}"
+            : result.IsSubsector ? $"sector={sector}&subsector={result.SubsectorLetter}"
+            : $"sector={sector}";
         // Each selection, including a repeated one, creates a new navigation request.
         Navigation.NavigateTo($"{Navigation.BaseUri}?{target}&focus={Guid.NewGuid():N}");
     }

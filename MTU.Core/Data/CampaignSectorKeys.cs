@@ -3,17 +3,18 @@ using Microsoft.Data.Sqlite;
 namespace MTU.Core.Data;
 
 /// <summary>Helps the CampaignSectorAbbreviations migration, which turns the charted-space sector
-/// IDs a campaign file used to store into sector abbreviations. The abbreviations are in
-/// charted-space.dat, which a migration of a campaign file cannot read, so before an older campaign
-/// file is migrated this copies the sector ID to abbreviation map into it as the SectorKeyMap
-/// table. The migration converts with it and drops it.</summary>
+/// IDs a campaign file used to store into sector abbreviations. charted-space.dat kept those IDs
+/// in its LegacySectorIds table when its sectors were re-keyed by abbreviation. A migration of a
+/// campaign file cannot read another file, so before an older campaign file is migrated this
+/// copies that map into it as the SectorKeyMap table. The migration converts with it and drops
+/// it.</summary>
 internal static class CampaignSectorKeys
 {
     public const string MapTable = "SectorKeyMap";
 
     /// <summary>Writes the map into a campaign file that still stores sector IDs. Does nothing for
     /// a new file or one already converted. Throws when the file names worlds but charted-space.dat
-    /// has no sectors to name them with, so that the references are not thrown away.</summary>
+    /// has no sector IDs to name them with, so that the references are not thrown away.</summary>
     public static void Prepare(string campaignPath, string chartedSpacePath)
     {
         if (!File.Exists(campaignPath) || !StoresSectorIds(campaignPath))
@@ -25,9 +26,9 @@ internal static class CampaignSectorKeys
         connection.Open();
         if (map.Count == 0 && HasSectorReferences(connection))
             throw new InvalidOperationException(
-                "This campaign file is from an older version, and its world references can only "
-                    + $"be kept when the sector data is loaded. Load {MtuDataPaths.ChartedSpaceFileName} "
-                    + "first, then try again."
+                "This campaign file is from an older version and names its worlds by the sector "
+                    + $"IDs of the {MtuDataPaths.ChartedSpaceFileName} it was used with. Load that "
+                    + "sector data file first, then try again."
             );
         using var transaction = connection.BeginTransaction();
         Execute(
@@ -75,8 +76,9 @@ internal static class CampaignSectorKeys
             """
         ) > 0;
 
-    /// <summary>Sector ID to abbreviation for the milieu the app shows. Empty when there is no
-    /// charted-space file or it has no sectors.</summary>
+    /// <summary>Sector ID to abbreviation, from the LegacySectorIds table that charted-space.dat
+    /// kept when its sectors were re-keyed by abbreviation. Empty when there is no charted-space
+    /// file, or it never had sector IDs (its sectors were first downloaded after that change).</summary>
     private static Dictionary<long, string> ReadMap(string chartedSpacePath)
     {
         var map = new Dictionary<long, string>();
@@ -89,18 +91,14 @@ internal static class CampaignSectorKeys
             );
             connection.Open();
             using var command = connection.CreateCommand();
-            command.CommandText = """
-                SELECT "Id", "Abbreviation" FROM "Sectors"
-                WHERE "Milieu" = $milieu AND "Abbreviation" IS NOT NULL AND "Abbreviation" <> ''
-                """;
-            command.Parameters.AddWithValue("$milieu", TravellerMapRefreshWorker.Milieu);
+            command.CommandText = """SELECT "Id", "Abbreviation" FROM "LegacySectorIds" """;
             using var reader = command.ExecuteReader();
             while (reader.Read())
                 map[reader.GetInt64(0)] = reader.GetString(1);
         }
         catch (SqliteException)
         {
-            // Not a charted-space file with sector IDs: there is nothing to map from.
+            // Not an up-to-date charted-space file: there is nothing to map from.
             map.Clear();
         }
         return map;

@@ -36,43 +36,43 @@ public static class TradeDestinations
 
     public static IReadOnlyList<TradeDestination> Within(
         SystemCatalogue catalogue,
-        int sectorId,
+        string sector,
         string hex,
         int maxDistance = 6
     )
     {
-        if (!catalogue.SectorsById.TryGetValue(sectorId, out var origin))
+        if (!catalogue.SectorsByAbbreviation.TryGetValue(sector, out var origin))
             return [];
         return catalogue
             .Systems.Select(system =>
             {
-                var sector = catalogue.SectorsById[system.SectorId];
+                var target = catalogue.SectorsByAbbreviation[system.SectorAbbreviation];
                 var distance =
-                    sector.Milieu == origin.Milieu
-                        ? Distance(origin, hex, sector, system.Hex)
+                    target.Milieu == origin.Milieu
+                        ? Distance(origin, hex, target, system.Hex)
                         : null;
-                return (system, sector, distance);
+                return (system, sector: target, distance);
             })
             .Where(item => item.distance is > 0 && item.distance <= maxDistance)
             .Select(item => new TradeDestination(item.system, item.sector, item.distance!.Value))
             .OrderBy(item => item.System.MainWorld.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(item => item.Sector.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(item => item.System.Hex)
-            .ThenBy(item => item.System.Id)
+            .ThenBy(item => item.Sector.Abbreviation, StringComparer.Ordinal)
             .ToArray();
     }
 
     /// <summary>
-    /// The destination at a sector ID and hex, such as the Galaxy Map jump destination, or null
+    /// The destination at a sector abbreviation and hex, such as the Galaxy Map jump destination, or null
     /// when that world is not among the candidates (too far, the origin itself, or unknown).
     /// </summary>
     public static TradeDestination? Find(
         IEnumerable<TradeDestination> destinations,
-        int sectorId,
+        string? sector,
         string? hex
     ) =>
         destinations.FirstOrDefault(item =>
-            item.Sector.Id == sectorId
+            string.Equals(item.Sector.Abbreviation, sector, StringComparison.OrdinalIgnoreCase)
             && string.Equals(item.System.Hex, hex, StringComparison.Ordinal)
         );
 }

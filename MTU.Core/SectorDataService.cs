@@ -52,11 +52,22 @@ public sealed class SectorDataService(IServiceScopeFactory scopeFactory)
             .SingleOrDefaultAsync(cancellationToken);
         var populationWorlds = await db
             .Systems.AsNoTracking()
-            .Select(s => new PopulationWorld(s.Sector.Milieu, s.SectorId, s.Uwp, s.Pbg, s.A))
+            .Select(s => new PopulationWorld(
+                s.Sector.Milieu,
+                s.SectorAbbreviation,
+                s.Uwp,
+                s.Pbg,
+                s.A
+            ))
             .ToArrayAsync(cancellationToken);
         var populationAllegiances = await db
             .Allegiances.AsNoTracking()
-            .Select(a => new PopulationAllegiance(a.Sector.Milieu, a.SectorId, a.Code, a.Name))
+            .Select(a => new PopulationAllegiance(
+                a.Sector.Milieu,
+                a.SectorAbbreviation,
+                a.Code,
+                a.Name
+            ))
             .ToArrayAsync(cancellationToken);
         var population = SectorPopulation.Calculate(
             milieus,

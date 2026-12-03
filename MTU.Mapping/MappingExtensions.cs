@@ -15,9 +15,9 @@ public static class MappingExtensions
                 Results.Ok(await service.GetOverviewAsync(ct))
         );
         endpoints.MapGet(
-            "/api/map/sectors/{sectorId:int}",
-            async (int sectorId, MapDataService service, CancellationToken ct) =>
-                await service.GetSectorAsync(sectorId, ct) is { } worlds
+            "/api/map/sectors/{sector}",
+            async (string sector, MapDataService service, CancellationToken ct) =>
+                await service.GetSectorAsync(sector, ct) is { } worlds
                     ? Results.Ok(worlds)
                     : Results.NotFound()
         );

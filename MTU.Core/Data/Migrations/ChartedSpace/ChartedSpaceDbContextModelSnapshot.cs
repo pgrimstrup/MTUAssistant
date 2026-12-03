@@ -34,15 +34,16 @@ namespace MTU.Core.Data.Migrations.ChartedSpace
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<int>("SectorId")
-                        .HasColumnType("INTEGER");
+                    b.Property<string>("SectorAbbreviation")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("ShortName")
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("SectorId", "Code")
+                    b.HasIndex("SectorAbbreviation", "Code")
                         .IsUnique();
 
                     b.ToTable("Allegiances");
@@ -68,17 +69,32 @@ namespace MTU.Core.Data.Migrations.ChartedSpace
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<int>("SectorId")
-                        .HasColumnType("INTEGER");
+                    b.Property<string>("SectorAbbreviation")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("Style")
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("SectorId");
+                    b.HasIndex("SectorAbbreviation");
 
                     b.ToTable("Borders");
+                });
+
+            modelBuilder.Entity("MTU.Core.Data.LegacySectorIdEntity", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Abbreviation")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("LegacySectorIds", (string)null);
                 });
 
             modelBuilder.Entity("MTU.Core.Data.RouteEntity", b =>
@@ -107,8 +123,9 @@ namespace MTU.Core.Data.Migrations.ChartedSpace
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<int>("SectorId")
-                        .HasColumnType("INTEGER");
+                    b.Property<string>("SectorAbbreviation")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("Start")
                         .IsRequired()
@@ -131,17 +148,13 @@ namespace MTU.Core.Data.Migrations.ChartedSpace
 
                     b.HasKey("Id");
 
-                    b.HasIndex("SectorId");
+                    b.HasIndex("SectorAbbreviation");
 
                     b.ToTable("Routes");
                 });
 
             modelBuilder.Entity("MTU.Core.Data.SectorEntity", b =>
                 {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER");
-
                     b.Property<string>("Abbreviation")
                         .HasColumnType("TEXT");
 
@@ -174,7 +187,7 @@ namespace MTU.Core.Data.Migrations.ChartedSpace
                     b.Property<int>("Y")
                         .HasColumnType("INTEGER");
 
-                    b.HasKey("Id");
+                    b.HasKey("Abbreviation");
 
                     b.HasIndex("Name");
 
@@ -193,8 +206,9 @@ namespace MTU.Core.Data.Migrations.ChartedSpace
                     b.Property<string>("Lang")
                         .HasColumnType("TEXT");
 
-                    b.Property<int>("SectorId")
-                        .HasColumnType("INTEGER");
+                    b.Property<string>("SectorAbbreviation")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("Source")
                         .HasColumnType("TEXT");
@@ -205,41 +219,35 @@ namespace MTU.Core.Data.Migrations.ChartedSpace
 
                     b.HasKey("Id");
 
-                    b.HasIndex("SectorId");
+                    b.HasIndex("SectorAbbreviation");
 
                     b.ToTable("SectorNames");
                 });
 
             modelBuilder.Entity("MTU.Core.Data.SubsectorEntity", b =>
                 {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER");
+                    b.Property<string>("SectorAbbreviation")
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("Letter")
-                        .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<int>("SectorId")
-                        .HasColumnType("INTEGER");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("SectorId", "Letter")
-                        .IsUnique();
+                    b.HasKey("SectorAbbreviation", "Letter");
 
                     b.ToTable("Subsectors");
                 });
 
             modelBuilder.Entity("MTU.Core.Data.SystemEntity", b =>
                 {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER");
+                    b.Property<string>("SectorAbbreviation")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Hex")
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("A")
                         .IsRequired()
@@ -254,10 +262,6 @@ namespace MTU.Core.Data.Migrations.ChartedSpace
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Ex")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Hex")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
@@ -287,9 +291,6 @@ namespace MTU.Core.Data.Migrations.ChartedSpace
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<int>("SectorId")
-                        .HasColumnType("INTEGER");
-
                     b.Property<string>("Stellar")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -310,12 +311,9 @@ namespace MTU.Core.Data.Migrations.ChartedSpace
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.HasKey("Id");
+                    b.HasKey("SectorAbbreviation", "Hex");
 
                     b.HasIndex("Name");
-
-                    b.HasIndex("SectorId", "Hex")
-                        .IsUnique();
 
                     b.ToTable("Systems");
                 });
@@ -338,7 +336,7 @@ namespace MTU.Core.Data.Migrations.ChartedSpace
                 {
                     b.HasOne("MTU.Core.Data.SectorEntity", "Sector")
                         .WithMany("Allegiances")
-                        .HasForeignKey("SectorId")
+                        .HasForeignKey("SectorAbbreviation")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
@@ -349,7 +347,7 @@ namespace MTU.Core.Data.Migrations.ChartedSpace
                 {
                     b.HasOne("MTU.Core.Data.SectorEntity", "Sector")
                         .WithMany("Borders")
-                        .HasForeignKey("SectorId")
+                        .HasForeignKey("SectorAbbreviation")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
@@ -360,7 +358,7 @@ namespace MTU.Core.Data.Migrations.ChartedSpace
                 {
                     b.HasOne("MTU.Core.Data.SectorEntity", "Sector")
                         .WithMany("Routes")
-                        .HasForeignKey("SectorId")
+                        .HasForeignKey("SectorAbbreviation")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
@@ -371,7 +369,7 @@ namespace MTU.Core.Data.Migrations.ChartedSpace
                 {
                     b.HasOne("MTU.Core.Data.SectorEntity", "Sector")
                         .WithMany("Names")
-                        .HasForeignKey("SectorId")
+                        .HasForeignKey("SectorAbbreviation")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
@@ -382,7 +380,7 @@ namespace MTU.Core.Data.Migrations.ChartedSpace
                 {
                     b.HasOne("MTU.Core.Data.SectorEntity", "Sector")
                         .WithMany("Subsectors")
-                        .HasForeignKey("SectorId")
+                        .HasForeignKey("SectorAbbreviation")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
@@ -393,7 +391,7 @@ namespace MTU.Core.Data.Migrations.ChartedSpace
                 {
                     b.HasOne("MTU.Core.Data.SectorEntity", "Sector")
                         .WithMany("Systems")
-                        .HasForeignKey("SectorId")
+                        .HasForeignKey("SectorAbbreviation")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 

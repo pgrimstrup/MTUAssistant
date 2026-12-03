@@ -77,7 +77,8 @@ Use the names already in the code:
 - **Model snapshots:** add only the new lines to the context's snapshot rather than replacing it with a regenerated one. Then confirm with `dotnet ef migrations has-pending-model-changes --project MTU.Core --startup-project MTU.Core --context <Context>` for each context you changed.
 - **`Down()`:** keep a Designer file with every migration, or EF can't rebuild SQLite tables when rolling back past it. Without one, use `migrationBuilder.Sql("ALTER TABLE … DROP COLUMN …;")` instead of `DropColumn`.
 - **Migration checks** that migrate to an older schema and then insert data must insert it with raw SQL, not with current services or entities, or every new column breaks them.
-- **Sector references:** campaign files name a sector by its abbreviation (`LocationSector`, `Sector`, `DestinationSector`), never by a charted-space row ID. `CampaignSectorKeys.Prepare` must run before a campaign file is migrated, wherever that happens.
+- **Sector references:** campaign files name a sector by its abbreviation (`LocationSector`, `Sector`, `DestinationSector`), never by a row ID. `CampaignSectorKeys.Prepare` must run before a campaign file is migrated, wherever that happens.
+- **Charted-space keys:** sectors are keyed by abbreviation, subsectors by sector abbreviation + letter, and systems by sector abbreviation + hex. None has a row ID, so don't add one. `LegacySectorIds` exists only to convert older campaign files; leave it alone.
 
 ## Formatting: CSharpier
 

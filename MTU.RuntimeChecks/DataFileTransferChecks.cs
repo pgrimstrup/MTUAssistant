@@ -357,7 +357,7 @@ public static class DataFileTransferChecks
                 "A file with a broken reference",
                 Altered(
                     charted,
-                    "PRAGMA foreign_keys = OFF; INSERT INTO \"Subsectors\" (\"Id\", \"SectorId\", \"Letter\", \"Name\") VALUES (99, 9999, 'D', 'Lost');"
+                    "PRAGMA foreign_keys = OFF; INSERT INTO \"Subsectors\" (\"SectorAbbreviation\", \"Letter\", \"Name\") VALUES ('Zzzz', 'D', 'Lost');"
                 ),
                 DataFileTransfer.MaxUploadBytes
             ),
@@ -419,6 +419,7 @@ public static class DataFileTransferChecks
             Y = -1,
             Milieu = "M1105",
             Name = "Spinward Marches",
+            Abbreviation = "Spin",
         };
         sector.Systems.Add(
             new SystemEntity

@@ -194,7 +194,7 @@ export class DynamicMap {
         if (!hex) return null;
         const column = sector.col * 32 + hex.column - 1, row = sector.row * 40 + hex.row - 1;
         return { ...world, ...hexCenter(column, row), column, row, sector,
-            priority: worldPriority(world), key: `${sector.id}/${world.hex}` };
+            priority: worldPriority(world), key: `${sector.abbreviation}/${world.hex}` };
     }
 
     get fitZoom() { return Math.min(this.host.clientWidth / this.worldW, this.host.clientHeight / this.worldH); }
@@ -266,7 +266,7 @@ export class DynamicMap {
         this.drawGrid(view, sectors, level, zoom);
         this.drawPolitical(view, zoom);
         this.drawRegionLabels(sectors, view, level, zoom);
-        const worlds = sectors.flatMap(sector => this.sectorCache.get(sector.id)?.worlds ?? sector.points)
+        const worlds = sectors.flatMap(sector => this.sectorCache.get(sector.abbreviation)?.worlds ?? sector.points)
             .filter(world => world.x >= expanded.x && world.x <= expanded.x + expanded.w
                 && world.y >= expanded.y && world.y <= expanded.y + expanded.h);
         this.visibleWorlds = worlds;
@@ -279,8 +279,8 @@ export class DynamicMap {
         this.lastMarkerCount = this.markerIndex;
         this.lastLabelCount = this.labelIndex;
         this.drawSelection(zoom);
-        const pending = sectors.filter(sector => !this.sectorCache.get(sector.id)?.worlds).length;
-        const failed = sectors.filter(sector => this.sectorCache.get(sector.id)?.state === "failed").length;
+        const pending = sectors.filter(sector => !this.sectorCache.get(sector.abbreviation)?.worlds).length;
+        const failed = sectors.filter(sector => this.sectorCache.get(sector.abbreviation)?.state === "failed").length;
         this.statusEl.textContent = this.sectors.length === 0 ? "No sector data — import world data to populate the map."
             : `${DETAIL_LEVELS[level].name} · ${zoom.toFixed(1)} px/pc · ${worlds.length.toLocaleString()} worlds`
                 + (level >= 1 && failed ? ` · ${failed} sectors unavailable; retrying` : level >= 1 && pending ? " · loading sector data…" : "");
@@ -288,7 +288,7 @@ export class DynamicMap {
     }
 
     ensureDetails(sectors) {
-        const wanted = new Set(sectors.map(sector => sector.id));
+        const wanted = new Set(sectors.map(sector => sector.abbreviation));
         for (const [id, entry] of this.sectorCache) {
             if (entry.state === "failed" && !wanted.has(id)) this.sectorCache.delete(id);
             if (entry.state === "loading" && !wanted.has(id)) {
@@ -298,12 +298,12 @@ export class DynamicMap {
         sectors.sort((a, b) => Math.hypot(a.rect.x - this.viewport.center.x, a.rect.y - this.viewport.center.y)
             - Math.hypot(b.rect.x - this.viewport.center.x, b.rect.y - this.viewport.center.y));
         for (const sector of sectors) {
-            let entry = this.sectorCache.get(sector.id);
+            let entry = this.sectorCache.get(sector.abbreviation);
             if (entry) entry.lastUsed = performance.now();
             if (entry?.state === "ready" || entry?.state === "loading" || entry?.retryAt > Date.now()) continue;
             if (this.activeRequests >= MAX_REQUESTS) break;
             entry = { state: "loading", controller: new AbortController(), lastUsed: performance.now() };
-            this.sectorCache.set(sector.id, entry);
+            this.sectorCache.set(sector.abbreviation, entry);
             this.activeRequests++;
             this.loadSector(sector, entry);
         }
@@ -319,10 +319,10 @@ export class DynamicMap {
 
     async loadSector(sector, entry) {
         try {
-            const response = await fetch(new URL(`api/map/sectors/${sector.id}`, document.baseURI), { signal: entry.controller.signal });
+            const response = await fetch(new URL(`api/map/sectors/${encodeURIComponent(sector.abbreviation)}`, document.baseURI), { signal: entry.controller.signal });
             if (!response.ok) throw new Error(`Sector data request failed: ${response.status}`);
             const data = await response.json();
-            if (this.disposed || this.sectorCache.get(sector.id) !== entry) return;
+            if (this.disposed || this.sectorCache.get(sector.abbreviation) !== entry) return;
             entry.worlds = data.map(world => this.positionWorld(sector, world)).filter(Boolean);
             entry.state = "ready";
         } catch (error) {
@@ -732,20 +732,20 @@ export class DynamicMap {
         if (model.more) panel.appendChild(element("div", "jump-routes-more", moreRoutesLabel(model.more)));
     }
 
-    // A destination needs a charted sector to persist by sector ID and hex. A right-click without
+    // A destination needs a charted sector to persist by sector abbreviation and hex. A right-click without
     // dragging on the current destination clears it. The hex the measurement started at is kept
     // with it, when it is in a charted sector, so the route stays on the map.
     chooseDestination(origin, target) {
         const sector = this.sectorAt(target);
         if (!sector) return;
         const hex = sectorHex(target);
-        const key = `${sector.id}/${hex}`;
+        const key = `${sector.abbreviation}/${hex}`;
         const clear = origin.column === target.column && origin.row === target.row && this.destination?.key === key;
         const fromSector = clear ? null : this.sectorAt(origin);
         this.destination = clear ? null : { ...hexCenter(target.column, target.row), key };
         this.destinationOrigin = fromSector ? { column: origin.column, row: origin.row } : null;
-        this.saveDestination(clear ? null : { sectorId: sector.id, hex,
-            ...(fromSector ? { from: { sectorId: fromSector.id, hex: sectorHex(origin) } } : {}) });
+        this.saveDestination(clear ? null : { sector: sector.abbreviation, hex,
+            ...(fromSector ? { from: { sector: fromSector.abbreviation, hex: sectorHex(origin) } } : {}) });
         this.planDestination();
         this.drawSelection(this.viewport.scale.x);
         this.publishPresentation();
@@ -773,27 +773,27 @@ export class DynamicMap {
         saveMapDestination(destination);
     }
 
-    // Restores the saved destination, and the hex its route starts at, by sector ID and hex,
+    // Restores the saved destination, and the hex its route starts at, by sector abbreviation and hex,
     // like the selected world.
     restoreDestination() {
         if (this.readOnly) return;
         const saved = loadMapDestination();
         const resolve = place => {
-            const sector = place ? this.sectors.find(s => s.id === place.sectorId) : null;
+            const sector = place ? this.sectors.find(s => s.abbreviation === place.sector) : null;
             const location = place ? parseHex(place.hex) : null;
             return sector && location ? { sector, column: sector.col * 32 + location.column - 1, row: sector.row * 40 + location.row - 1 } : null;
         };
         const target = resolve(saved), from = target ? resolve(saved.from) : null;
-        this.destination = target ? { ...hexCenter(target.column, target.row), key: `${target.sector.id}/${saved.hex}` } : null;
+        this.destination = target ? { ...hexCenter(target.column, target.row), key: `${target.sector.abbreviation}/${saved.hex}` } : null;
         this.destinationOrigin = from ? { column: from.column, row: from.row } : null;
         this.planDestination();
     }
 
-    saveWorldSelection(sectorId, hex) {
+    saveWorldSelection(sector, hex) {
         if (this.readOnly || this.disposed) return;
         try {
-            if (sectorId === null) localStorage.removeItem(SELECTION_STORAGE_KEY);
-            else localStorage.setItem(SELECTION_STORAGE_KEY, JSON.stringify({ sectorId, hex }));
+            if (sector == null) localStorage.removeItem(SELECTION_STORAGE_KEY);
+            else localStorage.setItem(SELECTION_STORAGE_KEY, JSON.stringify({ sector, hex }));
         } catch { /* World selection remains usable without browser storage. */ }
     }
 
@@ -801,39 +801,39 @@ export class DynamicMap {
         if (this.readOnly || this.disposed) return null;
         try {
             const saved = JSON.parse(localStorage.getItem(SELECTION_STORAGE_KEY) ?? "null");
-            return Number.isInteger(saved?.sectorId) && saved.sectorId > 0
+            return typeof saved?.sector === "string" && saved.sector.length > 0
                 && typeof saved.hex === "string" && parseHex(saved.hex) ? saved : null;
         } catch { return null; }
     }
 
-    restoreSelection(sectorId, hex) {
+    restoreSelection(abbreviation, hex) {
         if (this.disposed || !this.viewport) return false;
-        const sector = this.sectors.find(sector => sector.id === sectorId);
+        const sector = this.sectors.find(sector => sector.abbreviation === abbreviation);
         const location = parseHex(hex);
         if (!sector || !location) return false;
         const point = hexCenter(sector.col * 32 + location.column - 1,
             sector.row * 40 + location.row - 1);
-        this.selected = { ...point, key: sectorId + "/" + hex };
+        this.selected = { ...point, key: abbreviation + "/" + hex };
         this.lastView = "";
         this.update();
         return true;
     }
 
-    focusWorld(sectorId, hex) {
+    focusWorld(abbreviation, hex) {
         if (this.disposed || !this.viewport) return false;
-        const sector = this.sectors.find(sector => sector.id === sectorId);
+        const sector = this.sectors.find(sector => sector.abbreviation === abbreviation);
         const location = parseHex(hex);
         if (!sector || !location) return false;
         const point = hexCenter(sector.col * 32 + location.column - 1,
             sector.row * 40 + location.row - 1);
-        this.selected = { ...point, key: sectorId + "/" + hex };
+        this.selected = { ...point, key: abbreviation + "/" + hex };
         this.clearDestinationIfSelected();
         return this.panToPoint(point);
     }
 
-    focusRegion(sectorId, letter = null) {
+    focusRegion(abbreviation, letter = null) {
         if (this.disposed || !this.viewport) return false;
-        const sector = this.sectors.find(sector => sector.id === sectorId);
+        const sector = this.sectors.find(sector => sector.abbreviation === abbreviation);
         if (!sector || (letter !== null && !/^[A-P]$/.test(letter))) return false;
         let x = MAP_PADDING + sector.col * SECTOR_WIDTH;
         let y = MAP_PADDING + sector.row * SECTOR_HEIGHT;

@@ -6,14 +6,15 @@
 <PageTitle>Galaxy Map</PageTitle>
 
 <div class="world-layout">
-    <MapView WorldSelected="SelectWorld" SystemId="SystemId" SectorId="SectorId" SubsectorId="SubsectorId" FocusToken="FocusToken" />
+    <MapView WorldSelected="SelectWorld" Sector="Sector" Hex="Hex" Subsector="Subsector" FocusToken="FocusToken" />
     <SystemDataPanel World="selectedWorld" />
 </div>
 
 @code {
-    [SupplyParameterFromQuery(Name = "system")] public int? SystemId { get; set; }
-    [SupplyParameterFromQuery(Name = "sector")] public int? SectorId { get; set; }
-    [SupplyParameterFromQuery(Name = "subsector")] public int? SubsectorId { get; set; }
+    // A search target: a sector abbreviation, with a hex for a system or a letter for a subsector.
+    [SupplyParameterFromQuery(Name = "sector")] public string? Sector { get; set; }
+    [SupplyParameterFromQuery(Name = "hex")] public string? Hex { get; set; }
+    [SupplyParameterFromQuery(Name = "subsector")] public string? Subsector { get; set; }
     [SupplyParameterFromQuery(Name = "focus")] public string? FocusToken { get; set; }
     private SelectedWorld? selectedWorld;
     protected override void OnInitialized() => selectedWorld = WorldState.World;

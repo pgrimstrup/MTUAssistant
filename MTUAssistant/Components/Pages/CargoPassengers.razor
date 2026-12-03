@@ -44,11 +44,11 @@
         </div>
         <div class="world-details">
             <label class="world-label">Destination world
-                <select class="form-select" value="@destinationId" @onchange="ChangeDestination" disabled="@busy">
-                    <option value="0">Select a destination</option>
+                <select class="form-select" value="@destinationKey" @onchange="ChangeDestination" disabled="@busy">
+                    <option value="">Select a destination</option>
                     @foreach (var item in destinations)
                     {
-                        <option value="@item.System.Id">@item.System.MainWorld.Name · @item.Sector.Name @item.System.Hex (@item.Distance pc)</option>
+                        <option value="@item.System.Key">@item.System.MainWorld.Name · @item.Sector.Name @item.System.Hex (@item.Distance pc)</option>
                     }
                 </select>
             </label>
@@ -252,14 +252,15 @@
     private PassengerResult? passengerResult;
     private PassengerResult? savedPassengerResult;
     private IReadOnlyList<TradeDestination> destinations = [];
-    private int destinationId;
-    private TradeDestination? destination => destinations.FirstOrDefault(item => item.System.Id == destinationId);
+    // The destination's sector abbreviation and hex ("Spin 1910"), or empty for none.
+    private string destinationKey = "";
+    private TradeDestination? destination => destinations.FirstOrDefault(item => item.System.Key == destinationKey);
 
     private string? CurrentZone()
     {
         var world = WorldState.World;
         var data = SystemData.Catalogue;
-        return world is not null && data.SectorsById.TryGetValue(world.SectorId, out var sector)
+        return world is not null && data.SectorsByAbbreviation.TryGetValue(world.SectorAbbreviation, out var sector)
             && data.SystemsByHex.TryGetValue((sector.Milieu, sector.X, sector.Y, world.Hex), out var system)
             ? system.MainWorld.Zone : null;
     }
@@ -272,12 +273,12 @@
     };
 
     private void ChangeDestination(ChangeEventArgs args) =>
-        SelectDestination(int.TryParse(args.Value?.ToString(), out var id) ? id : 0);
+        SelectDestination(args.Value?.ToString() ?? "");
 
     // Saved results stay with the destination they were rolled for and reappear when it is selected.
-    private void SelectDestination(int id)
+    private void SelectDestination(string key)
     {
-        destinationId = id;
+        destinationKey = key;
         passengerResult = destination is { } selected && savedPassengerResult is { } saved
             && saved.DestinationSector == selected.Sector.Abbreviation && saved.DestinationHex == selected.System.Hex ? saved : null;
         freightResult = destination is { } freightDestination && savedFreightResult is { } savedFreight
@@ -310,7 +311,7 @@
     }
 
     // The Galaxy Map jump destination lives in browser storage, readable only once interactive.
-    private sealed record MapDestination(int SectorId, string Hex);
+    private sealed record MapDestination(string Sector, string Hex);
     private MapDestination? mapDestination;
     private bool initialized, mapDestinationRead, mapDestinationApplied;
 
@@ -335,9 +336,9 @@
         if (!initialized || !mapDestinationRead || mapDestinationApplied) return false;
         mapDestinationApplied = true;
         if (mapDestination is not { } saved
-            || TradeDestinations.Find(destinations, saved.SectorId, saved.Hex) is not { } target
-            || target.System.Id == destinationId) return false;
-        SelectDestination(target.System.Id);
+            || TradeDestinations.Find(destinations, saved.Sector, saved.Hex) is not { } target
+            || target.System.Key == destinationKey) return false;
+        SelectDestination(target.System.Key);
         return true;
     }
 
@@ -350,7 +351,7 @@
         await LoadShip();
         var world = WorldState.World;
         if (world is null) return;
-        destinations = TradeDestinations.Within(SystemData.Catalogue, world.SectorId, world.Hex);
+        destinations = TradeDestinations.Within(SystemData.Catalogue, world.SectorAbbreviation, world.Hex);
         busy = true;
         try
         {
@@ -359,7 +360,7 @@
             {
                 effect = result.Effect;
                 var savedDestination = destinations.FirstOrDefault(item => item.Sector.Abbreviation == result.DestinationSector && item.System.Hex == result.DestinationHex);
-                if (savedDestination is not null) destinationId = savedDestination.System.Id;
+                if (savedDestination is not null) destinationKey = savedDestination.System.Key;
                 else if (result.Destination is not null) passengerResult = null;
             }
         }
@@ -374,7 +375,7 @@
                 if (destination is null && freight.Destination is not null)
                 {
                     var savedDestination = destinations.FirstOrDefault(item => item.Sector.Abbreviation == freight.DestinationSector && item.System.Hex == freight.DestinationHex);
-                    if (savedDestination is not null) destinationId = savedDestination.System.Id;
+                    if (savedDestination is not null) destinationKey = savedDestination.System.Key;
                 }
             }
             if (destination is { } selected)
@@ -420,7 +421,7 @@
         var target = destination;
         if (world is null || target is null || busy) return;
         var data = SystemData.Catalogue;
-        if (!data.SectorsById.TryGetValue(world.SectorId, out var sector)
+        if (!data.SectorsByAbbreviation.TryGetValue(world.SectorAbbreviation, out var sector)
             || !data.SystemsByHex.TryGetValue((sector.Milieu, sector.X, sector.Y, world.Hex), out var system))
         {
             passengerResult = null;
@@ -458,7 +459,7 @@
         var target = destination;
         if (world is null || target is null || busy) return;
         var data = SystemData.Catalogue;
-        if (!data.SectorsById.TryGetValue(world.SectorId, out var sector)
+        if (!data.SectorsByAbbreviation.TryGetValue(world.SectorAbbreviation, out var sector)
             || !data.SystemsByHex.TryGetValue((sector.Milieu, sector.X, sector.Y, world.Hex), out var system))
         {
             freightError = "This world is no longer available. Select it again on the map.";

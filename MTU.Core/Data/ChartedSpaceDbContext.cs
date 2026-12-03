@@ -16,6 +16,7 @@ public class ChartedSpaceDbContext(DbContextOptions<ChartedSpaceDbContext> optio
     public DbSet<BorderEntity> Borders => Set<BorderEntity>();
     public DbSet<RouteEntity> Routes => Set<RouteEntity>();
     public DbSet<SystemEntity> Systems => Set<SystemEntity>();
+    public DbSet<LegacySectorIdEntity> LegacySectorIds => Set<LegacySectorIdEntity>();
 
     public static DbContextOptions<ChartedSpaceDbContext> Options(string path) =>
         new DbContextOptionsBuilder<ChartedSpaceDbContext>()
@@ -26,6 +27,7 @@ public class ChartedSpaceDbContext(DbContextOptions<ChartedSpaceDbContext> optio
     {
         modelBuilder.Entity<SectorEntity>(e =>
         {
+            e.HasKey(s => s.Abbreviation);
             e.HasIndex(s => new
                 {
                     s.Milieu,
@@ -36,41 +38,43 @@ public class ChartedSpaceDbContext(DbContextOptions<ChartedSpaceDbContext> optio
             e.HasIndex(s => s.Name);
             e.HasMany(s => s.Names)
                 .WithOne(n => n.Sector)
-                .HasForeignKey(n => n.SectorId)
+                .HasForeignKey(n => n.SectorAbbreviation)
                 .OnDelete(DeleteBehavior.Cascade);
             e.HasMany(s => s.Subsectors)
                 .WithOne(n => n.Sector)
-                .HasForeignKey(n => n.SectorId)
+                .HasForeignKey(n => n.SectorAbbreviation)
                 .OnDelete(DeleteBehavior.Cascade);
             e.HasMany(s => s.Allegiances)
                 .WithOne(n => n.Sector)
-                .HasForeignKey(n => n.SectorId)
+                .HasForeignKey(n => n.SectorAbbreviation)
                 .OnDelete(DeleteBehavior.Cascade);
             e.HasMany(s => s.Borders)
                 .WithOne(n => n.Sector)
-                .HasForeignKey(n => n.SectorId)
+                .HasForeignKey(n => n.SectorAbbreviation)
                 .OnDelete(DeleteBehavior.Cascade);
             e.HasMany(s => s.Routes)
                 .WithOne(n => n.Sector)
-                .HasForeignKey(n => n.SectorId)
+                .HasForeignKey(n => n.SectorAbbreviation)
                 .OnDelete(DeleteBehavior.Cascade);
             e.HasMany(s => s.Systems)
                 .WithOne(n => n.Sector)
-                .HasForeignKey(n => n.SectorId)
+                .HasForeignKey(n => n.SectorAbbreviation)
                 .OnDelete(DeleteBehavior.Cascade);
         });
-        modelBuilder
-            .Entity<SubsectorEntity>()
-            .HasIndex(s => new { s.SectorId, s.Letter })
-            .IsUnique();
+        modelBuilder.Entity<SubsectorEntity>().HasKey(s => new { s.SectorAbbreviation, s.Letter });
         modelBuilder
             .Entity<AllegianceEntity>()
-            .HasIndex(a => new { a.SectorId, a.Code })
+            .HasIndex(a => new { a.SectorAbbreviation, a.Code })
             .IsUnique();
         modelBuilder.Entity<SystemEntity>(e =>
         {
-            e.HasIndex(s => new { s.SectorId, s.Hex }).IsUnique();
+            e.HasKey(s => new { s.SectorAbbreviation, s.Hex });
             e.HasIndex(s => s.Name);
+        });
+        modelBuilder.Entity<LegacySectorIdEntity>(e =>
+        {
+            e.ToTable("LegacySectorIds");
+            e.Property(s => s.Id).ValueGeneratedNever();
         });
     }
 }

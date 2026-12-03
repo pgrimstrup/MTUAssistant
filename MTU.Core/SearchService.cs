@@ -21,15 +21,18 @@ public sealed class SearchService(SystemDataProvider provider) : ISearchService
         var sectors = data
             .Sectors.Where(s => s.Name.Contains(term, StringComparison.OrdinalIgnoreCase))
             .Take(MaxSectors)
-            .Select(s => new SearchResult { SectorId = s.Id, SectorName = s.Name });
+            .Select(s => new SearchResult
+            {
+                SectorAbbreviation = s.Abbreviation,
+                SectorName = s.Name,
+            });
         var subsectors = data
             .Subsectors.Where(s => s.Name.Contains(term, StringComparison.OrdinalIgnoreCase))
             .Take(MaxSubsectors)
             .Select(s => new SearchResult
             {
-                SectorId = s.SectorId,
-                SectorName = data.SectorsById[s.SectorId].Name,
-                SubsectorId = s.Id,
+                SectorAbbreviation = s.SectorAbbreviation,
+                SectorName = data.SectorsByAbbreviation[s.SectorAbbreviation].Name,
                 SubsectorLetter = s.Letter,
                 SubsectorName = s.Name,
             });
@@ -39,20 +42,18 @@ public sealed class SearchService(SystemDataProvider provider) : ISearchService
             .Select(s =>
             {
                 data.SubsectorsByLetter.TryGetValue(
-                    (s.SectorId, s.SubsectorLetter),
+                    (s.SectorAbbreviation, s.SubsectorLetter),
                     out var subsector
                 );
                 return new SearchResult
                 {
-                    SectorId = s.SectorId,
-                    SectorName = data.SectorsById[s.SectorId].Name,
-                    SystemId = s.Id,
+                    SectorAbbreviation = s.SectorAbbreviation,
+                    SectorName = data.SectorsByAbbreviation[s.SectorAbbreviation].Name,
                     SystemName = s.MainWorld.Name,
                     SectorHex = s.Hex,
                     Uwp = s.MainWorld.Uwp,
                     SubsectorLetter = s.SubsectorLetter,
                     SubsectorHex = s.SubsectorHex,
-                    SubsectorId = subsector?.Id ?? 0,
                     SubsectorName = subsector?.Name ?? "",
                 };
             });

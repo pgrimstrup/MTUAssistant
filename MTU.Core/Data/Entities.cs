@@ -1,13 +1,15 @@
 namespace MTU.Core.Data;
 
+/// <summary>A sector. Its key is its Traveller Map abbreviation ("Spin"), which is the same in
+/// every charted-space file and is what campaign data stores. Only one milieu is loaded, so the
+/// abbreviation is unique.</summary>
 public class SectorEntity
 {
-    public int Id { get; set; }
+    public string Abbreviation { get; set; } = string.Empty;
     public int X { get; set; }
     public int Y { get; set; }
     public string Milieu { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
-    public string? Abbreviation { get; set; }
     public string? Tags { get; set; }
     public string? Credits { get; set; }
     public string? Source { get; set; }
@@ -27,17 +29,17 @@ public class SectorEntity
 public class SectorNameEntity
 {
     public int Id { get; set; }
-    public int SectorId { get; set; }
+    public string SectorAbbreviation { get; set; } = string.Empty;
     public SectorEntity Sector { get; set; } = null!;
     public string Text { get; set; } = string.Empty;
     public string? Lang { get; set; }
     public string? Source { get; set; }
 }
 
+/// <summary>A subsector, keyed by its sector's abbreviation and its letter.</summary>
 public class SubsectorEntity
 {
-    public int Id { get; set; }
-    public int SectorId { get; set; }
+    public string SectorAbbreviation { get; set; } = string.Empty;
     public SectorEntity Sector { get; set; } = null!;
 
     /// <summary>Letter A-P.</summary>
@@ -48,7 +50,7 @@ public class SubsectorEntity
 public class AllegianceEntity
 {
     public int Id { get; set; }
-    public int SectorId { get; set; }
+    public string SectorAbbreviation { get; set; } = string.Empty;
     public SectorEntity Sector { get; set; } = null!;
     public string Code { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
@@ -56,10 +58,10 @@ public class AllegianceEntity
     public string? ShortName { get; set; }
 }
 
+/// <summary>A system, keyed by its sector's abbreviation and its hex within the sector.</summary>
 public class SystemEntity
 {
-    public int Id { get; set; }
-    public int SectorId { get; set; }
+    public string SectorAbbreviation { get; set; } = string.Empty;
     public SectorEntity Sector { get; set; } = null!;
 
     /// <summary>Subsector letter A-P derived from the hex location.</summary>
@@ -91,7 +93,7 @@ public class SystemEntity
 public class BorderEntity
 {
     public int Id { get; set; }
-    public int SectorId { get; set; }
+    public string SectorAbbreviation { get; set; } = string.Empty;
     public SectorEntity Sector { get; set; } = null!;
     public string Path { get; set; } = "";
     public string? Allegiance { get; set; }
@@ -103,7 +105,7 @@ public class BorderEntity
 public class RouteEntity
 {
     public int Id { get; set; }
-    public int SectorId { get; set; }
+    public string SectorAbbreviation { get; set; } = string.Empty;
     public SectorEntity Sector { get; set; } = null!;
     public string Start { get; set; } = "";
     public string End { get; set; } = "";
@@ -117,6 +119,15 @@ public class RouteEntity
     public string? Style { get; set; }
     public double? Width { get; set; }
     public string RawJson { get; set; } = "{}";
+}
+
+/// <summary>The row ID a sector had before sectors were keyed by abbreviation. Kept only so that
+/// a campaign file from before then, which stores those IDs, can still be converted (see
+/// CampaignSectorKeys).</summary>
+public class LegacySectorIdEntity
+{
+    public int Id { get; set; }
+    public string Abbreviation { get; set; } = string.Empty;
 }
 
 /// <summary>A campaign's saved market for one world, keyed by sector and hex so it survives

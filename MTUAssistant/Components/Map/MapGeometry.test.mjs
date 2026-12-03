@@ -128,7 +128,7 @@ try {
 // Search navigation uses sector identity and hex geometry without waiting for detail fetches.
 const focused = new DynamicMap({}, {}, {});
 let centre, refreshed=0, saved=0;
-focused.sectors=[{id:17,col:0,row:0},{id:22,col:3,row:2}];
+focused.sectors=[{abbreviation:'Dene',col:0,row:0},{abbreviation:'Spin',col:3,row:2}];
 focused.worldW=200; focused.worldH=200;
 focused.viewport={worldScreenWidth:40,worldScreenHeight:30,scale:{x:32},
     plugins:{remove(name){assert.equal(name,'animate');},get(){return {reset(){}};}},
@@ -143,30 +143,30 @@ focused.viewport={worldScreenWidth:40,worldScreenHeight:30,scale:{x:32},
     moveCenter(x,y){centre={x,y};}};
 focused.update=()=>refreshed++;
 focused.saveView=()=>saved++;
-for (const [id,col,row,hex] of [[17,0,0,'0101'],[22,127,119,'3240']]) {
+for (const [id,col,row,hex] of [['Dene',0,0,'0101'],['Spin',127,119,'3240']]) {
     assert.equal(focused.focusWorld(id,hex),true);
     assert.deepEqual(centre,hexCenter(col,row));
     assert.deepEqual(focused.selected,{...centre,key:id+'/'+hex});
     assert.equal(focused.viewport.scale.x,32,'search preserves zoom');
 }
 assert.equal(refreshed,2); assert.equal(saved,2);
-assert.equal(focused.focusWorld(999,'0101'),false);
-assert.equal(focused.focusWorld(17,'0000'),false);
+assert.equal(focused.focusWorld('Zzzz','0101'),false);
+assert.equal(focused.focusWorld('Dene','0000'),false);
 assert.equal(refreshed,2);
-assert.equal(focused.focusWorld(17,'0101'),true,'same world can be selected again');
+assert.equal(focused.focusWorld('Dene','0101'),true,'same world can be selected again');
 focused.disposed=true;
-assert.equal(focused.focusWorld(17,'0101'),false);
+assert.equal(focused.focusWorld('Dene','0101'),false);
 
 // Restoring a selection must not move or zoom the saved viewport.
 focused.disposed=false;
 const previousCentre = centre;
-assert.equal(focused.restoreSelection(22, '3240'), true);
-assert.deepEqual(focused.selected, { ...hexCenter(127,119), key:'22/3240' });
+assert.equal(focused.restoreSelection('Spin', '3240'), true);
+assert.deepEqual(focused.selected, { ...hexCenter(127,119), key:'Spin/3240' });
 assert.equal(centre, previousCentre);
 assert.equal(focused.viewport.scale.x, 32);
-assert.equal(focused.restoreSelection(999, '0101'), false);
-assert.equal(focused.restoreSelection(17, '0000'), false);
-assert.equal(focused.selected.key, '22/3240');
+assert.equal(focused.restoreSelection('Zzzz', '0101'), false);
+assert.equal(focused.restoreSelection('Dene', '0000'), false);
+assert.equal(focused.selected.key, 'Spin/3240');
 
 // The selected world survives a new map instance and uses a separate browser storage key.
 const storedMapState = new Map([['mtu.map.view', '{"x":10,"y":20,"zoom":32}']]);
@@ -177,14 +177,14 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
     removeItem: key => storedMapState.delete(key)
 }});
 try {
-    focused.saveWorldSelection(22, '3240');
+    focused.saveWorldSelection('Spin', '3240');
     const reopened = new DynamicMap({}, {}, {});
-    assert.deepEqual(reopened.loadWorldSelection(), { sectorId: 22, hex: '3240' });
+    assert.deepEqual(reopened.loadWorldSelection(), { sector: 'Spin', hex: '3240' });
 
     const cast = new DynamicMap({}, {}, {}, { readOnly: true });
     assert.equal(cast.loadWorldSelection(), null);
     cast.saveWorldSelection(null, null);
-    assert.deepEqual(reopened.loadWorldSelection(), { sectorId: 22, hex: '3240' });
+    assert.deepEqual(reopened.loadWorldSelection(), { sector: 'Spin', hex: '3240' });
 
     reopened.saveWorldSelection(null, null);
     assert.equal(reopened.loadWorldSelection(), null);
@@ -192,7 +192,7 @@ try {
 
     storedMapState.set('mtu.map.selection', '{');
     assert.equal(reopened.loadWorldSelection(), null);
-    storedMapState.set('mtu.map.selection', '{"sectorId":22,"hex":"9940"}');
+    storedMapState.set('mtu.map.selection', '{"sector":"Spin","hex":"9940"}');
     assert.equal(reopened.loadWorldSelection(), null);
 } finally {
     if (originalStorage) Object.defineProperty(globalThis, 'localStorage', originalStorage);
@@ -200,7 +200,7 @@ try {
 }
 
 // Region navigation clears selection and uses the same animated pan without changing zoom.
-for (const [id,col,row] of [[17,0,0],[22,3,2]]) {
+for (const [id,col,row] of [['Dene',0,0],['Spin',3,2]]) {
     focused.selected={key:'old world'};
     assert.equal(focused.focusRegion(id),true);
     assert.ok(Math.abs(centre.x-(1+(col+.5)*32*HEX_X))<1e-10);
@@ -216,9 +216,9 @@ for (const [id,col,row] of [[17,0,0],[22,3,2]]) {
     }
 }
 focused.selected={key:'keep'};
-assert.equal(focused.focusRegion(999),false);
-assert.equal(focused.focusRegion(17,'Q'),false);
-assert.equal(focused.focusRegion(17,''),false);
+assert.equal(focused.focusRegion('Zzzz'),false);
+assert.equal(focused.focusRegion('Dene','Q'),false);
+assert.equal(focused.focusRegion('Dene',''),false);
 assert.deepEqual(focused.selected,{key:'keep'});
 
 // A catalogue reload drops stale sector requests and preserves the same galactic centre.
@@ -418,7 +418,7 @@ const jumpMap = (options = {}) => {
     const map = new DynamicMap({ clientWidth: 100, clientHeight: 100 }, {}, {}, options);
     const captured = new Set();
     map.overview = { columns: 2, rows: 1, minSectorX: -1, minSectorY: 0 };
-    map.sectors = [{ id: 17, col: 0, row: 0 }, { id: 22, col: 1, row: 0 }];
+    map.sectors = [{ abbreviation: 'Dene', col: 0, row: 0 }, { abbreviation: 'Spin', col: 1, row: 0 }];
     map.app = { canvas: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }),
         setPointerCapture: id => captured.add(id), hasPointerCapture: id => captured.has(id), releasePointerCapture: id => captured.delete(id) } };
     map.captured = captured;
@@ -467,12 +467,12 @@ try {
     pointer(gm, 'pointerup', 33, 4);
     assert.equal(gm.measure, null); assert.equal(gm.measureLabel.visible, false);
     assert.ok(!gm.captured.has(7), 'release frees the pointer');
-    assert.deepEqual(gm.destination, { ...hexCenter(33, 4), key: '22/0205' }, 'release snaps the destination to the hex under the pointer');
-    assert.equal(jumpStorage.get('mtu.map.destination'), '{"sectorId":22,"hex":"0205","from":{"sectorId":17,"hex":"0405"}}',
+    assert.deepEqual(gm.destination, { ...hexCenter(33, 4), key: 'Spin/0205' }, 'release snaps the destination to the hex under the pointer');
+    assert.equal(jumpStorage.get('mtu.map.destination'), '{"sector":"Spin","hex":"0205","from":{"sector":"Dene","hex":"0405"}}',
         'the destination keeps the hex its route starts from');
     snapshot = gm.snapshots.at(-1);
     assert.equal(snapshot.measure, null, 'the cast measurement clears on release');
-    assert.deepEqual(snapshot.destination, { x: hexCenter(33, 4).x - 32 * HEX_X, y: hexCenter(33, 4).y, key: '22/0205' });
+    assert.deepEqual(snapshot.destination, { x: hexCenter(33, 4).x - 32 * HEX_X, y: hexCenter(33, 4).y, key: 'Spin/0205' });
     assert.deepEqual(Object.keys(snapshot).sort(), ['destination', 'destinationRoute', 'measure', 'selected', 'version', 'x', 'y', 'zoom'].sort(),
         'the snapshot carries only camera, selection, destination, measurement and destination route');
     assert.equal(snapshot.destinationRoute, null, 'no equipped ship, no destination route');
@@ -480,9 +480,9 @@ try {
 
     // A cancelled drag keeps the previous destination; a right-click on the destination clears it.
     pointer(gm, 'pointerdown', 1, 1); pointer(gm, 'pointercancel', 2, 1);
-    assert.equal(gm.destination.key, '22/0205');
+    assert.equal(gm.destination.key, 'Spin/0205');
     pointer(gm, 'pointerdown', 4, 4); pointer(gm, 'pointerup', 4, 4);
-    assert.equal(gm.destination.key, '17/0505', 'a right-click elsewhere moves the destination');
+    assert.equal(gm.destination.key, 'Dene/0505', 'a right-click elsewhere moves the destination');
     pointer(gm, 'pointerdown', 4, 4); pointer(gm, 'pointerup', 4, 4);
     assert.equal(gm.destination, null, 'a right-click on the destination clears it');
     assert.equal(jumpStorage.has('mtu.map.destination'), false);
@@ -493,42 +493,42 @@ try {
     // Dragging off the atlas stops at its edge; a hex without a charted sector is not a destination.
     pointer(gm, 'pointerdown', 4, 4); pointer(gm, 'pointermove', 90, 70);
     assert.deepEqual(gm.measure.target, { column: 63, row: 39 }, 'measurement clamps to the atlas');
-    gm.sectors = gm.sectors.filter(sector => sector.id !== 22);
+    gm.sectors = gm.sectors.filter(sector => sector.abbreviation !== 'Spin');
     pointer(gm, 'pointerup', 90, 70);
     assert.equal(gm.destination, null);
     gm.measure = { id: 3, origin: { column: 0, row: 0 }, target: { column: 1, row: 1 } };
     gm.cancelMeasure();
     assert.equal(gm.measure, null, 'leaving the window cancels a measurement');
 
-    // The saved destination is restored by sector ID and hex on a new map instance.
-    jumpStorage.set('mtu.map.destination', '{"sectorId":22,"hex":"0205"}');
+    // The saved destination is restored by sector abbreviation and hex on a new map instance.
+    jumpStorage.set('mtu.map.destination', '{"sector":"Spin","hex":"0205"}');
     const reopenedJump = jumpMap();
     reopenedJump.restoreDestination();
-    assert.deepEqual(reopenedJump.destination, { ...hexCenter(33, 4), key: '22/0205' });
+    assert.deepEqual(reopenedJump.destination, { ...hexCenter(33, 4), key: 'Spin/0205' });
 
     // Selecting the destination hex clears the destination; restoring a saved selection does not.
     reopenedJump.update = () => {};
     reopenedJump.callback = { invokeMethodAsync: () => Promise.resolve() };
-    assert.equal(reopenedJump.restoreSelection(22, '0205'), true);
-    assert.equal(reopenedJump.destination?.key, '22/0205', 'restoring the selection on load keeps the destination');
+    assert.equal(reopenedJump.restoreSelection('Spin', '0205'), true);
+    assert.equal(reopenedJump.destination?.key, 'Spin/0205', 'restoring the selection on load keeps the destination');
     reopenedJump.pointerAt = hexCenter(32, 4);
     await reopenedJump.selectWorld({ clientX: 0, clientY: 0 });
-    assert.equal(reopenedJump.destination?.key, '22/0205', 'selecting another hex keeps the destination');
+    assert.equal(reopenedJump.destination?.key, 'Spin/0205', 'selecting another hex keeps the destination');
     reopenedJump.pointerAt = hexCenter(33, 4);
     await reopenedJump.selectWorld({ clientX: 0, clientY: 0 });
     assert.equal(reopenedJump.destination, null, 'clicking the destination hex clears it');
     assert.equal(jumpStorage.has('mtu.map.destination'), false, 'the cleared destination is removed from storage');
     assert.equal(reopenedJump.snapshots.at(-1).destination, null, 'the presentation stops showing the destination');
-    jumpStorage.set('mtu.map.destination', '{"sectorId":22,"hex":"0205"}');
+    jumpStorage.set('mtu.map.destination', '{"sector":"Spin","hex":"0205"}');
     reopenedJump.restoreDestination();
     reopenedJump.panToPoint = () => true;
-    assert.equal(reopenedJump.focusWorld(17, '0101'), true);
-    assert.equal(reopenedJump.destination?.key, '22/0205', 'searching for another world keeps the destination');
-    assert.equal(reopenedJump.focusWorld(22, '0205'), true);
+    assert.equal(reopenedJump.focusWorld('Dene', '0101'), true);
+    assert.equal(reopenedJump.destination?.key, 'Spin/0205', 'searching for another world keeps the destination');
+    assert.equal(reopenedJump.focusWorld('Spin', '0205'), true);
     assert.equal(reopenedJump.destination, null, 'selecting the destination from search clears it');
     assert.equal(jumpStorage.has('mtu.map.destination'), false);
 
-    for (const bad of ['{', '{"sectorId":99,"hex":"0205"}', '{"sectorId":22,"hex":"9999"}', 'null']) {
+    for (const bad of ['{', '{"sector":"Zzzz","hex":"0205"}', '{"sector":"Spin","hex":"9999"}', 'null']) {
         jumpStorage.set('mtu.map.destination', bad);
         reopenedJump.restoreDestination();
         assert.equal(reopenedJump.destination, null, `invalid saved destination ${bad}`);
@@ -539,12 +539,12 @@ try {
     cast.viewport = { ...cast.viewport, setZoom() {}, moveCenter() {} };
     cast.update = () => cast.drawSelection(10);
     cast.updatePresentationSelection = () => {};
-    jumpStorage.set('mtu.map.destination', '{"sectorId":17,"hex":"0101"}');
+    jumpStorage.set('mtu.map.destination', '{"sector":"Dene","hex":"0101"}');
     cast.restoreDestination();
     assert.equal(cast.destination, undefined, 'the presentation never reads the GM destination from storage');
     cast.applyPresentation({ version: 1, x: 0, y: 0, zoom: 10, selected: null, destination: snapshot.destination,
         measure: { from: { x: from.x - 32 * HEX_X, y: from.y }, to: { x: to.x - 32 * HEX_X, y: to.y } } });
-    assert.deepEqual(cast.destination, { ...hexCenter(33, 4), key: '22/0205' });
+    assert.deepEqual(cast.destination, { ...hexCenter(33, 4), key: 'Spin/0205' });
     assert.deepEqual(cast.measure, { origin: { column: 3, row: 4 }, target: { column: 9, row: 4 } });
     assert.equal(cast.measureLabelText.text, '6 parsecs');
     cast.cancelMeasure();
