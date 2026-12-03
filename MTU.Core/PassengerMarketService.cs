@@ -11,7 +11,7 @@ public sealed class PassengerMarketService(CampaignDatabases files)
     /// <summary>The campaign's saved passenger result for a world, or null.</summary>
     public async Task<PassengerResult?> GetAsync(
         int campaignId,
-        int sectorId,
+        string sector,
         string hex,
         CancellationToken ct = default
     )
@@ -21,10 +21,7 @@ public sealed class PassengerMarketService(CampaignDatabases files)
         await using var db = files.Open(campaignId);
         var entity = await db
             .TransportMarkets.AsNoTracking()
-            .SingleOrDefaultAsync(
-                m => m.SectorId == sectorId && m.Hex == hex && m.Kind == Kind,
-                ct
-            );
+            .SingleOrDefaultAsync(m => m.Sector == sector && m.Hex == hex && m.Kind == Kind, ct);
         if (entity is null)
             return null;
         return JsonSerializer.Deserialize<PassengerResult>(entity.ResultJson)
@@ -33,7 +30,7 @@ public sealed class PassengerMarketService(CampaignDatabases files)
 
     public async Task SaveAsync(
         int campaignId,
-        int sectorId,
+        string sector,
         string hex,
         PassengerResult result,
         CancellationToken ct = default
@@ -41,14 +38,14 @@ public sealed class PassengerMarketService(CampaignDatabases files)
     {
         await using var db = files.Open(campaignId);
         var entity = await db.TransportMarkets.SingleOrDefaultAsync(
-            m => m.SectorId == sectorId && m.Hex == hex && m.Kind == Kind,
+            m => m.Sector == sector && m.Hex == hex && m.Kind == Kind,
             ct
         );
         if (entity is null)
         {
             entity = new TransportMarketEntity
             {
-                SectorId = sectorId,
+                Sector = sector,
                 Hex = hex,
                 Kind = Kind,
             };

@@ -34,14 +34,14 @@ public sealed class TestData : IAsyncDisposable
         where T : notnull => scope.ServiceProvider.GetRequiredService<T>();
 
     /// <summary>A new temp folder with migrated charted-space and core-data files and the named
-    /// campaigns. The legacy mtu.dat path points into the folder and does not exist.</summary>
+    /// campaigns.</summary>
     public static async Task<TestData> CreateAsync(params string[] campaigns)
     {
         var directory = Path.Combine(
             Path.GetTempPath(),
             "mtu-checks-" + Guid.NewGuid().ToString("N")
         );
-        var paths = new MtuDataPaths(directory, Path.Combine(directory, "legacy", "mtu.dat"));
+        var paths = new MtuDataPaths(directory);
         var services = new ServiceCollection();
         services.AddMtuDatabase(paths);
         var data = new TestData(directory, services.BuildServiceProvider());

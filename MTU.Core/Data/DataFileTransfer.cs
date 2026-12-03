@@ -361,6 +361,8 @@ public sealed class DataFileTransfer
             );
         try
         {
+            if (db == campaign)
+                CampaignSectorKeys.Prepare(path, paths.ChartedSpacePath);
             db.MigrateIfNeeded();
             if (db == charted)
                 return new StagedDataFile(

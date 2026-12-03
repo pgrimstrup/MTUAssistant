@@ -253,7 +253,7 @@ public sealed class TradingService(CampaignDatabases files)
 {
     public async Task<MarketResult?> GetAsync(
         int campaignId,
-        int sectorId,
+        string sector,
         string hex,
         string mode,
         string? remarks = null,
@@ -264,7 +264,7 @@ public sealed class TradingService(CampaignDatabases files)
             return null;
         await using var db = files.Open(campaignId);
         var entity = await db.TradeMarkets.SingleOrDefaultAsync(
-            m => m.SectorId == sectorId && m.Hex == hex && m.Mode == mode,
+            m => m.Sector == sector && m.Hex == hex && m.Mode == mode,
             ct
         );
         if (entity is null)
@@ -292,7 +292,7 @@ public sealed class TradingService(CampaignDatabases files)
 
     public async Task<MarketResult> RollAsync(
         int campaignId,
-        int sectorId,
+        string sector,
         string hex,
         string mode,
         int skillDm,
@@ -315,14 +315,14 @@ public sealed class TradingService(CampaignDatabases files)
         };
         await using var db = files.Open(campaignId);
         var market = await db.TradeMarkets.SingleOrDefaultAsync(
-            m => m.SectorId == sectorId && m.Hex == hex && m.Mode == mode,
+            m => m.Sector == sector && m.Hex == hex && m.Mode == mode,
             ct
         );
         if (market is null)
         {
             market = new TradeMarketEntity
             {
-                SectorId = sectorId,
+                Sector = sector,
                 Hex = hex,
                 Mode = mode,
             };
@@ -335,14 +335,14 @@ public sealed class TradingService(CampaignDatabases files)
 
     public async Task<MarketResult?> GetSalesAsync(
         int campaignId,
-        int sectorId,
+        string sector,
         string hex,
         string mode,
         CancellationToken ct = default
     )
     {
         var key = "Sale:" + mode;
-        var result = await GetAsync(campaignId, sectorId, hex, key, ct: ct);
+        var result = await GetAsync(campaignId, sector, hex, key, ct: ct);
         if (result is null || result.DemandVersion != 0)
             return result;
         // Add demand once to older saved Imports without changing their price rolls.
@@ -364,7 +364,7 @@ public sealed class TradingService(CampaignDatabases files)
         };
         await using var db = files.Open(campaignId);
         var entity = await db.TradeMarkets.SingleAsync(
-            m => m.SectorId == sectorId && m.Hex == hex && m.Mode == key,
+            m => m.Sector == sector && m.Hex == hex && m.Mode == key,
             ct
         );
         entity.ResultJson = JsonSerializer.Serialize(result);
@@ -374,7 +374,7 @@ public sealed class TradingService(CampaignDatabases files)
 
     public async Task<MarketResult> RollSalesAsync(
         int campaignId,
-        int sectorId,
+        string sector,
         string hex,
         string mode,
         int skillDm,
@@ -398,14 +398,14 @@ public sealed class TradingService(CampaignDatabases files)
         var key = "Sale:" + mode;
         await using var db = files.Open(campaignId);
         var market = await db.TradeMarkets.SingleOrDefaultAsync(
-            m => m.SectorId == sectorId && m.Hex == hex && m.Mode == key,
+            m => m.Sector == sector && m.Hex == hex && m.Mode == key,
             ct
         );
         if (market is null)
         {
             market = new TradeMarketEntity
             {
-                SectorId = sectorId,
+                Sector = sector,
                 Hex = hex,
                 Mode = key,
             };

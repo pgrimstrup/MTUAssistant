@@ -6,7 +6,16 @@ using MTU.Core.Data;
 
 namespace MTU.Core;
 
-public sealed record CatalogueSector(int Id, string Name, int X, int Y, string Milieu);
+/// <summary>A sector. Abbreviation ("Spin") is what campaign data stores to name it, because it is
+/// the same in every charted-space file; Id is only this file's row ID.</summary>
+public sealed record CatalogueSector(
+    int Id,
+    string Name,
+    int X,
+    int Y,
+    string Milieu,
+    string Abbreviation = ""
+);
 
 public sealed record CatalogueBorder(int SectorId, string Path, string? Allegiance, string? Color);
 
@@ -71,6 +80,9 @@ public sealed class SystemCatalogue
     public ImmutableArray<CatalogueBorder> Borders { get; }
     public ImmutableArray<CatalogueRoute> Routes { get; }
     public FrozenDictionary<int, CatalogueSector> SectorsById { get; }
+
+    /// <summary>Sectors by abbreviation, ignoring case. A sector without one is not listed.</summary>
+    public FrozenDictionary<string, CatalogueSector> SectorsByAbbreviation { get; }
     public FrozenDictionary<int, CatalogueSystem> SystemsById { get; }
     public FrozenDictionary<
         (string Milieu, int X, int Y, string Hex),
@@ -95,6 +107,10 @@ public sealed class SystemCatalogue
         Subsectors = subsectors.OrderBy(s => s.Name).ThenBy(s => s.Id).ToImmutableArray();
         Systems = systems.OrderBy(s => s.MainWorld.Name).ThenBy(s => s.Id).ToImmutableArray();
         SectorsById = Sectors.ToFrozenDictionary(s => s.Id);
+        SectorsByAbbreviation = Sectors
+            .Where(s => s.Abbreviation.Length > 0)
+            .GroupBy(s => s.Abbreviation, StringComparer.OrdinalIgnoreCase)
+            .ToFrozenDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         SystemsById = Systems.ToFrozenDictionary(s => s.Id);
         SubsectorsByLetter = Subsectors.ToFrozenDictionary(s => (s.SectorId, s.Letter));
         SystemsByHex = Systems.ToFrozenDictionary(s =>
@@ -154,7 +170,14 @@ public sealed class SystemDataProvider(IServiceScopeFactory scopeFactory)
         var db = scope.ServiceProvider.GetRequiredService<ChartedSpaceDbContext>();
         var sectors = await db
             .Sectors.AsNoTracking()
-            .Select(s => new CatalogueSector(s.Id, s.Name, s.X, s.Y, s.Milieu))
+            .Select(s => new CatalogueSector(
+                s.Id,
+                s.Name,
+                s.X,
+                s.Y,
+                s.Milieu,
+                s.Abbreviation ?? ""
+            ))
             .ToListAsync();
         var subsectors = await db
             .Subsectors.AsNoTracking()

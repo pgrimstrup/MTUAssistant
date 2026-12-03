@@ -34,6 +34,7 @@ await CombatDescriptionChecks.RunAsync();
 await StarshipChecks.RunAsync();
 await DataFileChecks.RunAsync();
 await DataFileTransferChecks.RunAsync();
+await SectorKeyChecks.RunAsync();
 await UserAuthChecks.RunAsync();
 
 static void Check(bool condition, string message)
@@ -255,7 +256,7 @@ var routePassengers = PassengerTraffic.RollRoute(
     "X000100-0",
     "R",
     3,
-    42,
+    "Dene",
     "0101",
     1,
     2,
@@ -273,7 +274,7 @@ var nearPassengers = PassengerTraffic.RollRoute(
     "A788899-C",
     "A",
     1,
-    42,
+    "Dene",
     "0101",
     1,
     2,
@@ -285,7 +286,7 @@ var farPassengers = PassengerTraffic.RollRoute(
     "A788899-C",
     "A",
     6,
-    42,
+    "Dene",
     "0101",
     1,
     2,
@@ -301,7 +302,7 @@ var withoutSteward = PassengerTraffic.RollRoute(
     "A788899-C",
     "A",
     1,
-    42,
+    "Dene",
     "0101",
     0,
     0,
@@ -320,7 +321,7 @@ var unskilledSteward = PassengerTraffic.RollRoute(
     "A788899-C",
     "A",
     1,
-    42,
+    "Dene",
     "0101",
     0,
     -2,
@@ -355,7 +356,7 @@ var negativeSteward = PassengerTraffic.RollRoute(
     "A788899-C",
     "A",
     1,
-    42,
+    "Dene",
     "0101",
     0,
     -2,
@@ -367,7 +368,7 @@ Check(
 );
 try
 {
-    PassengerTraffic.RollRoute("A788899-C", "A", "A788899-C", "A", 0, 42, "0101", 0, 0);
+    PassengerTraffic.RollRoute("A788899-C", "A", "A788899-C", "A", 0, "Dene", "0101", 0, 0);
     throw new Exception("Invalid distance accepted");
 }
 catch (ArgumentException) { }
@@ -445,7 +446,7 @@ var routeFreight = FreightTraffic.RollRoute(
     "X000100-0",
     "R",
     3,
-    42,
+    "Dene",
     "0101",
     1,
     () => 1
@@ -462,7 +463,7 @@ var nearFreight = FreightTraffic.RollRoute(
     "A788899-C",
     "A",
     1,
-    42,
+    "Dene",
     "0101",
     1,
     () => 1
@@ -473,7 +474,7 @@ var farFreight = FreightTraffic.RollRoute(
     "A788899-C",
     "A",
     6,
-    42,
+    "Dene",
     "0101",
     1,
     () => 1
@@ -489,7 +490,7 @@ Check(
 );
 try
 {
-    FreightTraffic.RollRoute("A788899-C", "A", "A788899-C", "A", 7, 42, "0101", 0);
+    FreightTraffic.RollRoute("A788899-C", "A", "A788899-C", "A", 7, "Dene", "0101", 0);
     throw new Exception("Invalid freight distance accepted");
 }
 catch (ArgumentException) { }
@@ -2459,11 +2460,15 @@ Check(
     mock.FailSectorList = false;
     db.ChangeTracker.Clear();
     var campaignService = importData.Get<CampaignService>();
-    await campaignService.SaveAsync(new Campaign(0, "First Campaign", 1, 1105, id, "1910", false));
+    // Campaign data names a sector by its abbreviation, not by its charted-space row ID.
+    const string sectorKey = "Spin";
+    await campaignService.SaveAsync(
+        new Campaign(0, "First Campaign", 1, 1105, sectorKey, "1910", false)
+    );
     var firstCampaign = (await campaignService.ListAsync()).Single();
     Check(
         firstCampaign.IsActive
-            && firstCampaign.LocationSectorId == id
+            && firstCampaign.LocationSector == sectorKey
             && firstCampaign.LocationHex == "1910",
         "New campaign is active with persistent location"
     );
@@ -3065,7 +3070,7 @@ Check(
     marketDb.TradeMarkets.Add(
         new TradeMarketEntity
         {
-            SectorId = id,
+            Sector = sectorKey,
             Hex = "0101",
             Mode = "Broker",
             ResultJson =
@@ -3073,7 +3078,13 @@ Check(
         }
     );
     await marketDb.SaveChangesAsync();
-    var legacy = await marketService.GetAsync(marketCampaignId, id, "0101", "Broker", "In Ht");
+    var legacy = await marketService.GetAsync(
+        marketCampaignId,
+        sectorKey,
+        "0101",
+        "Broker",
+        "In Ht"
+    );
     Check(
         legacy is { PricingVersion: 1 }
             && legacy.Goods.Single()
@@ -3088,13 +3099,13 @@ Check(
     );
     Check(
         (
-            await marketService.GetAsync(marketCampaignId, id, "0101", "Broker", "In Ht")
+            await marketService.GetAsync(marketCampaignId, sectorKey, "0101", "Broker", "In Ht")
         )!.Goods.SequenceEqual(legacy!.Goods),
         "Legacy prices are persisted and not rerolled"
     );
     var datedMarket = await marketService.RollAsync(
         marketCampaignId,
-        id,
+        sectorKey,
         "1913",
         "Broker",
         0,
@@ -3102,12 +3113,13 @@ Check(
         targetDay: today
     );
     Check(
-        (await marketService.GetAsync(marketCampaignId, id, "1913", "Broker"))!.TargetDay == today,
+        (await marketService.GetAsync(marketCampaignId, sectorKey, "1913", "Broker"))!.TargetDay
+            == today,
         "Buying target date persists"
     );
     var datedSales = await marketService.RollSalesAsync(
         marketCampaignId,
-        id,
+        sectorKey,
         "1914",
         "Broker",
         0,
@@ -3115,20 +3127,27 @@ Check(
         targetDay: today - 14
     );
     Check(
-        (await marketService.GetSalesAsync(marketCampaignId, id, "1914", "Broker"))!.TargetDay
+        (
+            await marketService.GetSalesAsync(marketCampaignId, sectorKey, "1914", "Broker")
+        )!.TargetDay
             == today - 14,
         "Selling target date persists"
     );
     var zoneSales = await marketService.RollSalesAsync(
         marketCampaignId,
-        id,
+        sectorKey,
         "1915",
         "Broker",
         0,
         TradePricing.WithZone("", "R"),
         population: 9
     );
-    var savedZoneSales = await marketService.GetSalesAsync(marketCampaignId, id, "1915", "Broker");
+    var savedZoneSales = await marketService.GetSalesAsync(
+        marketCampaignId,
+        sectorKey,
+        "1915",
+        "Broker"
+    );
     Check(
         savedZoneSales!.TonnageDm == 3
             && savedZoneSales.PopulationCode == 9
@@ -3137,7 +3156,7 @@ Check(
     );
     var savedSales = await marketService.RollSalesAsync(
         marketCampaignId,
-        id,
+        sectorKey,
         "1910",
         "Broker",
         3,
@@ -3152,14 +3171,19 @@ Check(
     marketDb.TradeMarkets.Add(
         new TradeMarketEntity
         {
-            SectorId = id,
+            Sector = sectorKey,
             Hex = "1912",
             Mode = "Sale:Broker",
             ResultJson = System.Text.Json.JsonSerializer.Serialize(legacySale),
         }
     );
     await marketDb.SaveChangesAsync();
-    var upgradedSale = await marketService.GetSalesAsync(marketCampaignId, id, "1912", "Broker");
+    var upgradedSale = await marketService.GetSalesAsync(
+        marketCampaignId,
+        sectorKey,
+        "1912",
+        "Broker"
+    );
     Check(
         upgradedSale is { IsOutdated: true, DemandVersion: 1, BuyerDm: null }
             && upgradedSale.Goods.All(g => g.Tons > 0),
@@ -3173,11 +3197,16 @@ Check(
     );
     Check(
         (
-            await marketService.GetSalesAsync(marketCampaignId, id, "1912", "Broker")
+            await marketService.GetSalesAsync(marketCampaignId, sectorKey, "1912", "Broker")
         )!.Goods.SequenceEqual(upgradedSale.Goods),
         "Upgraded demand persists without rerolling"
     );
-    var loadedSales = await marketService.GetSalesAsync(marketCampaignId, id, "1910", "Broker");
+    var loadedSales = await marketService.GetSalesAsync(
+        marketCampaignId,
+        sectorKey,
+        "1910",
+        "Broker"
+    );
     Check(
         loadedSales!.BuyerDm == -2 && loadedSales.Goods.All(g => g.Tons > 0),
         "Buyer DM and demand persist"
@@ -3187,55 +3216,62 @@ Check(
         "Sale prices reload unchanged and are marked outdated"
     );
     Check(
-        await marketService.GetSalesAsync(marketCampaignId, id, "1910", "Streetwise") is null
-            && await marketService.GetSalesAsync(marketCampaignId, id, "1911", "Broker") is null,
+        await marketService.GetSalesAsync(marketCampaignId, sectorKey, "1910", "Streetwise") is null
+            && await marketService.GetSalesAsync(marketCampaignId, sectorKey, "1911", "Broker")
+                is null,
         "Sales isolated by world and mode"
     );
     var savedMarket = await marketService.RollAsync(
         marketCampaignId,
-        id,
+        sectorKey,
         "1910",
         "Broker",
         3,
         "Ht"
     );
     Check(!savedMarket.IsOutdated, "Newly rolled market is current");
-    var reloadedMarket = await marketService.GetAsync(marketCampaignId, id, "1910", "Broker");
+    var reloadedMarket = await marketService.GetAsync(
+        marketCampaignId,
+        sectorKey,
+        "1910",
+        "Broker"
+    );
     Check(reloadedMarket!.IsOutdated, "Market loaded from database is outdated");
     Check(
         reloadedMarket.SupplierDm == -2 && reloadedMarket.Goods.SequenceEqual(savedMarket.Goods),
         "Saved market restores supplier DM and generated goods"
     );
     Check(
-        await marketService.GetAsync(marketCampaignId, id, "1911", "Broker") is null
-            && await marketService.GetAsync(marketCampaignId, id, "1910", "Streetwise") is null,
+        await marketService.GetAsync(marketCampaignId, sectorKey, "1911", "Broker") is null
+            && await marketService.GetAsync(marketCampaignId, sectorKey, "1910", "Streetwise")
+                is null,
         "Markets isolated by world and mode"
     );
     var passengerService = importData.Get<PassengerMarketService>();
     Check(
-        await passengerService.GetAsync(marketCampaignId, id, "1910") is null,
+        await passengerService.GetAsync(marketCampaignId, sectorKey, "1910") is null,
         "No passenger roll before generation"
     );
-    await passengerService.SaveAsync(marketCampaignId, id, "1910", routePassengers);
+    await passengerService.SaveAsync(marketCampaignId, sectorKey, "1910", routePassengers);
     await using (var reopenedRoute = importData.NewScope())
     {
         var loadedRoute = await reopenedRoute
             .ServiceProvider.GetRequiredService<PassengerMarketService>()
-            .GetAsync(marketCampaignId, id, "1910");
+            .GetAsync(marketCampaignId, sectorKey, "1910");
         Check(
-            loadedRoute is { DestinationSectorId: 42, DestinationHex: "0101", Distance: 3 }
+            loadedRoute is { DestinationSector: "Dene", DestinationHex: "0101", Distance: 3 }
                 && loadedRoute.Destination == routePassengers.Destination
                 && loadedRoute.Lines.SequenceEqual(routePassengers.Lines),
             "Passenger route survives reopening"
         );
     }
     var passengerRoll = PassengerTraffic.Roll("A788899-C", "A", 2, 1, () => 1);
-    await passengerService.SaveAsync(marketCampaignId, id, "1910", passengerRoll);
+    await passengerService.SaveAsync(marketCampaignId, sectorKey, "1910", passengerRoll);
     await using (var reopened = importData.NewScope())
     {
         var loadedPassengers = await reopened
             .ServiceProvider.GetRequiredService<PassengerMarketService>()
-            .GetAsync(marketCampaignId, id, "1910");
+            .GetAsync(marketCampaignId, sectorKey, "1910");
         Check(
             loadedPassengers is not null
                 && loadedPassengers.Effect == 2
@@ -3246,33 +3282,33 @@ Check(
         Check(
             await reopened
                 .ServiceProvider.GetRequiredService<PassengerMarketService>()
-                .GetAsync(marketCampaignId, id, "1911")
+                .GetAsync(marketCampaignId, sectorKey, "1911")
                 is null,
             "Passenger rolls are isolated by world"
         );
     }
     passengerRoll = passengerRoll with { TargetDay = today };
-    await passengerService.SaveAsync(marketCampaignId, id, "1910", passengerRoll);
+    await passengerService.SaveAsync(marketCampaignId, sectorKey, "1910", passengerRoll);
     Check(
-        (await passengerService.GetAsync(marketCampaignId, id, "1910"))!.TargetDay == today,
+        (await passengerService.GetAsync(marketCampaignId, sectorKey, "1910"))!.TargetDay == today,
         "Passenger target date persists"
     );
     var selectedPassengerRoll = PassengerTraffic.Select(passengerRoll, "High", 1);
-    await passengerService.SaveAsync(marketCampaignId, id, "1910", selectedPassengerRoll);
+    await passengerService.SaveAsync(marketCampaignId, sectorKey, "1910", selectedPassengerRoll);
     await using (var reopened = importData.NewScope())
     {
         var selection = await reopened
             .ServiceProvider.GetRequiredService<PassengerMarketService>()
-            .GetAsync(marketCampaignId, id, "1910");
+            .GetAsync(marketCampaignId, sectorKey, "1910");
         Check(
             selection!.Lines.Single(line => line.Passage == "High").Taken == 1,
             "Passenger selection persists"
         );
     }
     var replacementRoll = PassengerTraffic.Roll("A788899-C", "A", -1, 3, () => 2);
-    await passengerService.SaveAsync(marketCampaignId, id, "1910", replacementRoll);
+    await passengerService.SaveAsync(marketCampaignId, sectorKey, "1910", replacementRoll);
     Check(
-        (await passengerService.GetAsync(marketCampaignId, id, "1910"))!.Lines.SequenceEqual(
+        (await passengerService.GetAsync(marketCampaignId, sectorKey, "1910"))!.Lines.SequenceEqual(
             replacementRoll.Lines
         )
             && await marketDb.TransportMarkets.CountAsync() == 1,
@@ -3280,28 +3316,28 @@ Check(
     );
     var freightService = importData.Get<FreightMarketService>();
     Check(
-        await freightService.GetAsync(marketCampaignId, id, "1910") is null,
+        await freightService.GetAsync(marketCampaignId, sectorKey, "1910") is null,
         "Freight is separate from passenger results"
     );
-    await freightService.SaveAsync(marketCampaignId, id, "1910", routeFreight);
+    await freightService.SaveAsync(marketCampaignId, sectorKey, "1910", routeFreight);
     await using (var reopenedRoute = importData.NewScope())
     {
         var loadedRoute = await reopenedRoute
             .ServiceProvider.GetRequiredService<FreightMarketService>()
-            .GetAsync(marketCampaignId, id, "1910");
+            .GetAsync(marketCampaignId, sectorKey, "1910");
         Check(
-            loadedRoute is { DestinationSectorId: 42, DestinationHex: "0101", Distance: 3 }
+            loadedRoute is { DestinationSector: "Dene", DestinationHex: "0101", Distance: 3 }
                 && loadedRoute.Destination == routeFreight.Destination
                 && loadedRoute.Lines.SequenceEqual(routeFreight.Lines),
             "Freight route survives reopening"
         );
     }
-    await freightService.SaveAsync(marketCampaignId, id, "1910", freight);
+    await freightService.SaveAsync(marketCampaignId, sectorKey, "1910", freight);
     await using (var reopened = importData.NewScope())
     {
         var restoredFreight = await reopened
             .ServiceProvider.GetRequiredService<FreightMarketService>()
-            .GetAsync(marketCampaignId, id, "1910");
+            .GetAsync(marketCampaignId, sectorKey, "1910");
         Check(
             restoredFreight is not null
                 && restoredFreight.Effect == 1
@@ -3311,7 +3347,7 @@ Check(
         Check(
             await reopened
                 .ServiceProvider.GetRequiredService<FreightMarketService>()
-                .GetAsync(marketCampaignId, id, "1911")
+                .GetAsync(marketCampaignId, sectorKey, "1911")
                 is null,
             "Freight isolated by world"
         );
@@ -3324,51 +3360,51 @@ Check(
             )
             .ToArray(),
     };
-    await freightService.SaveAsync(marketCampaignId, id, "1910", oldFreight);
-    var correctedFreight = await freightService.GetAsync(marketCampaignId, id, "1910");
+    await freightService.SaveAsync(marketCampaignId, sectorKey, "1910", oldFreight);
+    var correctedFreight = await freightService.GetAsync(marketCampaignId, sectorKey, "1910");
     Check(
         correctedFreight!.Lines[1].LotSize == "1Dx5 (5 to 30)"
             && correctedFreight.Lines[1].Lots == oldFreight.Lines[1].Lots,
         "Legacy minor lot labels corrected without rerolling"
     );
     loadedCargo = loadedCargo with { TargetDay = today };
-    await freightService.SaveAsync(marketCampaignId, id, "1910", loadedCargo);
+    await freightService.SaveAsync(marketCampaignId, sectorKey, "1910", loadedCargo);
     Check(
-        (await freightService.GetAsync(marketCampaignId, id, "1910"))!.TargetDay == today,
+        (await freightService.GetAsync(marketCampaignId, sectorKey, "1910"))!.TargetDay == today,
         "Freight target date persists"
     );
-    await freightService.SaveAsync(marketCampaignId, id, "1910", loadedCargo);
+    await freightService.SaveAsync(marketCampaignId, sectorKey, "1910", loadedCargo);
     await using (var reopened = importData.NewScope())
     {
         var restoredCargo = await reopened
             .ServiceProvider.GetRequiredService<FreightMarketService>()
-            .GetAsync(marketCampaignId, id, "1910");
+            .GetAsync(marketCampaignId, sectorKey, "1910");
         Check(
             restoredCargo?.CargoCapacity == 16
                 && restoredCargo.Lines.SequenceEqual(loadedCargo.Lines),
             "Cargo capacity and loaded tons persist"
         );
     }
-    await freightService.SaveAsync(marketCampaignId, id, "1910", unarmedMail);
+    await freightService.SaveAsync(marketCampaignId, sectorKey, "1910", unarmedMail);
     Check(
-        (await freightService.GetAsync(marketCampaignId, id, "1910"))!.Mail
+        (await freightService.GetAsync(marketCampaignId, sectorKey, "1910"))!.Mail
             is { ArmedDm: 0, Effect: 4 },
         "Unarmed choice persists with mail roll"
     );
-    await freightService.SaveAsync(marketCampaignId, id, "1910", acceptedMail);
+    await freightService.SaveAsync(marketCampaignId, sectorKey, "1910", acceptedMail);
     await using (var reopened = importData.NewScope())
     {
         var savedMail = await reopened
             .ServiceProvider.GetRequiredService<FreightMarketService>()
-            .GetAsync(marketCampaignId, id, "1910");
+            .GetAsync(marketCampaignId, sectorKey, "1910");
         Check(
             savedMail?.Mail is { Rank: 2, SocDm: 1, Containers: 3, CargoTaken: 15 },
             "Mail result and cargo persist"
         );
     }
-    await freightService.SaveAsync(marketCampaignId, id, "1910", sparseFreight);
+    await freightService.SaveAsync(marketCampaignId, sectorKey, "1910", sparseFreight);
     Check(
-        (await freightService.GetAsync(marketCampaignId, id, "1910"))!.Lines.SequenceEqual(
+        (await freightService.GetAsync(marketCampaignId, sectorKey, "1910"))!.Lines.SequenceEqual(
             sparseFreight.Lines
         ),
         "Freight reroll replaces saved result"
@@ -3401,13 +3437,13 @@ Check(
         "Explicit colours override stylesheet"
     );
     Check(
-        (await marketService.GetAsync(marketCampaignId, id, "1910", "Broker"))!.Goods.SequenceEqual(
-            savedMarket.Goods
-        ),
+        (
+            await marketService.GetAsync(marketCampaignId, sectorKey, "1910", "Broker")
+        )!.Goods.SequenceEqual(savedMarket.Goods),
         "Market survives sector system-row replacement"
     );
     Check(
-        (await passengerService.GetAsync(marketCampaignId, id, "1910"))!.Lines.SequenceEqual(
+        (await passengerService.GetAsync(marketCampaignId, sectorKey, "1910"))!.Lines.SequenceEqual(
             replacementRoll.Lines
         ),
         "Passenger results survive system refresh"

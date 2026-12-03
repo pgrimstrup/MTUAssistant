@@ -20,7 +20,5 @@
       Link="TravellerMapRefreshService.cs"
     />
   </ItemGroup>
-  <ItemGroup>
-    <None Include="LegacyMtuSchema.sql" CopyToOutputDirectory="PreserveNewest" />
-  </ItemGroup>
+  <ItemGroup></ItemGroup>
 </Project>

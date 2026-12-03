@@ -38,7 +38,7 @@ public sealed record FreightResult(
     long? TargetDay = null,
     FreightWorldModifiers? Destination = null,
     int Distance = 0,
-    int? DestinationSectorId = null,
+    string? DestinationSector = null,
     string? DestinationHex = null
 );
 
@@ -202,7 +202,7 @@ public static class FreightTraffic
         string? destinationUwp,
         string? destinationZone,
         int distance,
-        int destinationSectorId,
+        string destinationSector,
         string destinationHex,
         int effect,
         Func<int>? d6 = null
@@ -217,7 +217,7 @@ public static class FreightTraffic
             effect,
             destination,
             distance,
-            destinationSectorId,
+            destinationSector,
             destinationHex,
             d6
         );
@@ -287,7 +287,7 @@ public static class FreightTraffic
         int effect,
         FreightWorldModifiers? destination,
         int distance,
-        int? destinationSectorId,
+        string? destinationSector,
         string? destinationHex,
         Func<int>? d6
     )
@@ -338,7 +338,7 @@ public static class FreightTraffic
             lines,
             Destination: destination,
             Distance: distance,
-            DestinationSectorId: destinationSectorId,
+            DestinationSector: destinationSector,
             DestinationHex: destinationHex
         );
     }

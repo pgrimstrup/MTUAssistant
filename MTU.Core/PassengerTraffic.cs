@@ -33,7 +33,7 @@ public sealed record PassengerResult(
     long? TargetDay = null,
     PassengerWorldModifiers? Destination = null,
     int Distance = 0,
-    int? DestinationSectorId = null,
+    string? DestinationSector = null,
     string? DestinationHex = null,
     bool HasSteward = true
 );
@@ -116,7 +116,7 @@ public static class PassengerTraffic
         string? destinationUwp,
         string? destinationZone,
         int distance,
-        int destinationSectorId,
+        string destinationSector,
         string destinationHex,
         int effect,
         int steward,
@@ -134,7 +134,7 @@ public static class PassengerTraffic
             steward,
             destination,
             distance,
-            destinationSectorId,
+            destinationSector,
             destinationHex,
             d6,
             hasSteward
@@ -196,7 +196,7 @@ public static class PassengerTraffic
         int steward,
         PassengerWorldModifiers? destination,
         int distance,
-        int? destinationSectorId,
+        string? destinationSector,
         string? destinationHex,
         Func<int>? d6,
         bool hasSteward
@@ -252,7 +252,7 @@ public static class PassengerTraffic
             lines,
             Destination: destination,
             Distance: distance,
-            DestinationSectorId: destinationSectorId,
+            DestinationSector: destinationSector,
             DestinationHex: destinationHex,
             HasSteward: hasSteward
         );

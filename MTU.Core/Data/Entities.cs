@@ -120,23 +120,24 @@ public class RouteEntity
 }
 
 /// <summary>A campaign's saved market for one world, keyed by sector and hex so it survives
-/// system-row replacement during sector imports. SectorId is a charted-space Sectors.Id; it lives
-/// in another data file, so there is no foreign key.</summary>
+/// system-row replacement during sector imports. Sector is the sector's abbreviation ("Spin"),
+/// which names the same sector in every charted-space file; that is another data file, so there is
+/// no foreign key.</summary>
 public class TradeMarketEntity
 {
     public int Id { get; set; }
-    public int SectorId { get; set; }
+    public string Sector { get; set; } = "";
     public string Hex { get; set; } = "";
     public string Mode { get; set; } = "";
     public string ResultJson { get; set; } = "";
 }
 
 /// <summary>A campaign's transport results for one world, kept by sector and hex across data
-/// refreshes. SectorId is a charted-space Sectors.Id, with no foreign key.</summary>
+/// refreshes. Sector is the sector's abbreviation, with no foreign key.</summary>
 public class TransportMarketEntity
 {
     public int Id { get; set; }
-    public int SectorId { get; set; }
+    public string Sector { get; set; } = "";
     public string Hex { get; set; } = "";
     public string Kind { get; set; } = "";
     public string ResultJson { get; set; } = "";
@@ -148,7 +149,9 @@ public class CampaignEntity
     public string Name { get; set; } = "";
     public int Day { get; set; } = 1;
     public int Year { get; set; } = 1105;
-    public int? LocationSectorId { get; set; }
+
+    /// <summary>The abbreviation of the sector the campaign is in, with LocationHex.</summary>
+    public string? LocationSector { get; set; }
     public string? LocationHex { get; set; }
     public bool IsActive { get; set; }
 }

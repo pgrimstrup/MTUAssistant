@@ -149,7 +149,7 @@ public class CampaignDbContext(DbContextOptions<CampaignDbContext> options)
             .Entity<TradeMarketEntity>()
             .HasIndex(m => new
             {
-                m.SectorId,
+                m.Sector,
                 m.Hex,
                 m.Mode,
             })
@@ -158,7 +158,7 @@ public class CampaignDbContext(DbContextOptions<CampaignDbContext> options)
             .Entity<TransportMarketEntity>()
             .HasIndex(m => new
             {
-                m.SectorId,
+                m.Sector,
                 m.Hex,
                 m.Kind,
             })

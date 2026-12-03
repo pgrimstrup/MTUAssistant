@@ -55,14 +55,11 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>Prepares the data files at startup: moves the data out of a legacy mtu.dat once,
-    /// creates or migrates charted-space.dat, core-data.dat and every campaign file, and creates a
-    /// Default Campaign when there are none. Throws when the legacy migration fails, so that the
-    /// app does not start without the data.</summary>
+    /// <summary>Prepares the data files at startup: creates or migrates charted-space.dat and
+    /// core-data.dat, migrates every campaign file, and creates a Default Campaign when there are
+    /// none.</summary>
     public static void MigrateMtuDatabase(this IServiceProvider services)
     {
-        var paths = services.GetRequiredService<MtuDataPaths>();
-        LegacyDataMigration.Run(paths);
         using (var scope = services.CreateScope())
         {
             scope.ServiceProvider.GetRequiredService<ChartedSpaceDbContext>().MigrateIfNeeded();

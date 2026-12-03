@@ -22,7 +22,7 @@ With the .NET 10 SDK (or later) installed, run this command from the repository 
 dotnet run --project MTUAssistant/MTUAssistant.csproj
 ```
 
-Data is kept in `%ProgramData%\mtu` on Windows (`/var/lib/mtu` elsewhere): `charted-space.dat` for sector data, `core-data.dat` for the Supply Catalog, Cover Protection and animals, and one file per campaign in `campaigns`. On first start, data from an older version's `mtu.dat` is copied into these files; the old file is left as it was.
+Data is kept in `%ProgramData%\mtu` on Windows (`/var/lib/mtu` elsewhere): `charted-space.dat` for sector data, `core-data.dat` for the Supply Catalog, Cover Protection and animals, and one file per campaign in `campaigns`.
 
 Sign-in accounts are kept in `user-auth.dat` in the same folder, with the sign-in key ring in `keys`. Keep both out of version control and out of any copy of the data you share. Set up Google sign-in before the first start, because only a Google account whose verified email is listed under `Authentication:AdminEmails` in `appsettings.json` becomes an Admin:
 

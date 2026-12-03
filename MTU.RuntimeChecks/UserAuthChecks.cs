@@ -158,7 +158,7 @@ public static class UserAuthChecks
             "mtu-auth-checks-" + Guid.NewGuid().ToString("N")
         );
         Directory.CreateDirectory(directory);
-        var paths = new MtuDataPaths(directory, Path.Combine(directory, "legacy", "mtu.dat"));
+        var paths = new MtuDataPaths(directory);
         try
         {
             var services = new ServiceCollection();

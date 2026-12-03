@@ -11,7 +11,7 @@ public sealed record CampaignFile(
     string Name,
     int Day,
     int Year,
-    int? LocationSectorId,
+    string? LocationSector,
     string? LocationHex,
     bool IsActive,
     string Path
@@ -105,7 +105,7 @@ public sealed class CampaignDatabases
         string name,
         int day = 1,
         int year = 1105,
-        int? locationSectorId = null,
+        string? locationSector = null,
         string? locationHex = null,
         bool active = true
     )
@@ -129,7 +129,7 @@ public sealed class CampaignDatabases
                             Name = name,
                             Day = day,
                             Year = year,
-                            LocationSectorId = locationSectorId,
+                            LocationSector = locationSector,
                             LocationHex = locationHex,
                             IsActive = active,
                         }
@@ -459,8 +459,12 @@ public sealed class CampaignDatabases
             try
             {
                 if (migrated.Add(path))
-                    using (var db = new CampaignDbContext(CampaignDbContext.Options(path)))
-                        db.MigrateIfNeeded();
+                {
+                    // A file from before sectors were named by abbreviation needs the map first.
+                    CampaignSectorKeys.Prepare(path, Paths.ChartedSpacePath);
+                    using var db = new CampaignDbContext(CampaignDbContext.Options(path));
+                    db.MigrateIfNeeded();
+                }
                 if (ReadCampaign(path) is { } campaign)
                     found.Add((path, campaign));
             }
@@ -494,7 +498,7 @@ public sealed class CampaignDatabases
                     campaign.Name,
                     campaign.Day,
                     campaign.Year,
-                    campaign.LocationSectorId,
+                    campaign.LocationSector,
                     campaign.LocationHex,
                     campaign.IsActive,
                     path

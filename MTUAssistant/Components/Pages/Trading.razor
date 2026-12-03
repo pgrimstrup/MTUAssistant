@@ -213,7 +213,7 @@
     {
         if (world is null) return;
         busy = true;
-        try { market = await TradeService.GetAsync(activeCampaign?.Id ?? 0, world.SectorId, world.Hex, mode, CurrentPricingCodes()); supplierDm = market?.SupplierDm ?? -2; error = null; }
+        try { market = await TradeService.GetAsync(activeCampaign?.Id ?? 0, world.SectorAbbreviation, world.Hex, mode, CurrentPricingCodes()); supplierDm = market?.SupplierDm ?? -2; error = null; }
         catch (Exception) { error = "Unable to load the saved market."; }
         finally { busy = false; }
     }
@@ -231,9 +231,9 @@
         {
             var target = destination;
             if (isRemoteDestination && target is null) { salesError = "Destination is no longer available."; return; }
-            var sectorId = target?.System.SectorId ?? world.SectorId;
+            var sector = target?.Sector.Abbreviation ?? world.SectorAbbreviation;
             var hex = target?.System.Hex ?? world.Hex;
-            sales = await TradeService.GetSalesAsync(activeCampaign?.Id ?? 0, sectorId, hex, sellMode);
+            sales = await TradeService.GetSalesAsync(activeCampaign?.Id ?? 0, sector, hex, sellMode);
             if (sales is not null)
             {
 
@@ -261,7 +261,7 @@
     {
         if (world is null || busy) return;
         busy = true;
-        try { if (activeCampaign is null) { error = "Select a campaign to generate dated results."; return; } await LoadTravellers(); if (skillDm is not { } modifier) { error = "Select an active Traveller."; return; } market = await TradeService.RollAsync(activeCampaign.Id, world.SectorId, world.Hex, mode, modifier, CurrentPricingCodes(), supplierDm, targetDay: CampaignDates.Today(activeCampaign), population: MarketGenerator.PopulationFromUwp(world.Uwp)); error = null; }
+        try { if (activeCampaign is null) { error = "Select a campaign to generate dated results."; return; } await LoadTravellers(); if (skillDm is not { } modifier) { error = "Select an active Traveller."; return; } market = await TradeService.RollAsync(activeCampaign.Id, world.SectorAbbreviation, world.Hex, mode, modifier, CurrentPricingCodes(), supplierDm, targetDay: CampaignDates.Today(activeCampaign), population: MarketGenerator.PopulationFromUwp(world.Uwp)); error = null; }
         catch (ArgumentException ex) { error = ex.Message; }
         catch (Exception) { error = "Unable to save the generated market. Please try again."; }
         finally { busy = false; }
@@ -279,7 +279,7 @@
             if (sellSkillDm is not { } modifier) { salesError = "Select an active Traveller."; return; }
             var today = CampaignDates.Today(activeCampaign);
             var targetDay = target is null ? today : CampaignDates.RemoteTarget(today, target.Distance, () => System.Security.Cryptography.RandomNumberGenerator.GetInt32(1, 7));
-            sales = await TradeService.RollSalesAsync(activeCampaign.Id, target?.System.SectorId ?? world.SectorId,
+            sales = await TradeService.RollSalesAsync(activeCampaign.Id, target?.Sector.Abbreviation ?? world.SectorAbbreviation,
                 target?.System.Hex ?? world.Hex, sellMode, modifier,
                 TradePricing.WithZone(target?.System.MainWorld.Remarks ?? world.Remarks, target is null ? CurrentZone() : target.System.MainWorld.Zone),
                 buyerDm, targetDay: targetDay, population: MarketGenerator.PopulationFromUwp(target?.System.MainWorld.Uwp ?? world.Uwp));

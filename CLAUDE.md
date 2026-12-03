@@ -9,7 +9,7 @@ The app is well advanced. Extend and refine what's here; don't redesign it. If a
 - **Never change git state.** Paul handles all commits, pushes and pulls. Don't run `commit`, `push`, `pull`, `fetch`, `merge`, `rebase`, `checkout`/`switch`, `branch`, `stash`, `reset`, `restore`, `clean` or `add`. Read-only commands (`status`, `diff`, `log`) are fine.
 - **Check `git status` before starting.** If there's uncommitted work, ask whether to wait or build on top of it.
 - **When a change is ready**, list the changed files and suggest a one-line commit message.
-- **Don't touch Paul's real data**: the SQLite files in `%ProgramData%\mtu` (`charted-space.dat`, `core-data.dat`, `campaigns\*.dat`, `user-auth.dat` and the `keys` folder) and the legacy `%LOCALAPPDATA%\MTU\mtu.dat`. The app applies EF migrations to them automatically at startup, so **don't launch the app after adding a migration** without asking first. The RuntimeChecks use in-memory databases or their own temporary data folders (`TestData`), so they're safe.
+- **Don't touch Paul's real data**: the SQLite files in `%ProgramData%\mtu` (`charted-space.dat`, `core-data.dat`, `campaigns\*.dat`, `user-auth.dat` and the `keys` folder). The app applies EF migrations to them automatically at startup, so **don't launch the app after adding a migration** without asking first. The RuntimeChecks use in-memory databases or their own temporary data folders (`TestData`), so they're safe.
 - **Don't run the app.** Don't start it, including through a preview or dev server, to verify a change, and never leave a copy running. A running copy locks the build output. Paul runs the app himself, outside the agent.
 - **Ask before:** migrations or other changes that could lose campaign data, deleting files or data, swapping frameworks or libraries, changing a rules interpretation, or building anything out of scope.
 - **Otherwise, decide.** For routine or easily reversible choices, go with sensible defaults and list the choices you made at the end.
@@ -34,7 +34,7 @@ The app is well advanced. Extend and refine what's here; don't redesign it. If a
   - An untrained skill is DM −3, reduced by Jack-of-All-Trades.
   - World profiles use UWP with eHex.
   - Squares are 1.5 m.
-- **Setting:** Third Imperium, milieu **M1105**. Sector data comes from the Traveller Map API, stored locally, and keeps Traveller Map's T5 Second Survey definitions (PBG, world counts, population) rather than the Core Rulebook's. A sector refresh replaces a sector's systems in one transaction, so key campaign data attached to worlds by sector + hex.
+- **Setting:** Third Imperium, milieu **M1105**. Sector data comes from the Traveller Map API, stored locally, and keeps Traveller Map's T5 Second Survey definitions (PBG, world counts, population) rather than the Core Rulebook's. A sector refresh replaces a sector's systems in one transaction, so key campaign data attached to worlds by sector abbreviation + hex.
 - **Unclear rules:** say so rather than guessing, and mark the assumption in code with `// RULES-ASSUMPTION:`.
 - **House rules** must be configurable and labelled, not hard-coded.
 - **Copyright:** don't paste rulebook text. Write short original summaries. Keep the CC BY-NC credit for Tim Heiderich's *Trade Goods Dice Modifiers* in `ARCHITECTURE.md` (Trading section).
@@ -77,7 +77,7 @@ Use the names already in the code:
 - **Model snapshots:** add only the new lines to the context's snapshot rather than replacing it with a regenerated one. Then confirm with `dotnet ef migrations has-pending-model-changes --project MTU.Core --startup-project MTU.Core --context <Context>` for each context you changed.
 - **`Down()`:** keep a Designer file with every migration, or EF can't rebuild SQLite tables when rolling back past it. Without one, use `migrationBuilder.Sql("ALTER TABLE … DROP COLUMN …;")` instead of `DropColumn`.
 - **Migration checks** that migrate to an older schema and then insert data must insert it with raw SQL, not with current services or entities, or every new column breaks them.
-- **Legacy mtu.dat:** `LegacyDataMigration` copies the old single file into the new ones once. It reads only the final legacy schema (`MTU.RuntimeChecks/LegacyMtuSchema.sql`), so a new column in the new files needs a default, not a change to the legacy copy.
+- **Sector references:** campaign files name a sector by its abbreviation (`LocationSector`, `Sector`, `DestinationSector`), never by a charted-space row ID. `CampaignSectorKeys.Prepare` must run before a campaign file is migrated, wherever that happens.
 
 ## Formatting: CSharpier
 

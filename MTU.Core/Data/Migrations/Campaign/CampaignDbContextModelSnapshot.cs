@@ -31,8 +31,8 @@ namespace MTU.Core.Data.Migrations.Campaign
                     b.Property<string>("LocationHex")
                         .HasColumnType("TEXT");
 
-                    b.Property<int?>("LocationSectorId")
-                        .HasColumnType("INTEGER");
+                    b.Property<string>("LocationSector")
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -506,12 +506,13 @@ namespace MTU.Core.Data.Migrations.Campaign
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<int>("SectorId")
-                        .HasColumnType("INTEGER");
+                    b.Property<string>("Sector")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("SectorId", "Hex", "Mode")
+                    b.HasIndex("Sector", "Hex", "Mode")
                         .IsUnique();
 
                     b.ToTable("TradeMarkets");
@@ -535,12 +536,13 @@ namespace MTU.Core.Data.Migrations.Campaign
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<int>("SectorId")
-                        .HasColumnType("INTEGER");
+                    b.Property<string>("Sector")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("SectorId", "Hex", "Kind")
+                    b.HasIndex("Sector", "Hex", "Kind")
                         .IsUnique();
 
                     b.ToTable("TransportMarkets");

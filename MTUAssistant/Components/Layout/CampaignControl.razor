@@ -37,11 +37,11 @@
             </div>
             <div class="location-field">
                 <span class="field-label">Current location</span>
-                <div class="location-current">@(LocationLabel(locationSectorId, locationHex) ?? "No world selected")</div>
+                <div class="location-current">@(LocationLabel(locationSector, locationHex) ?? "No world selected")</div>
                 <div class="location-actions">
                     <input class="form-control" type="search" placeholder="Search worlds by name" aria-label="Search for current location" value="@locationSearch" @oninput="SearchLocations" />
                     <button type="button" class="btn btn-outline-secondary" @onclick="UseSelectedWorld" disabled="@(WorldState.World is null)">Use selected world</button>
-                    @if (locationSectorId is not null) { <button type="button" class="btn btn-outline-secondary" @onclick="ClearLocation">Clear</button> }
+                    @if (locationSector is not null) { <button type="button" class="btn btn-outline-secondary" @onclick="ClearLocation">Clear</button> }
                 </div>
                 @if (locationResults.Count > 0)
                 {
@@ -83,7 +83,7 @@
     private string? error;
     private int selectKey, editingId, day = 1, year = 1105;
     private string name = "", locationSearch = "";
-    private int? locationSectorId;
+    private string? locationSector;
     private string? locationHex;
     private IReadOnlyList<SearchResult> locationResults = [];
 
@@ -113,15 +113,15 @@
     private void Open(Campaign? campaign)
     {
         editingId = campaign?.Id ?? 0; name = campaign?.Name ?? ""; day = campaign?.Day ?? 1; year = campaign?.Year ?? 1105;
-        locationSectorId = campaign?.LocationSectorId; locationHex = campaign?.LocationHex;
+        locationSector = campaign?.LocationSector; locationHex = campaign?.LocationHex;
         locationSearch = ""; locationResults = []; confirmDelete = false; error = null; dialogOpen = true;
     }
     private void Close() { dialogOpen = false; error = null; }
-    private string? LocationLabel(int? sectorId, string? hex)
+    private string? LocationLabel(string? abbreviation, string? hex)
     {
-        if (sectorId is null || hex is null) return null;
+        if (abbreviation is null || hex is null) return null;
         var data = Data.Catalogue;
-        if (!data.SectorsById.TryGetValue(sectorId.Value, out var sector)) return $"Sector {sectorId} · {hex}";
+        if (!data.SectorsByAbbreviation.TryGetValue(abbreviation, out var sector)) return $"{abbreviation} {hex}";
         return data.SystemsByHex.TryGetValue((sector.Milieu, sector.X, sector.Y, hex), out var system)
             ? $"{system.MainWorld.Name} · {sector.Name} {hex}" : $"{sector.Name} {hex}";
     }
@@ -134,7 +134,8 @@
     }
     private async Task SetLocationAsync(SearchResult item)
     {
-        locationSectorId = item.SectorId; locationHex = item.SectorHex; locationSearch = ""; locationResults = [];
+        if (!Data.Catalogue.SectorsById.TryGetValue(item.SectorId, out var sector) || sector.Abbreviation.Length == 0) return;
+        locationSector = sector.Abbreviation; locationHex = item.SectorHex; locationSearch = ""; locationResults = [];
         await SelectOnGalaxyMap(item);
     }
     // Picking a world also makes it the Galaxy Map's selected world. On the map page this pans to it the
@@ -150,12 +151,12 @@
         if (!int.TryParse(item.SectorHex[..2], out var column) || !int.TryParse(item.SectorHex[2..], out var row)) return;
         if (await Worlds.FindAsync(sector.X, sector.Y, column, row) is { } world) WorldState.World = world;
     }
-    private void ClearLocation() { locationSectorId = null; locationHex = null; }
-    private void UseSelectedWorld() { if (WorldState.World is { } world) { locationSectorId = world.SectorId; locationHex = world.Hex; locationSearch = ""; locationResults = []; } }
+    private void ClearLocation() { locationSector = null; locationHex = null; }
+    private void UseSelectedWorld() { if (WorldState.World is { SectorAbbreviation.Length: > 0 } world) { locationSector = world.SectorAbbreviation; locationHex = world.Hex; locationSearch = ""; locationResults = []; } }
     private async Task Save()
     {
         busy = true;
-        try { await Campaigns.SaveAsync(new Campaign(editingId, name, day, year, locationSectorId, locationHex, false)); await Reload(); dialogOpen = false; }
+        try { await Campaigns.SaveAsync(new Campaign(editingId, name, day, year, locationSector, locationHex, false)); await Reload(); dialogOpen = false; }
         catch (ArgumentException ex) { error = ex.Message; }
         catch (Exception) { error = "Unable to save campaign."; }
         finally { busy = false; }

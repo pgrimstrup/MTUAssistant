@@ -8,7 +8,7 @@ public sealed record Campaign(
     string Name,
     int Day,
     int Year,
-    int? LocationSectorId,
+    string? LocationSector,
     string? LocationHex,
     bool IsActive
 );
@@ -24,7 +24,7 @@ public sealed class CampaignService(CampaignDatabases files)
         Changed?.Invoke((await ListAsync()).FirstOrDefault(c => c.IsActive));
 
     private static Campaign ToCampaign(CampaignFile f) =>
-        new(f.Id, f.Name, f.Day, f.Year, f.LocationSectorId, f.LocationHex, f.IsActive);
+        new(f.Id, f.Name, f.Day, f.Year, f.LocationSector, f.LocationHex, f.IsActive);
 
     public Task<IReadOnlyList<Campaign>> ListAsync() =>
         Task.FromResult<IReadOnlyList<Campaign>>(files.List().Select(ToCampaign).ToArray());
@@ -40,7 +40,7 @@ public sealed class CampaignService(CampaignDatabases files)
             throw new ArgumentException("Day must be between 1 and 365.");
         if (campaign.Year < 1)
             throw new ArgumentException("Year must be at least 1.");
-        if ((campaign.LocationSectorId is null) != (campaign.LocationHex is null))
+        if ((campaign.LocationSector is null) != (campaign.LocationHex is null))
             throw new ArgumentException("Select a valid current location.");
         // Two campaigns with exactly the same name would share a data file name.
         if (files.List().Any(c => c.Id != campaign.Id && c.Name == name))
@@ -51,7 +51,7 @@ public sealed class CampaignService(CampaignDatabases files)
                 name,
                 campaign.Day,
                 campaign.Year,
-                campaign.LocationSectorId,
+                campaign.LocationSector,
                 campaign.LocationHex
             );
             await PublishAsync();
@@ -67,7 +67,7 @@ public sealed class CampaignService(CampaignDatabases files)
             var entity = await db.Campaigns.SingleAsync(c => c.Id == campaign.Id);
             entity.Day = campaign.Day;
             entity.Year = campaign.Year;
-            entity.LocationSectorId = campaign.LocationSectorId;
+            entity.LocationSector = campaign.LocationSector;
             entity.LocationHex = campaign.LocationHex;
             await db.SaveChangesAsync();
         }
