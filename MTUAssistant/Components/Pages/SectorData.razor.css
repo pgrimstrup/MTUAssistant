@@ -27,3 +27,20 @@ h3 { font-size:1.05rem; margin:1.5rem 0 .8rem; }
 .share-track > div { height:100%; background:var(--app-accent,#8b6cff); border-radius:inherit; }
 .population-table .others-row th { color:var(--app-muted); }
 .population-note { margin-top:.8rem; font-size:.8rem; color:var(--app-muted); }
+.data-files { margin-top:2rem; padding-top:1.2rem; border-top:1px solid var(--app-border); }
+.data-files h2 { margin-bottom:.6rem; }
+.notice { color:#a3e8c2; }
+.data-files-table-wrap { overflow-x:auto; margin:1rem 0; border:1px solid var(--app-border); border-radius:var(--app-radius); }
+.data-files-table { margin:0; font-size:.9rem; }
+.data-files-table th, .data-files-table td { vertical-align:middle; }
+.data-files-table th:nth-child(3), .file-size { text-align:right; white-space:nowrap; }
+.file-changed { white-space:nowrap; }
+.row-actions { text-align:right; white-space:nowrap; }
+.data-file-upload { display:grid; gap:.35rem; max-width:32rem; margin-top:1.2rem; color:var(--app-muted); font-size:.85rem; }
+.upload-status { margin:.6rem 0 0; }
+.upload-help { margin-top:.6rem; font-size:.85rem; }
+.upload-contents { margin:.8rem 0; border:1px solid var(--app-border); border-radius:var(--app-radius); background:var(--app-surface-2); }
+.upload-contents > div { display:flex; justify-content:space-between; gap:1rem; padding:.35rem .7rem; }
+.upload-contents > div + div { border-top:1px solid var(--app-border); }
+.upload-contents dt { font-weight:400; color:var(--app-muted); }
+.upload-contents dd { margin:0; font-weight:600; font-variant-numeric:tabular-nums; }

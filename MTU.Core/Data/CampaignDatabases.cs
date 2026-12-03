@@ -229,6 +229,55 @@ public sealed class CampaignDatabases
         }
     }
 
+    /// <summary>Brings a campaign file in from outside the campaigns directory, moving it into
+    /// place. The campaign it replaces is the one with exactly the same name; replacesCampaignId
+    /// is what the caller expects that to be (null to add a campaign), and the import is refused
+    /// when the campaigns have changed since. A replacement takes over the old campaign's ID and
+    /// active flag. An added campaign keeps its ID unless that is taken, and is not made active
+    /// unless it is the only campaign. Returns the campaign as it is now listed.</summary>
+    public CampaignFile Import(string sourcePath, int? replacesCampaignId)
+    {
+        lock (gate)
+        {
+            var files = Scan();
+            var incoming =
+                ReadCampaign(sourcePath)
+                ?? throw new ArgumentException("This file holds no campaign.");
+            var existing = files.FirstOrDefault(f => f.Name == incoming.Name);
+            if (existing?.Id != replacesCampaignId)
+                throw new ArgumentException(
+                    "The campaigns have changed since this file was checked. Upload it again."
+                );
+            string path;
+            if (existing is not null)
+            {
+                if (incoming.Id != existing.Id)
+                    Renumber(sourcePath, incoming.Id, existing.Id);
+                ReserveIdRange(sourcePath, existing.Id);
+                SetActiveFlag(sourcePath, existing.IsActive);
+                path = existing.Path;
+                ReplaceFile(sourcePath, path);
+            }
+            else
+            {
+                if (files.Any(f => f.Id == incoming.Id))
+                {
+                    var id = files.Max(f => f.Id) + 1;
+                    Renumber(sourcePath, incoming.Id, id);
+                    ReserveIdRange(sourcePath, id);
+                }
+                SetActiveFlag(sourcePath, files.Count == 0);
+                path = Path.Combine(Paths.CampaignsDirectory, FileName(incoming.Name, Taken(null)));
+                SqliteConnection.ClearAllPools();
+                File.Move(sourcePath, path);
+            }
+            // Check the file's schema again when it is next listed.
+            migrated.Remove(path);
+            return Scan()
+                .Single(f => string.Equals(f.Path, path, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
     /// <summary>Runs an action against every campaign file, one at a time.</summary>
     public async Task ForEachAsync(Func<CampaignDbContext, Task> action)
     {
@@ -311,6 +360,72 @@ public sealed class CampaignDatabases
             if (File.Exists(path + suffix))
                 File.Delete(path + suffix);
     }
+
+    /// <summary>Puts one SQLite file in place of another. The old file is first moved aside to
+    /// &lt;target&gt;.replaced, with any journal files, so a journal is never left beside a file it
+    /// does not belong to. It is moved back if the new file cannot be put in place, and deleted
+    /// only once the new file is there, so a failure leaves the old file as it was. Pooled
+    /// connections are closed first so that Windows lets the file go; a file that is still open
+    /// there stops the replacement with an IOException before anything has moved.</summary>
+    internal static void ReplaceFile(string source, string target)
+    {
+        SqliteConnection.ClearAllPools();
+        var aside = target + ".replaced";
+        var moved = new List<string>();
+        try
+        {
+            foreach (var suffix in new[] { "", "-journal", "-wal", "-shm" })
+                if (File.Exists(target + suffix))
+                {
+                    File.Move(target + suffix, aside + suffix, overwrite: true);
+                    moved.Add(suffix);
+                }
+            MovePersistently(source, target);
+        }
+        catch
+        {
+            foreach (var suffix in moved)
+                MovePersistently(aside + suffix, target + suffix);
+            throw;
+        }
+        foreach (var suffix in moved)
+        {
+            try
+            {
+                File.Delete(aside + suffix);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The new file is in place; a leftover .replaced file is harmless.
+            }
+        }
+    }
+
+    /// <summary>Moves a file over whatever is at the destination. A write that began while the
+    /// destination was missing can have created an empty file there and hold it for a moment, so
+    /// this closes the pooled connections and tries again before giving up.</summary>
+    private static void MovePersistently(string from, string to)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                File.Move(from, to, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when (attempt < 10 && IsHeld(ex))
+            {
+                Thread.Sleep(50);
+                SqliteConnection.ClearAllPools();
+            }
+        }
+    }
+
+    /// <summary>True for the failures of a move that waiting can cure: the file is open elsewhere.
+    /// A missing file or folder stays missing.</summary>
+    private static bool IsHeld(Exception ex) =>
+        ex is UnauthorizedAccessException
+        || ex is IOException and not FileNotFoundException and not DirectoryNotFoundException;
 
     private Dictionary<string, string?> Taken(string? except)
     {

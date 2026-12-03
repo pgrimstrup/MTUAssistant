@@ -26,6 +26,7 @@ public static class ServiceCollectionExtensions
             o.UseSqlite(MtuDataPaths.ConnectionString(paths.CoreDataPath))
         );
         services.AddSingleton<CampaignDatabases>();
+        services.AddSingleton<DataFileTransfer>();
         services.AddScoped<SectorImporter>();
         services.AddScoped<SectorDataService>();
         services.AddScoped<TradingService>();

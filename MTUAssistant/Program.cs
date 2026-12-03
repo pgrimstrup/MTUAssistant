@@ -63,11 +63,12 @@ namespace MTUAssistant
             app.UseAntiforgery();
 
             // Scripts, styles and images are public so the sign-in and landing pages can use them.
-            // Everything else, including the map API, scene images and the Blazor hub, falls under
-            // the Admin fallback policy.
+            // Everything else, including the map API, scene images, data file downloads and the
+            // Blazor hub, falls under the Admin fallback policy.
             app.MapStaticAssets().AllowAnonymous();
             app.MapMtuMap();
             app.MapSceneImages();
+            app.MapDataFiles();
             app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
             app.MapAdditionalIdentityEndpoints();
 

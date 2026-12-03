@@ -1,8 +1,11 @@
 @page "/sector-data"
 @implements IAsyncDisposable
+@using MTU.Core.Data
 @using MTUAssistant.Services
 @inject SectorDataService SectorStore
 @inject TravellerMapRefreshService Refresh
+@inject DataFileTransfer DataFiles
+@inject NavigationManager Navigation
 @inject IJSRuntime JS
 
 <PageTitle>Sector Data</PageTitle>
@@ -79,7 +82,57 @@
         <p class="intro">Refresh sector systems and metadata from Traveller Map. Statistics update when the refresh finishes.</p>
         <button type="button" class="btn btn-primary" @onclick="Refresh.StartAsync" disabled="@loading">@(Refresh.Status == TravellerMapRefreshStatus.Running ? "Show Refresh Progress" : "Refresh Sector Data Now")</button>
     </footer>
+    <section class="data-files" aria-labelledby="data-files-heading">
+        <h2 id="data-files-heading">Data Files</h2>
+        <p class="intro">Download a copy of a data file to back it up or move it to another machine, or upload one to put it in place here.</p>
+        @if (uploadedNotice is not null) { <p class="notice" role="status">@uploadedNotice</p> }
+        @if (fileError is not null) { <p class="error" role="alert">@fileError</p> }
+        @if (dataFiles.Count > 0)
+        {
+            <div class="data-files-table-wrap"><table class="table data-files-table" aria-label="Data files">
+                <thead><tr><th scope="col">File</th><th scope="col">Holds</th><th scope="col">Size</th><th scope="col">Last changed</th><th scope="col"><span class="visually-hidden">Download</span></th></tr></thead>
+                <tbody>
+                @foreach (var file in dataFiles)
+                {
+                    <tr @key="(file.Kind, file.CampaignId)">
+                        <th scope="row">@file.FileName</th>
+                        <td>@file.Holds</td>
+                        <td class="file-size">@DataFileTransfer.FormatSize(file.Bytes)</td>
+                        <td class="file-changed"><time datetime="@file.ModifiedUtc.ToString("O")">@file.ModifiedUtc.ToString("yyyy-MM-dd HH:mm") UTC</time></td>
+                        <td class="row-actions"><a class="btn btn-sm btn-outline-secondary" href="@DownloadUrl(file)" download="@file.FileName">Download</a></td>
+                    </tr>
+                }
+                </tbody>
+            </table></div>
+        }
+        <label class="data-file-upload">Upload a data file <InputFile @key="uploadKey" OnChange="UploadDataFile" accept=".dat" class="form-control" disabled="@UploadDisabled" /></label>
+        @if (uploadStatus is not null) { <p class="upload-status" role="status">@uploadStatus</p> }
+        <p class="intro upload-help">Choose a charted-space.dat, core-data.dat or campaign file of up to @DataFileTransfer.FormatSize(DataFileTransfer.MaxUploadBytes). The app works out which it is from its contents and checks it before anything changes. Charted space and core data replace the current file. A campaign replaces the campaign with the same name, or is added as a new campaign. You are asked before a file is replaced.</p>
+    </section>
 </div>
+@if (staged is { } pending)
+{
+    <DeleteConfirmDialog Title="@($"Replace {pending.ReplacesFileName}")" ConfirmText="Replace" Busy="committing" OnConfirm="CommitUpload" OnCancel="CancelUpload">
+        @switch (pending.Kind)
+        {
+            case DataFileKind.ChartedSpace:
+                <p>Replace all sector data with the uploaded file?</p>
+                <p class="warning">Campaign locations and saved markets refer to the sectors in this file.</p>
+                break;
+            case DataFileKind.CoreData:
+                <p>Replace the Supply Catalog, Cover Protection, and Animals and Creatures with the uploaded file?</p>
+                <p class="warning">Every campaign's characters and scenes refer to the equipment and animals in this file.</p>
+                break;
+            default:
+                <p>Replace campaign <strong>@pending.CampaignName</strong> with the uploaded file? Its Travellers, Patrons and Enemies, Scenes, Starships and saved markets are all replaced.</p>
+                break;
+        }
+        <dl class="upload-contents" aria-label="Contents of the uploaded file">
+            @foreach (var count in pending.Contents) { <div><dt>@count.Label</dt><dd>@count.Count.ToString("N0")</dd></div> }
+        </dl>
+        <p>The current file can't be brought back afterwards. Download it first if you may want it again.</p>
+    </DeleteConfirmDialog>
+}
 
 @code {
     private SectorDataStatistics? statistics;
@@ -91,11 +144,90 @@
     private DateTime? formattedRefresh;
     private IJSObjectReference? module;
     private readonly CancellationTokenSource cancellation = new();
+    // Set by the reload that follows an upload, to name the file that was put in place.
+    [SupplyParameterFromQuery(Name = "uploaded")] public string? Uploaded { get; set; }
+    private IReadOnlyList<DataFileInfo> dataFiles = [];
+    private StagedDataFile? staged;
+    private bool uploading, committing;
+    private int uploadKey;
+    private long uploadProgressShown;
+    private string? fileError, uploadStatus, uploadedNotice;
+    private bool UploadDisabled => uploading || committing || staged is not null || Refresh.Status == TravellerMapRefreshStatus.Running;
     protected override async Task OnInitializedAsync()
     {
         wasRunning = Refresh.Status == TravellerMapRefreshStatus.Running;
         Refresh.Changed += RefreshChanged;
+        LoadDataFiles();
+        if (Uploaded is { } name && dataFiles.Any(f => f.FileName == name))
+            uploadedNotice = $"{name} was uploaded and is now in use. Reload any other MTU Assistant tabs and cast windows so they read it too.";
         await LoadStatistics();
+    }
+    private void LoadDataFiles()
+    {
+        try { dataFiles = DataFiles.List(); }
+        catch (Exception) { fileError = "Unable to list the data files."; }
+    }
+    private static string DownloadUrl(DataFileInfo file) => file.Kind switch
+    {
+        DataFileKind.ChartedSpace => "api/data-files/charted-space",
+        DataFileKind.CoreData => "api/data-files/core-data",
+        _ => $"api/data-files/campaigns/{file.CampaignId}",
+    };
+    // The file is streamed to the transfer folder and checked there. A file that replaces one waits
+    // for the GM's answer; a campaign that is new here replaces nothing, so it is added at once.
+    private async Task UploadDataFile(InputFileChangeEventArgs args)
+    {
+        if (UploadDisabled) return;
+        var file = args.File;
+        uploading = true; fileError = null; uploadedNotice = null; uploadProgressShown = 0;
+        uploadStatus = $"Uploading {file.Name}…";
+        try
+        {
+            if (file.Size > DataFileTransfer.MaxUploadBytes) throw new ArgumentException($"This file is larger than the {DataFileTransfer.FormatSize(DataFileTransfer.MaxUploadBytes)} limit.");
+            var progress = new Progress<long>(bytes =>
+            {
+                if (disposed || !uploading) return;
+                if (bytes >= file.Size) uploadStatus = $"Checking {file.Name}…";
+                else if (Environment.TickCount64 - uploadProgressShown < 250) return;
+                else uploadStatus = $"Uploading {file.Name}: {DataFileTransfer.FormatSize(bytes)} of {DataFileTransfer.FormatSize(file.Size)}";
+                uploadProgressShown = Environment.TickCount64;
+                StateHasChanged();
+            });
+            await using var stream = file.OpenReadStream(DataFileTransfer.MaxUploadBytes, cancellation.Token);
+            var result = await DataFiles.StageAsync(stream, progress: progress, cancellationToken: cancellation.Token);
+            if (disposed) DataFiles.Discard(result);
+            else if (result.ReplacesFileName is null) await Commit(result);
+            else staged = result;
+        }
+        catch (ArgumentException ex) { fileError = ex.Message; }
+        catch (OperationCanceledException) when (disposed) { }
+        catch (Exception) { if (!disposed) fileError = "Unable to upload this file. Choose it again."; }
+        finally { uploading = false; uploadStatus = null; uploadKey++; }
+    }
+    private async Task CommitUpload()
+    {
+        if (!committing && staged is { } pending) await Commit(pending);
+    }
+    private async Task Commit(StagedDataFile pending)
+    {
+        committing = true;
+        try
+        {
+            var name = await DataFiles.CommitAsync(pending);
+            // A full reload gives this tab a new circuit, so nothing in it still holds rows or state
+            // read from the old file.
+            if (!disposed) Navigation.NavigateTo($"sector-data?uploaded={Uri.EscapeDataString(name)}", forceLoad: true);
+        }
+        // The staged upload is gone after a failed commit too, so the dialog closes either way.
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { fileError = ex.Message; }
+        catch (Exception) { fileError = "Unable to put this file in place. Upload it again."; }
+        finally { committing = false; staged = null; LoadDataFiles(); }
+    }
+    private void CancelUpload()
+    {
+        if (committing || staged is not { } pending) return;
+        staged = null;
+        DataFiles.Discard(pending);
     }
     private async Task LoadStatistics()
     {
@@ -120,11 +252,13 @@
         var running = Refresh.Status == TravellerMapRefreshStatus.Running;
         var finished = wasRunning && !running;
         wasRunning = running;
-        if (finished) await LoadStatistics();
+        if (finished) { await LoadStatistics(); if (!disposed) LoadDataFiles(); }
         if (!disposed) StateHasChanged();
     });
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        // The notice is shown once: drop the query so a later refresh of the page doesn't repeat it.
+        if (firstRender && !disposed && Uploaded is not null) Navigation.NavigateTo("sector-data", replace: true);
         if (disposed || statistics?.LastRefreshUtc is not { } utc || formattedRefresh == utc) return;
         formattedRefresh = utc;
         try
@@ -144,6 +278,8 @@
         Refresh.Changed -= RefreshChanged;
         cancellation.Cancel();
         cancellation.Dispose();
+        // An upload still waiting for an answer is dropped with the page.
+        if (staged is { } pending) { staged = null; DataFiles.Discard(pending); }
         if (module is not null)
         {
             try { await module.DisposeAsync(); }

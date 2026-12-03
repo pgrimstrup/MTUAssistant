@@ -12,6 +12,7 @@ public sealed record MtuDataPaths(string DataDirectory, string LegacyDatabasePat
     public const string LegacyFileName = "mtu.dat";
     public const string UserAuthFileName = "user-auth.dat";
     public const string KeysFolderName = "keys";
+    public const string TransferFolderName = ".transfer";
 
     /// <summary>Sectors, systems and everything else from Traveller Map, shared by every campaign.</summary>
     public string ChartedSpacePath => Path.Combine(DataDirectory, ChartedSpaceFileName);
@@ -29,6 +30,11 @@ public sealed record MtuDataPaths(string DataDirectory, string LegacyDatabasePat
     /// email and password-reset tokens. Keeping it on disk means a restart or redeploy keeps everyone
     /// signed in and keeps sent links working.</summary>
     public string KeysDirectory => Path.Combine(DataDirectory, KeysFolderName);
+
+    /// <summary>Where <see cref="DataFileTransfer"/> keeps an uploaded file until it is checked and
+    /// put in place, and the copy of a file that is being downloaded. It is on the same volume as the
+    /// data files, so a checked upload is moved into place rather than copied.</summary>
+    public string TransferDirectory => Path.Combine(DataDirectory, TransferFolderName);
 
     /// <summary>%ProgramData%\mtu on Windows, /var/lib/mtu elsewhere.</summary>
     public static string DefaultDataDirectory =>
