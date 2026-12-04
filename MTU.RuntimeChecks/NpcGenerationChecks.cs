@@ -702,7 +702,50 @@ public static class NpcGenerationChecks
             "Manual race details remain blank through persistence"
         );
         foreach (var type in Enum.GetValues<NpcType>())
-        foreach (var profession in NpcGenerator.Occupations(type))
+        {
+            var choices = NpcGenerator.Occupations(type);
+            Check(
+                choices[^1] == NpcGenerator.ProtagonistOccupation
+                    && choices.Count(NpcGenerator.IsProtagonist) == 1,
+                "Every NPC type lists Other/Protagonist once, last"
+            );
+            try
+            {
+                NpcGenerator.ArchetypeFor(type, NpcGenerator.ProtagonistOccupation);
+                throw new Exception("Other/Protagonist must have no skill pool");
+            }
+            catch (ArgumentException) { }
+        }
+        var protagonist = await store.SaveAsync(
+            NpcGenerator.Generate(1) with
+            {
+                Occupation = NpcGenerator.ProtagonistOccupation,
+                Quirks1 = "",
+                Quirks2 = "",
+                Character = NpcGenerator.Generate(1).Character with
+                {
+                    Name = "Named Rival",
+                    Skills = [],
+                },
+            }
+        );
+        var savedProtagonist = (await store.ListAsync(1)).Single(n =>
+            n.Character.Id == protagonist
+        );
+        Check(
+            savedProtagonist.Occupation == NpcGenerator.ProtagonistOccupation
+                && savedProtagonist.Character.Name == "Named Rival"
+                && savedProtagonist.Character.Skills!.Count == 0
+                && savedProtagonist.Quirks1 == ""
+                && savedProtagonist.Quirks2 == "",
+            "An Other/Protagonist NPC saves with no generated skills or quirks"
+        );
+        foreach (var type in Enum.GetValues<NpcType>())
+        foreach (
+            var profession in NpcGenerator
+                .Occupations(type)
+                .Where(o => !NpcGenerator.IsProtagonist(o))
+        )
         {
             var pool = NpcGenerator.ArchetypeFor(type, profession);
             Check(

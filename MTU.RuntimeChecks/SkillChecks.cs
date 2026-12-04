@@ -290,7 +290,7 @@ public static class SkillChecks
             }
             throw new Exception("Invalid rank accepted: " + name);
         }
-        await Reject("Broker", 6);
+        await Reject("Broker", 10);
         await Reject("Jack-of-All-Trades", 4);
         await Reject("Gun Combat", 1);
         await store.SaveSkillAsync(1, Skill("Gun Combat (Slug)", 0));
@@ -299,7 +299,11 @@ public static class SkillChecks
             "Rank zero saved as generic family"
         );
         await store.SaveSkillAsync(1, Skill("Gun Combat (Slug)", 2));
-        await store.SaveSkillAsync(1, Skill("Broker", 5));
+        await store.SaveSkillAsync(1, Skill("Broker", 9));
+        Check(
+            SkillRules.Rank(await store.ListSkillsAsync(1, 1), "Broker") == 9,
+            "Skills can be recorded and used up to level 9"
+        );
         await store.SaveSkillAsync(1, Skill("Jack-of-All-Trades", 3));
         var scenes = data.Get<SceneService>();
         var token = await scenes.AddNpcInstanceAsync(1, 1, 2);

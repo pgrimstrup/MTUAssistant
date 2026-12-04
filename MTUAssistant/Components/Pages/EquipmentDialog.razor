@@ -15,11 +15,7 @@
                 <label>Protection <input class="form-control" type="number" min="0" @bind="model.Protection" disabled="@busy" /></label>
             }
             <label>TL <input class="form-control" type="number" min="0" @bind="model.Tl" disabled="@busy" /></label>
-            @if (model.Kind == EquipmentKind.Armour)
-            {
-                <label>Rad <input class="form-control" type="number" min="0" @bind="model.Rad" disabled="@busy" /></label>
-            }
-            else
+            @if (model.Kind == EquipmentKind.Weapon)
             {
                 <label>Range (m) <input class="form-control" type="number" min="0" step="any" @bind="model.Range" disabled="@busy" /></label>
                 <label>Damage <input class="form-control" @bind="model.Damage" maxlength="120" placeholder="3D" disabled="@busy" /></label>
@@ -47,6 +43,8 @@
                 <label>Protection (Energy) <input class="form-control" type="number" min="0" step="1" placeholder="Optional" @bind="model.ProtectionE" disabled="@busy" /></label>
                 <label>Protection (Psionics) <input class="form-control" type="number" min="0" step="1" placeholder="Optional" @bind="model.ProtectionP" disabled="@busy" /></label>
                 <label>Protection (Kinetic) <input class="form-control" type="number" min="0" step="1" placeholder="Optional" @bind="model.ProtectionK" disabled="@busy" /></label>
+                <label>Protection (Disintegrator) <input class="form-control" type="number" min="0" step="1" placeholder="Optional" @bind="model.ProtectionD" disabled="@busy" /></label>
+                <label>Protection (Radiation) <input class="form-control" type="number" min="0" @bind="model.Rad" disabled="@busy" /></label>
             }
         </div>
         <div class="actions">

@@ -11,8 +11,17 @@ public static class SkillRules
             : (text, null);
     }
 
+    /// <summary>The highest level any skill but Jack-of-All-Trades may be recorded at. Raised from
+    /// 5 so the GM can record super-human allies and enemies.</summary>
+    public const int MaximumSkillRank = 9;
+
+    /// <summary>The highest level Jack-of-All-Trades may be recorded at.</summary>
+    public const int MaximumJackOfAllTradesRank = 3;
+
     public static int MaximumRank(string name) =>
-        Split(name).Base.Equals("Jack-of-All-Trades", StringComparison.OrdinalIgnoreCase) ? 3 : 5;
+        Split(name).Base.Equals("Jack-of-All-Trades", StringComparison.OrdinalIgnoreCase)
+            ? MaximumJackOfAllTradesRank
+            : MaximumSkillRank;
 
     public static bool HasExactSkill(IEnumerable<CharacterSkill> skills, string requiredSkill)
     {

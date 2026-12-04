@@ -1889,6 +1889,7 @@ Check(
             && e.ProtectionE is null
             && e.ProtectionP is null
             && e.ProtectionK is null
+            && e.ProtectionD is null
         ),
         "Existing equipment defaults optional protections to null during migration"
     );
@@ -1898,6 +1899,7 @@ Check(
     damageArmour.ProtectionE = 4;
     damageArmour.ProtectionP = 0;
     damageArmour.ProtectionK = 6;
+    damageArmour.ProtectionD = 3;
     await variantStore.SaveAsync(damageArmour);
     using (var reopenedProtectionDb = rangeData.NewScope())
     {
@@ -1913,13 +1915,14 @@ Check(
                     ProtectionL: 2,
                     ProtectionE: 4,
                     ProtectionP: 0,
-                    ProtectionK: 6
+                    ProtectionK: 6,
+                    ProtectionD: 3
                 },
             "All optional armour protections persist including explicit zero"
         );
         Check(
             restored.FormatProtection()
-                == "+8, +2 vs Lasers, +4 vs Energy, +0 vs Psionics, +6 vs Kinetic",
+                == "+8, +2 vs Lasers, +4 vs Energy, +0 vs Psionics, +6 vs Kinetic, +3 vs Disintegrators",
             "Armour protection display includes base and supplied damage-specific values"
         );
     }
@@ -1927,6 +1930,7 @@ Check(
         damageArmour.ProtectionE =
         damageArmour.ProtectionP =
         damageArmour.ProtectionK =
+        damageArmour.ProtectionD =
             null;
     await variantStore.SaveAsync(damageArmour);
     using (var reopenedProtectionDb = rangeData.NewScope())
@@ -1941,6 +1945,7 @@ Check(
                 && cleared.ProtectionE is null
                 && cleared.ProtectionP is null
                 && cleared.ProtectionK is null
+                && cleared.ProtectionD is null
                 && cleared.FormatProtection() == "+8",
             "Optional protections can be cleared and omitted from display"
         );
@@ -1953,6 +1958,7 @@ Check(
             nameof(EquipmentItem.ProtectionE),
             nameof(EquipmentItem.ProtectionP),
             nameof(EquipmentItem.ProtectionK),
+            nameof(EquipmentItem.ProtectionD),
         }
     )
     {
@@ -1973,13 +1979,15 @@ Check(
         ProtectionE = 4,
         ProtectionP = 0,
         ProtectionK = 6,
+        ProtectionD = 3,
     };
     var cleanWeapon = await variantStore.SaveAsync(weaponWithProtection);
     Check(
         cleanWeapon.ProtectionL is null
             && cleanWeapon.ProtectionE is null
             && cleanWeapon.ProtectionP is null
-            && cleanWeapon.ProtectionK is null,
+            && cleanWeapon.ProtectionK is null
+            && cleanWeapon.ProtectionD is null,
         "Weapon saves clear armour-only protection fields"
     );
     var defaultLoadout = await variantStore.ListDetailsForCharacterAsync(1, 1);

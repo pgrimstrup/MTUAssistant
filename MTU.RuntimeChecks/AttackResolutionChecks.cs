@@ -406,73 +406,113 @@ public static class AttackResolutionChecks
             Traits = "AP 5",
         };
         Check(
-            specialArmour.ArmourProtectionFor(laser, false) == 12,
-            "Laser override takes precedence per layer; missing laser override falls back to Energy including explicit zero"
+            specialArmour.ArmourProtectionFor(laser, false) == 23,
+            "Laser value adds to Protection per layer; a layer with no Laser value adds nothing, even with an Energy value"
         );
         var plasma = laser.Copy();
         plasma.Name = "Plasma Rifle";
         Check(
-            specialArmour.ArmourProtectionFor(plasma, false) == 4,
-            "Non-laser Energy uses Energy override"
+            specialArmour.ArmourProtectionFor(plasma, false) == 15,
+            "Non-laser Energy adds the Energy value to Protection"
         );
         var slugWeapon = laser.Copy();
         slugWeapon.Name = "Rifle";
         slugWeapon.RequiredSkill = "Gun Combat (Slug)";
         Check(
-            specialArmour.ArmourProtectionFor(slugWeapon, false) == 5,
-            "Slug uses Kinetic override with base fallback per layer"
+            specialArmour.ArmourProtectionFor(slugWeapon, false) == 13,
+            "Slug adds the Kinetic value to Protection, and a layer without one uses Protection alone"
         );
         Check(
-            specialArmour.ArmourProtectionFor(laser, true) == 5,
-            "Melee uses Kinetic regardless of weapon name or skill"
+            specialArmour.ArmourProtectionFor(laser, true) == 23
+                && specialArmour.ArmourProtectionFor(slugWeapon, true) == 13,
+            "Melee follows the same order: a Laser-named weapon adds the Laser value, others Kinetic"
         );
         var archaic = laser.Copy();
         archaic.Name = "Bow";
         archaic.RequiredSkill = "Gun Combat (Archaic)";
         Check(
-            specialArmour.ArmourProtectionFor(archaic, false) == 11,
-            "Other weapons use base protection and ignore reserved Psionics"
+            specialArmour.ArmourProtectionFor(archaic, false) == 13,
+            "Other weapons add the Kinetic value and ignore reserved Psionics"
         );
         var nonEnergyLaser = laser.Copy();
         nonEnergyLaser.RequiredSkill = null;
         Check(
-            specialArmour.ArmourProtectionFor(nonEnergyLaser, false) == 15,
-            "Laser name selects Laser override without Energy skill; other layer falls back to base"
+            specialArmour.ArmourProtectionFor(nonEnergyLaser, false) == 23,
+            "Laser name adds the Laser value without Energy skill; other layer uses Protection alone"
         );
         var lowerCaseLaser = laser.Copy();
         lowerCaseLaser.Name = "laser carbine";
         lowerCaseLaser.RequiredSkill = "gun combat (energy)";
         Check(
-            specialArmour.ArmourProtectionFor(lowerCaseLaser, false) == 12,
+            specialArmour.ArmourProtectionFor(lowerCaseLaser, false) == 23,
             "Laser and required skill matching is case insensitive"
         );
         var substring = laser.Copy();
         substring.Name = "Blaser";
         Check(
-            specialArmour.ArmourProtectionFor(substring, false) == 4,
+            specialArmour.ArmourProtectionFor(substring, false) == 15,
             "Laser must be a whole word in the weapon name"
         );
         specialSuit.ProtectionL = 0;
         Check(
-            specialArmour.ArmourProtectionFor(laser, false) == 0,
-            "Explicit zero Laser overrides both general and Energy protection"
+            specialArmour.ArmourProtectionFor(laser, false) == 11,
+            "Explicit zero Laser adds nothing and stops the Energy value applying"
         );
         specialSuit.ProtectionL = null;
         Check(
-            specialArmour.ArmourProtectionFor(laser, false) == 4,
-            "Null Laser falls back to Energy"
+            specialArmour.ArmourProtectionFor(laser, false) == 11,
+            "A laser against no Laser value adds nothing and doesn't fall back to Energy"
         );
         specialSuit.ProtectionE = null;
         Check(
-            specialArmour.ArmourProtectionFor(laser, false) == 8,
-            "Null Laser and Energy fall back to base"
+            specialArmour.ArmourProtectionFor(laser, false) == 11,
+            "Null Laser and Energy leave Protection alone"
         );
         specialSuit.ProtectionK = 0;
         Check(
-            specialArmour.ArmourProtectionFor(slugWeapon, false) == 3
-                && specialArmour.ArmourProtectionFor(archaic, true) == 3,
-            "Explicit zero Kinetic overrides base for Slug and Melee"
+            specialArmour.ArmourProtectionFor(slugWeapon, false) == 11
+                && specialArmour.ArmourProtectionFor(archaic, true) == 11,
+            "Explicit zero Kinetic adds nothing for Slug and Melee"
         );
+        var disintegrator = laser.Copy();
+        disintegrator.Name = "Disintegrator Pistol";
+        var lowerDisintegrator = slugWeapon.Copy();
+        lowerDisintegrator.Name = "heavy disintegrator";
+        Check(
+            specialArmour.ArmourProtectionFor(disintegrator, false) == 11
+                && specialArmour.ArmourProtectionFor(lowerDisintegrator, true) == 11,
+            "A disintegrator without Disintegrator values uses Protection alone, ignoring Energy and Kinetic, in melee too"
+        );
+        specialSuit.ProtectionD = 6;
+        specialCoat.ProtectionD = 0;
+        Check(
+            specialArmour.ArmourProtectionFor(disintegrator, false) == 17
+                && specialArmour.ArmourProtectionFor(lowerDisintegrator, false) == 17
+                && specialArmour.ArmourProtectionFor(lowerDisintegrator, true) == 17
+                && specialArmour.ArmourProtectionFor(laser, false) == 11
+                && string.Join(
+                    ", ",
+                    specialArmour
+                        .ArmourProtectionPartsFor(disintegrator, false)
+                        .Select(part => part.Description)
+                ) == "DR +8, DR +6 vs Disintegrators, DR +3, DR +0 vs Disintegrators",
+            "Disintegrator protection stacks on Protection for any weapon named Disintegrator, melee too, and only for those"
+        );
+        var laserDisintegrator = disintegrator.Copy();
+        laserDisintegrator.Name = "Laser Disintegrator";
+        Check(
+            specialArmour.ArmourProtectionFor(laserDisintegrator, false) == 11,
+            "Laser in the name takes precedence over Disintegrator"
+        );
+        var disintegratorSubstring = disintegrator.Copy();
+        disintegratorSubstring.Name = "Disintegrators";
+        Check(
+            !CombatLoadout.IsDisintegrator(disintegratorSubstring)
+                && CombatLoadout.IsDisintegrator(lowerDisintegrator),
+            "Disintegrator must be a whole word in the weapon name"
+        );
+        specialSuit.ProtectionD = null;
+        specialCoat.ProtectionD = null;
         specialSuit.ProtectionL = 12;
         specialSuit.ProtectionE = 4;
         specialSuit.ProtectionK = 2;
@@ -481,8 +521,8 @@ public static class AttackResolutionChecks
         var specialAttack = specialEncounter.BeginAttack(1, roster, laserLoadout, specialArmour, 3);
         Check(
             specialAttack.ProtectionBreakdown
-                == "DR +12 vs Lasers, DR +0 vs Energy, DR +3 Natural, DR +8 Wall",
-            "Protection listing shows each applied layer override, zero, Natural DR and Hiding cover"
+                == "DR +8, DR +12 vs Lasers, DR +3, DR +3 Natural, DR +8 Wall",
+            "Protection listing shows each layer's Protection and added value, zero, Natural DR and Hiding cover"
         );
         Check(
             melee.ProtectionBreakdown == "DR +4, DR +2, DR +3 Natural",
@@ -491,15 +531,15 @@ public static class AttackResolutionChecks
         specialAttack.SetAttackRoll(12);
         specialAttack.SetDamageRoll(30);
         Check(
-            specialAttack.OverallProtection == 23
-                && specialAttack.Outcome!.RemainingProtection == 18
-                && specialAttack.Outcome.CalculatedInjury == 15,
+            specialAttack.OverallProtection == 34
+                && specialAttack.Outcome!.RemainingProtection == 29
+                && specialAttack.Outcome.CalculatedInjury == 4,
             "Attack resolution sums selected special protection, Natural DR and Hiding cover, then AP and injury"
         );
         Check(
             Fresh("Melee Attack")
                 .BeginAttack(1, roster, loadout, specialArmour, 3)
-                .OverallProtection == 16,
+                .OverallProtection == 24,
             "Melee attack resolution uses Kinetic protection with the same Natural DR and cover additions"
         );
         Check(

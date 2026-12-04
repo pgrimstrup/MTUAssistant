@@ -14,7 +14,7 @@ public enum InjuryTolerance
     Energy = 8,
     Laser = 16,
     Psionic = 32,
-    Disruptor = 64,
+    Disintegrator = 64,
 }
 
 /// <summary>The combined effect of every Injury Tolerance record that applies to one attack:
@@ -49,7 +49,7 @@ public static class InjuryToleranceRules
         InjuryTolerance.Kinetic
         | InjuryTolerance.Energy
         | InjuryTolerance.Laser
-        | InjuryTolerance.Disruptor
+        | InjuryTolerance.Disintegrator
         | InjuryTolerance.Psionic;
 
     public static void Validate(InjuryTolerance value)
@@ -91,8 +91,8 @@ public static class InjuryToleranceRules
                 && Regex.IsMatch(weapon.Name, @"\bLaser\b", RegexOptions.IgnoreCase)
             )
             || (
-                types.HasFlag(InjuryTolerance.Disruptor)
-                && Regex.IsMatch(weapon.Name, @"\bDisruptor\b", RegexOptions.IgnoreCase)
+                types.HasFlag(InjuryTolerance.Disintegrator)
+                && Regex.IsMatch(weapon.Name, @"\bDisintegrator\b", RegexOptions.IgnoreCase)
             )
             || (
                 types.HasFlag(InjuryTolerance.Energy)
@@ -184,7 +184,7 @@ public static class InjuryToleranceRules
             (InjuryTolerance.Kinetic, "Kinetic"),
             (InjuryTolerance.Energy, "Energy"),
             (InjuryTolerance.Laser, "Laser"),
-            (InjuryTolerance.Disruptor, "Disruptor"),
+            (InjuryTolerance.Disintegrator, "Disintegrator"),
             (InjuryTolerance.Psionic, "Psionic"),
         }
             .Where(t => record.HasFlag(t.Item1))

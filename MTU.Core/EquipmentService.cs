@@ -20,6 +20,7 @@ public sealed class EquipmentItem
     public int? ProtectionE { get; set; }
     public int? ProtectionP { get; set; }
     public int? ProtectionK { get; set; }
+    public int? ProtectionD { get; set; }
     public int Tl { get; set; }
     public int Rad { get; set; }
     public decimal Kg { get; set; }
@@ -45,6 +46,7 @@ public sealed class EquipmentItem
                 (ProtectionE, "Energy"),
                 (ProtectionP, "Psionics"),
                 (ProtectionK, "Kinetic"),
+                (ProtectionD, "Disintegrators"),
             }
         )
             if (value is { } protection)
@@ -122,6 +124,7 @@ public sealed class EquipmentService(CoreDataDbContext db, CampaignDatabases fil
             || value.ProtectionE < 0
             || value.ProtectionP < 0
             || value.ProtectionK < 0
+            || value.ProtectionD < 0
             || value.Tl < 0
             || value.Rad < 0
             || value.Kg < 0
@@ -141,7 +144,12 @@ public sealed class EquipmentService(CoreDataDbContext db, CampaignDatabases fil
         else
         {
             value.Protection = value.Rad = 0;
-            value.ProtectionL = value.ProtectionE = value.ProtectionP = value.ProtectionK = null;
+            value.ProtectionL =
+                value.ProtectionE =
+                value.ProtectionP =
+                value.ProtectionK =
+                value.ProtectionD =
+                    null;
             if (
                 value.RequiredSkill is not null
                 && !WeaponRequiredSkills.Contains(value.RequiredSkill)

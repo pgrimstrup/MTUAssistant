@@ -403,40 +403,54 @@ public static partial class NpcGenerator
             ]
         );
 
+    /// <summary>The occupation for named or non-standard NPCs. It has no skill pool: choosing it
+    /// clears the generated skills and quirks, and while it is chosen the editor changes no other
+    /// field when race, gender, type or skill level changes. The GM supplies everything.</summary>
+    public const string ProtagonistOccupation = "Other/Protagonist";
+
+    public static bool IsProtagonist(string? occupation) =>
+        string.Equals(occupation, ProtagonistOccupation, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Every type lists its own professions, then Other/Protagonist last.</summary>
     public static IReadOnlyList<string> Occupations(NpcType type) =>
-        type switch
-        {
-            NpcType.AllyEnemy => Archetypes
-                .Select(a => a.Occupation)
-                .Order(StringComparer.OrdinalIgnoreCase)
-                .ToArray(),
-            NpcType.PatronCivilian => PatronArchetypes
-                .Select(a => a.Occupation)
-                .Order(StringComparer.OrdinalIgnoreCase)
-                .ToArray(),
-            NpcType.Combatant =>
-            [
-                "",
-                "Guard",
-                "Marine",
-                "Mercenary",
-                "Militia",
-                "Scout",
-                "Security Officer",
-                "Sniper",
-                "Soldier",
-            ],
-            _ => throw new ArgumentOutOfRangeException(nameof(type)),
-        };
+        [
+            .. type switch
+            {
+                NpcType.AllyEnemy => Archetypes
+                    .Select(a => a.Occupation)
+                    .Order(StringComparer.OrdinalIgnoreCase)
+                    .ToArray(),
+                NpcType.PatronCivilian => PatronArchetypes
+                    .Select(a => a.Occupation)
+                    .Order(StringComparer.OrdinalIgnoreCase)
+                    .ToArray(),
+                NpcType.Combatant =>
+                [
+                    "",
+                    "Guard",
+                    "Marine",
+                    "Mercenary",
+                    "Militia",
+                    "Scout",
+                    "Security Officer",
+                    "Sniper",
+                    "Soldier",
+                ],
+                _ => throw new ArgumentOutOfRangeException(nameof(type)),
+            },
+            ProtagonistOccupation,
+        ];
 
     public static NpcArchetype ArchetypeFor(Npc npc) => ArchetypeFor(npc.Type, npc.Occupation);
 
     public static NpcArchetype ArchetypeFor(NpcType type, string occupation) =>
-        type switch
-        {
-            NpcType.Combatant => CombatantArchetype,
-            NpcType.PatronCivilian => PatronArchetypes.Single(a => a.Occupation == occupation),
-            NpcType.AllyEnemy => Archetypes.Single(a => a.Occupation == occupation),
-            _ => throw new ArgumentOutOfRangeException(nameof(type)),
-        };
+        IsProtagonist(occupation)
+            ? throw new ArgumentException($"{ProtagonistOccupation} has no generated skills.")
+            : type switch
+            {
+                NpcType.Combatant => CombatantArchetype,
+                NpcType.PatronCivilian => PatronArchetypes.Single(a => a.Occupation == occupation),
+                NpcType.AllyEnemy => Archetypes.Single(a => a.Occupation == occupation),
+                _ => throw new ArgumentOutOfRangeException(nameof(type)),
+            };
 }

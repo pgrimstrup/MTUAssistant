@@ -77,7 +77,8 @@
                     {
                         @* A new NPC's skills are generated and saved with it; they become editable once it exists. *@
                         <section class="generated" aria-label="Generated skills">
-                            @if (generatedArchetype is not null) { <p class="secondary">@(string.IsNullOrEmpty(generatedArchetype.D66) ? "Combatant" : $"D66 {generatedArchetype.D66}") · @NpcGenerator.SkillRollCount(skillLevel) skill rolls using 2D. Changing occupation rerolls skills. @(NpcRaces.SupportsGeneration(race) ? "Changing skill level rerolls skills, age and UPP." : "Changing skill level rerolls skills.")</p> }
+                            @if (IsProtagonist) { <p class="secondary">@NpcGenerator.ProtagonistOccupation: nothing is generated, and changing race, gender, type or skill level changes no other field. Add the character, then add its skills on the Skills tab.</p> }
+                            else if (generatedArchetype is not null) { <p class="secondary">@(string.IsNullOrEmpty(generatedArchetype.D66) ? "Combatant" : $"D66 {generatedArchetype.D66}") · @NpcGenerator.SkillRollCount(skillLevel) skill rolls using 2D. Changing occupation rerolls skills. @(NpcRaces.SupportsGeneration(race) ? "Changing skill level rerolls skills, age and UPP." : "Changing skill level rerolls skills.")</p> }
                             <p>@(GeneratedSkills.Length == 0 ? "No generated skills." : string.Join(", ", GeneratedSkills))</p>
                             <p class="secondary">Add the character to edit its skills.</p>
                         </section>
@@ -113,6 +114,8 @@
     private NpcTab activeTab = NpcTab.Career;
     private Npc current = default!;
     private bool IsNew => current.Character.Id == 0;
+    // Other/Protagonist is for named or non-standard NPCs: the GM supplies the details, so no other selection regenerates anything.
+    private bool IsProtagonist => NpcGenerator.IsProtagonist(occupation);
     private EquipmentKind TabKind => activeTab == NpcTab.Armour ? EquipmentKind.Armour : EquipmentKind.Weapon;
     private string TabNoun => activeTab == NpcTab.Armour ? "armour" : "weapons";
     private string[] GeneratedSkills => NpcGenerator.RecordedSkills(current.Character.Skills ?? []).OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase).Select(s => $"{s.Name} {s.Level}").ToArray();
@@ -204,18 +207,18 @@
 
     private void UpdateGeneratedSkills()
     {
-        if (!IsNew) return;
+        if (!IsNew || IsProtagonist) return;
         ChangeOccupation();
         if (NpcRaces.SupportsGeneration(race)) age = NpcGenerator.GenerateAge(skillLevel);
         RerollUpp();
     }
     private void RerollUpp()
     {
-        if (IsNew && NpcRaces.SupportsGeneration(race)) SetUpp(NpcGenerator.GenerateUpp(npcType, race, skillLevel));
+        if (IsNew && !IsProtagonist && NpcRaces.SupportsGeneration(race)) SetUpp(NpcGenerator.GenerateUpp(npcType, race, skillLevel));
     }
     private void ChangeRace()
     {
-        if (!IsNew) return;
+        if (!IsNew || IsProtagonist) return;
         if (!NpcRaces.SupportsGeneration(race))
         {
             name = gender = "";
@@ -231,13 +234,14 @@
     }
     private void RefreshGeneratedName()
     {
-        if (!IsNew || !NpcRaces.SupportsGeneration(race) || name != automaticName) return;
+        if (!IsNew || IsProtagonist || !NpcRaces.SupportsGeneration(race) || name != automaticName) return;
         name = NpcGenerator.GenerateName(race, gender);
         automaticName = name;
     }
     private void ChangeNpcType()
     {
-        if (!IsNew) return;
+        // Every type lists Other/Protagonist, so it stays selected and nothing is rerolled.
+        if (!IsNew || IsProtagonist) return;
         var choices = NpcGenerator.Occupations(npcType);
         if (!choices.Contains(occupation)) occupation = choices[0];
         ChangeOccupation();
@@ -247,6 +251,15 @@
     {
         if (!IsNew) return;
         if (!NpcGenerator.Occupations(npcType).Contains(occupation)) return;
+        if (IsProtagonist)
+        {
+            // Clear the generated skills and quirks once; the GM supplies them. Everything else is kept.
+            generatedArchetype = null;
+            current = current with { Character = current.Character with { Skills = [] } };
+            quirks1 = quirks2 = "";
+            skillsRerolled = true;
+            return;
+        }
         generatedArchetype = NpcGenerator.ArchetypeFor(npcType, occupation);
         current = current with { Character = current.Character with { Skills = NpcGenerator.GenerateSkills(generatedArchetype, skillLevel) } };
         var draft = current with { Type = npcType, Occupation = occupation };

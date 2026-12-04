@@ -45,10 +45,10 @@ public static class InjuryToleranceChecks
         slug.RequiredSkill = "Gun Combat (Slug)";
         var plasma = laser.Copy();
         plasma.Name = "Plasma Rifle";
-        var disruptor = laser.Copy();
-        disruptor.Name = "Disruptor Pistol";
-        var lowerDisruptor = slug.Copy();
-        lowerDisruptor.Name = "heavy disruptor";
+        var disintegrator = laser.Copy();
+        disintegrator.Name = "Disintegrator Pistol";
+        var lowerDisintegrator = slug.Copy();
+        lowerDisintegrator.Name = "heavy disintegrator";
         Check(
             InjuryToleranceRules.Apply(13, both, 3) == 5,
             "Tolerance subtracts per die, then halves injury rounding down"
@@ -66,26 +66,32 @@ public static class InjuryToleranceChecks
             One(reductions | InjuryTolerance.Laser, laser, false) == both
                 && One(reductions | InjuryTolerance.Laser, plasma, false)
                     == InjuryToleranceEffect.None
-                && One(reductions | InjuryTolerance.Laser, disruptor, false)
+                && One(reductions | InjuryTolerance.Laser, disintegrator, false)
                     == InjuryToleranceEffect.None,
             "Laser filter matches Laser word only"
         );
         Check(
-            One(reductions | InjuryTolerance.Disruptor, disruptor, false) == both
-                && One(reductions | InjuryTolerance.Disruptor, lowerDisruptor, false) == both
-                && One(reductions | InjuryTolerance.Disruptor, laser, false)
+            One(reductions | InjuryTolerance.Disintegrator, disintegrator, false) == both
+                && One(reductions | InjuryTolerance.Disintegrator, lowerDisintegrator, false)
+                    == both
+                && One(reductions | InjuryTolerance.Disintegrator, laser, false)
                     == InjuryToleranceEffect.None
-                && One(reductions | InjuryTolerance.Disruptor, plasma, false)
+                && One(reductions | InjuryTolerance.Disintegrator, plasma, false)
                     == InjuryToleranceEffect.None
-                && One(reductions | InjuryTolerance.Disruptor, disruptor, true)
+                && One(reductions | InjuryTolerance.Disintegrator, disintegrator, true)
                     == InjuryToleranceEffect.None,
-            "Disruptor filter matches the Disruptor word in a ranged weapon's name only"
+            "Disintegrator filter matches the Disintegrator word in a ranged weapon's name only"
+        );
+        Check(
+            (int)InjuryTolerance.Disintegrator == 64
+                && Enum.GetNames<InjuryTolerance>().All(name => name != "Disruptor"),
+            "Disintegrator keeps the stored value 64 that Disruptor used, so saved records still load"
         );
         Check(
             One(reductions | InjuryTolerance.Energy, laser, false) == both
                 && One(reductions | InjuryTolerance.Energy, plasma, false) == both
-                && One(reductions | InjuryTolerance.Energy, disruptor, false) == both,
-            "Energy tolerance includes Energy-skill laser and disruptor weapons"
+                && One(reductions | InjuryTolerance.Energy, disintegrator, false) == both,
+            "Energy tolerance includes Energy-skill laser and disintegrator weapons"
         );
         Check(
             One(reductions | InjuryTolerance.Kinetic, slug, false) == both
@@ -130,12 +136,12 @@ public static class InjuryToleranceChecks
         {
             reductions | InjuryTolerance.Kinetic,
             InjuryTolerance.MinusOnePerDie | InjuryTolerance.Laser,
-            InjuryTolerance.HalveInjury | InjuryTolerance.Disruptor,
+            InjuryTolerance.HalveInjury | InjuryTolerance.Disintegrator,
         };
         Check(
             InjuryToleranceRules.Applicable(mixed, slug, false) == both
                 && InjuryToleranceRules.Applicable(mixed, laser, false) == minus
-                && InjuryToleranceRules.Applicable(mixed, disruptor, false) == halve
+                && InjuryToleranceRules.Applicable(mixed, disintegrator, false) == halve
                 && InjuryToleranceRules.Applicable(mixed, plasma, false)
                     == InjuryToleranceEffect.None
                 && InjuryToleranceRules.Applicable([], slug, false) == InjuryToleranceEffect.None
@@ -228,7 +234,7 @@ public static class InjuryToleranceChecks
                 [
                     reductions | InjuryTolerance.Kinetic,
                     InjuryTolerance.None,
-                    InjuryTolerance.MinusOnePerDie | InjuryTolerance.Disruptor,
+                    InjuryTolerance.MinusOnePerDie | InjuryTolerance.Disintegrator,
                 ],
             }
         );
@@ -236,20 +242,20 @@ public static class InjuryToleranceChecks
             Same(
                 (await characters.ListAsync(1)).Single().InjuryTolerances,
                 reductions | InjuryTolerance.Kinetic,
-                InjuryTolerance.MinusOnePerDie | InjuryTolerance.Disruptor
+                InjuryTolerance.MinusOnePerDie | InjuryTolerance.Disintegrator
             ),
             "Traveller records persist in order, without empty records"
         );
         await characters.SaveAsync(
             traveller with
             {
-                InjuryTolerances = [InjuryTolerance.MinusOnePerDie | InjuryTolerance.Disruptor],
+                InjuryTolerances = [InjuryTolerance.MinusOnePerDie | InjuryTolerance.Disintegrator],
             }
         );
         Check(
             Same(
                 (await characters.ListAsync(1)).Single().InjuryTolerances,
-                InjuryTolerance.MinusOnePerDie | InjuryTolerance.Disruptor
+                InjuryTolerance.MinusOnePerDie | InjuryTolerance.Disintegrator
             ),
             "Saving replaces a Traveller's records"
         );
@@ -441,7 +447,7 @@ public static class InjuryToleranceChecks
             "Attack outcomes saved with a single tolerance keep their reduced injury"
         );
         Console.WriteLine(
-            "Injury Tolerance records, Disruptor, stacking, persistence, type filters and confirmed injury passed."
+            "Injury Tolerance records, Disintegrator, stacking, persistence, type filters and confirmed injury passed."
         );
     }
 }

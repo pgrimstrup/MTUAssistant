@@ -133,30 +133,38 @@ public sealed class CombatLoadout(
             "Gun Combat (Energy)",
             StringComparison.OrdinalIgnoreCase
         );
-        var slug = string.Equals(
-            weapon.RequiredSkill?.Trim(),
-            "Gun Combat (Slug)",
-            StringComparison.OrdinalIgnoreCase
-        );
+        var disintegrator = IsDisintegrator(weapon);
         return Equipped
             .Where(e => e.Equipment.Kind == EquipmentKind.Armour)
-            .Select(e =>
+            .SelectMany(e =>
             {
                 var armour = e.Equipment;
-                if (melee)
-                    return armour.ProtectionK is int meleeKinetic
-                        ? new ProtectionContribution(meleeKinetic, "vs Kinetic")
-                        : new(armour.Protection);
-                if (laser && armour.ProtectionL is int laserProtection)
-                    return new(laserProtection, "vs Lasers");
-                if (energy && armour.ProtectionE is int energyProtection)
-                    return new(energyProtection, "vs Energy");
-                if (slug && armour.ProtectionK is int kineticProtection)
-                    return new(kineticProtection, "vs Kinetic");
-                return new ProtectionContribution(armour.Protection);
+                var typed = TypedProtection(armour);
+                return typed is null
+                    ? new[] { new ProtectionContribution(armour.Protection) }
+                    : [new ProtectionContribution(armour.Protection), typed];
             })
             .ToArray();
+
+        // RULES-ASSUMPTION: each armour item gives its standard Protection plus one damage-specific
+        // value, chosen by the weapon (Paul's ruling, 4 Dec 2026): Laser for a weapon with "Laser"
+        // in its name, else Disintegrator for one with "Disintegrator" in its name, else Energy for
+        // Gun Combat (Energy), else Kinetic. Melee attacks follow the same order, so a "Laser Sword"
+        // uses the Laser value. A value that isn't set adds nothing and doesn't fall back.
+        ProtectionContribution? TypedProtection(EquipmentItem armour)
+        {
+            var (value, label) =
+                laser ? (armour.ProtectionL, "vs Lasers")
+                : disintegrator ? (armour.ProtectionD, "vs Disintegrators")
+                : energy ? (armour.ProtectionE, "vs Energy")
+                : (armour.ProtectionK, "vs Kinetic");
+            return value is int protection ? new(protection, label) : null;
+        }
     }
+
+    /// <summary>A weapon with the word "Disintegrator" in its name, in any letter case.</summary>
+    public static bool IsDisintegrator(EquipmentItem weapon) =>
+        Regex.IsMatch(weapon.Name, @"\bDisintegrator\b", RegexOptions.IgnoreCase);
 
     public string Armour =>
         string.Join(

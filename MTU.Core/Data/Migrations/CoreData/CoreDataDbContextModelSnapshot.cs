@@ -348,6 +348,9 @@ namespace MTU.Core.Data.Migrations.CoreData
                     b.Property<int>("Protection")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("ProtectionD")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int?>("ProtectionE")
                         .HasColumnType("INTEGER");
 
