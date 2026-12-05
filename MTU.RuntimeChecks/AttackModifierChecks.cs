@@ -87,6 +87,17 @@ public static class AttackModifierChecks
                 Dm(summary, "Laser Sights") == (moveFirst ? 0 : 1),
                 "Sight modifiers use the attack position"
             );
+            var lineOrigin = CombatLoadout.AttackOriginFor(ordered.ActionFor(1), movedActor);
+            Check(
+                moveFirst
+                    ? lineOrigin is null
+                    : lineOrigin == new AttackOrigin(actor.Column!.Value, actor.Row!.Value),
+                "Target line starts at the turn's starting square only when the Move follows the attack"
+            );
+            Check(
+                CombatLoadout.AttackOriginFor(ordered.ActionFor(1), actor) is null,
+                "Target line has no separate origin while the token is on its starting square"
+            );
         }
         var e = Fresh();
         var basic = AttackModifierCalculator.Calculate(e, actor, roster, loadout)!;

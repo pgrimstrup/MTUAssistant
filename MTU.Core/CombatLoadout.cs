@@ -18,6 +18,8 @@ public sealed record CombatWeaponRange(double Range, bool Scope, int AimBonus)
     }
 }
 
+public sealed record AttackOrigin(int Column, int Row);
+
 public sealed record ProtectionContribution(int Value, string? Label = null)
 {
     public string Description => $"DR +{Value}" + (Label is null ? "" : $" {Label}");
@@ -199,21 +201,34 @@ public sealed class CombatLoadout(
             );
     }
 
+    // RULES-ASSUMPTION: the order of the columns decides where an attack is made from (Paul's
+    // ruling, 5 Dec 2026). Move then attack: from the new position. Attack then Move: from the
+    // square the combatant started the turn on, wherever the token has been dragged since.
     internal static SceneCombatant AttackPosition(
         CombatantActionState state,
         SceneCombatant actor
     ) =>
-        state.MajorAction is "Ranged Attack" or "Melee Attack"
+        AttackOriginFor(state, actor) is { } origin
+            ? actor with
+            {
+                Column = origin.Column,
+                Row = origin.Row,
+            }
+            : actor;
+
+    /// <summary>The square an attack is made from when that isn't the token's own square: the
+    /// turn's starting square, when the Move comes after the attack. Null otherwise. The map
+    /// starts the target line here, so the line stays put while the token moves.</summary>
+    public static AttackOrigin? AttackOriginFor(CombatantActionState state, SceneCombatant actor) =>
+        !state.ActionsResolved
+        && state.MajorAction is "Ranged Attack" or "Melee Attack"
         && state.ColumnActions(3).Contains("Move")
         && !state.ColumnActions(1).Contains("Move")
         && state.TurnOriginColumn is int column
         && state.TurnOriginRow is int row
-            ? actor with
-            {
-                Column = column,
-                Row = row,
-            }
-            : actor;
+        && (actor.Column != column || actor.Row != row)
+            ? new(column, row)
+            : null;
 
     public string? TargetBand(
         CombatantActionState state,

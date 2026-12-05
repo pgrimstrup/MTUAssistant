@@ -476,9 +476,10 @@ export class Battlemap {
         if (publish) this.publishPresentation();
     }
     setCombatMode(active) {
-        this.setEncounterState(active,this.selectedId,[...(this.deadIds ?? [])],this.combatRound,this.playerTracker ?? [],[...(this.tokenHealth?.values() ?? [])],this.movementRanges ?? [],this.targetIds ?? this.targetId ?? null,this.targetRange ?? null,this.actionSummary ?? null,[...(this.unconsciousIds ?? [])],this.automaticMoveContext ?? null);
+        this.setEncounterState(active,this.selectedId,[...(this.deadIds ?? [])],this.combatRound,this.playerTracker ?? [],[...(this.tokenHealth?.values() ?? [])],this.movementRanges ?? [],this.targetIds ?? this.targetId ?? null,this.targetRange ?? null,this.actionSummary ?? null,[...(this.unconsciousIds ?? [])],this.automaticMoveContext ?? null,undefined,this.targetOrigin ?? null);
     }
-    setEncounterState(active,selectedId,deadIds = [],round = 0,tracker = [],health = tracker,ranges = [],targetId = null,targetRange = null,actionSummary = null,unconsciousIds = [],automaticMoveContext = null,targetingContext = null) {
+    // targetOrigin: the square the attack is made from when the Move comes after it ({column,row}), else null.
+    setEncounterState(active,selectedId,deadIds = [],round = 0,tracker = [],health = tracker,ranges = [],targetId = null,targetRange = null,actionSummary = null,unconsciousIds = [],automaticMoveContext = null,targetingContext = null,targetOrigin = null) {
         this.cancelTargetDrag(); this.targetingContext = targetingContext;
         const turnChanged = active === true && (!this.combatMode || selectedId !== this.selectedId || round !== this.combatRound);
         this.combatRound = round;
@@ -492,7 +493,7 @@ export class Battlemap {
         this.movementRanges = ranges;
         this.drawMovementRanges();
         this.selectedId = selectedId;
-        this.targetActorId = selectedId; this.targetIds = Array.isArray(targetId) ? targetId : targetId == null ? [] : [targetId]; this.targetId = this.targetIds[0] ?? null; this.targetRange = targetRange; this.actionSummary = actionSummary;
+        this.targetActorId = selectedId; this.targetIds = Array.isArray(targetId) ? targetId : targetId == null ? [] : [targetId]; this.targetId = this.targetIds[0] ?? null; this.targetRange = targetRange; this.targetOrigin = targetOrigin; this.actionSummary = actionSummary;
         this.deadIds = new Set(deadIds);
         this.unconsciousIds = new Set(unconsciousIds);
         for (const token of this.characterTokens.values()) this.tokenAppearance(token);
@@ -525,7 +526,7 @@ export class Battlemap {
     clearMovementTrails() { this.movementEpoch++; this.movementTrails.clear(); this.drawMovementIndicators(); }
     setMovementTrails(trails) { this.movementTrails = new Map(trails.map(t => [t.id,t])); this.drawMovementIndicators(); }
     setTargetSelection(selection) {
-        this.targetActorId = selection?.actorId ?? null; this.targetIds = selection?.targetIds ?? (selection?.targetId == null ? [] : [selection.targetId]); this.targetId = this.targetIds[0] ?? null; this.targetRange = selection?.rangeProfile ?? null;
+        this.targetActorId = selection?.actorId ?? null; this.targetIds = selection?.targetIds ?? (selection?.targetId == null ? [] : [selection.targetId]); this.targetId = this.targetIds[0] ?? null; this.targetRange = selection?.rangeProfile ?? null; this.targetOrigin = selection?.origin ?? null;
         this.drawMovementIndicators(); this.drawSelectionRings();
     }
     setFogBrush(brush) {
@@ -919,14 +920,16 @@ export class Battlemap {
         if (!this.combatMode) return [];
         const actor = this.characterTokens.get(this.targetActorId);
         if (!actor) return [];
+        // Attack then Move: the line starts where the attack is made from, not at the moved token.
+        const from = this.targetOrigin ?? actor;
         const trails = (this.targetIds ?? (this.targetId == null ? [] : [this.targetId])).flatMap((id,index) => {
             const target = this.characterTokens.get(id);
-            return !target || actor.id === id ? [] : [{id:index === 0 ? 'target' : 'target:'+id,fromColumn:actor.column,fromRow:actor.row,toColumn:target.column,toRow:target.row,isNpc:actor.isNpc,isTarget:true}];
+            return !target || actor.id === id ? [] : [{id:index === 0 ? 'target' : 'target:'+id,fromColumn:from.column,fromRow:from.row,toColumn:target.column,toRow:target.row,isNpc:actor.isNpc,isTarget:true}];
         });
         const drag = this.targetDrag;
         if (drag?.point) {
             const target = drag.target;
-            trails.push({id:'target-preview',fromColumn:actor.column,fromRow:actor.row,
+            trails.push({id:'target-preview',fromColumn:from.column,fromRow:from.row,
                 toColumn:target?.column ?? drag.point.x/this.scene.gridSize-.5,
                 toRow:target?.row ?? drag.point.y/this.scene.gridSize-.5,isTarget:true,preview:true,snapped:!!target});
         }
@@ -1161,7 +1164,7 @@ export class Battlemap {
             actionSummary:this.combatMode && visible.tracker.some(e=>e.id === visible.summary?.id && e.isVisible === true) ? visible.summary : null,
             tracker:visible.tracker,movementRanges:playerMovementRanges(visible.ranges),measure:playerMeasure(this.measure,this.revealedFog),
             movementTrails:playerMovementTrails(visible.trails,visible.tokens),
-            targetSelection:this.combatMode ? playerTargetSelection(this.targetActorId,this.targetIds ?? this.targetId,visible.tokens,this.targetRange) : null,
+            targetSelection:this.combatMode ? playerTargetSelection(this.targetActorId,this.targetIds ?? this.targetId,visible.tokens,this.targetRange,this.targetOrigin,this.revealedFog) : null,
             scene:playerScene(this.scene),tokens:playerTokens(visible.tokens),
             view:{...this.view,width:this.width,height:this.height,imageWidth:this.imageWidth,imageHeight:this.imageHeight}});
     }
