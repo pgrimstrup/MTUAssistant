@@ -47,7 +47,9 @@ public sealed record CombatActionSummary(
         SceneCombatant? actor,
         IReadOnlyList<SceneCombatant> entries,
         CombatLoadout? loadout,
-        bool player = false
+        bool player = false,
+        // Finds a target's loadout, for the attack modifiers that depend on what it wears.
+        Func<SceneCombatant, CombatLoadout?>? loadoutFor = null
     )
     {
         if (actor is null || (player && (!encounter.Active || !actor.IsVisible)))
@@ -208,7 +210,13 @@ public sealed record CombatActionSummary(
         var modifiers =
             player && (actor.IsNpc || (state.TargetId.HasValue && target is null))
                 ? null
-                : AttackModifierCalculator.Calculate(encounter, actor, entries, loadout);
+                : AttackModifierCalculator.Calculate(
+                    encounter,
+                    actor,
+                    entries,
+                    loadout,
+                    loadoutFor: loadoutFor
+                );
         var targetModifiers =
             state.FullAuto && (!player || !actor.IsNpc)
                 ? state
@@ -223,7 +231,8 @@ public sealed record CombatActionSummary(
                             actor,
                             entries,
                             loadout,
-                            t.index
+                            t.index,
+                            loadoutFor
                         )!;
                         return new CombatTargetAttackModifiers(
                             t.slot.TargetId!.Value,

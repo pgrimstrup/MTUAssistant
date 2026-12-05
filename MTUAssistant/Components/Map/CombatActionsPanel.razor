@@ -94,7 +94,7 @@
                             {
                                 <label class="inline-option"><span>Reaction</span>
                                     <select class="form-select" value="@slot.Reaction" disabled="@(Disabled || state.ActionsResolved || slot.TargetId is null)" @onchange="e => ChangeAttackReaction(index, e)">
-                                        @foreach (var reaction in Encounter.TargetReactions) { <option value="@reaction" selected="@(slot.Reaction == reaction)">@reaction</option> }
+                                        @foreach (var reaction in Encounter.TargetReactions.Where(r => r != "Parry" || !Unparryable(state))) { <option value="@reaction" selected="@(slot.Reaction == reaction)">@reaction</option> }
                                     </select>
                                 </label>
                                 @if (slot.Reaction == "Dive for Cover" && Entries.FirstOrDefault(e => e.Id == slot.TargetId) is { } reactingTarget)
@@ -121,7 +121,7 @@
                 @{
                     var attacks = state.AttackTargets.Select((slot,index) => (slot,index))
                         .Where(t => t.index == 0 || t.slot.TargetId.HasValue)
-                        .Select(t => (Name: Entries.FirstOrDefault(e => e.Id == t.slot.TargetId)?.Name ?? "No target", Modifiers: AttackModifierCalculator.Calculate(Encounter, actor, Entries, Loadout, t.index)))
+                        .Select(t => (Name: Entries.FirstOrDefault(e => e.Id == t.slot.TargetId)?.Name ?? "No target", Modifiers: AttackModifierCalculator.Calculate(Encounter, actor, Entries, Loadout, t.index, LoadoutFor)))
                         .Where(t => t.Modifiers is not null).ToArray();
                     var modifierNames = attacks.SelectMany(t => t.Modifiers!.Rows).Select(row => row.Name).Distinct().ToArray();
                 }
@@ -149,7 +149,7 @@
     </div>
     <section class="action-summary" aria-label="Combatant summary" aria-live="polite">
         <h2>Combatant Summary</h2>
-        @if (CombatActionSummary.Create(Encounter, Actor, Entries, Loadout) is { } summary)
+        @if (CombatActionSummary.Create(Encounter, Actor, Entries, Loadout, loadoutFor: LoadoutFor) is { } summary)
         {
             <dl>
                 @foreach (var row in summary.Rows) { <dt>@row.Label</dt><dd>@row.Value</dd> }
@@ -177,7 +177,9 @@
     private Task ChangeAttackReactionStance(int index, ChangeEventArgs e) => AttackReactionStanceChanged.InvokeAsync((index, e.Value?.ToString() ?? "Standing"));
     private Task ChangeAttackTarget(int index, ChangeEventArgs e) => AttackTargetChanged.InvokeAsync((index, int.TryParse(e.Value?.ToString(), out var id) ? id : null));
     private string TargetLabel(SceneCombatant target) => target.Name + (Encounter.IsDead(target) ? " (Dead)" : Encounter.ActionFor(target.Id).Unconscious ? " (Unconscious)" : "") + (!target.IsVisible ? " (hidden)" : "");
-    private bool CanResolveAttack(SceneCombatant actor, CombatantActionState state) => state.TargetId.HasValue && state.AttackTargets.Select((t,i) => (t,i)).Where(x => x.t.TargetId.HasValue).All(x => AttackModifierCalculator.Calculate(Encounter, actor, Entries, Loadout, x.i)?.CanResolve == true);
+    private bool CanResolveAttack(SceneCombatant actor, CombatantActionState state) => state.TargetId.HasValue && state.AttackTargets.Select((t,i) => (t,i)).Where(x => x.t.TargetId.HasValue).All(x => AttackModifierCalculator.Calculate(Encounter, actor, Entries, Loadout, x.i, LoadoutFor)?.CanResolve == true);
+    // A Smasher weapon cannot be parried, so Parry is not offered against one.
+    private bool Unparryable(CombatantActionState state) => state.MajorAction == "Melee Attack" && WeaponTraits.Smasher((Loadout?.WeaponFor(state) ?? CombatLoadout.UnarmedWeapon).Equipment.Traits);
     private IReadOnlyList<CoverProtection> covers = [];
     private string? coverError;
     protected override async Task OnInitializedAsync()
@@ -188,6 +190,8 @@
     private Task ChangeCoverProtection(ChangeEventArgs e) => CoverProtectionChanged.InvokeAsync(int.TryParse(e.Value?.ToString(), out var id) && covers.FirstOrDefault(c => c.Id == id) is { } cover ? new CombatCover(cover.Id, cover.Name, cover.Protection, cover.Hits) : null);
     [Parameter] public EventCallback<CombatCover?> CoverProtectionChanged { get; set; }
     [Parameter] public CombatLoadout? Loadout { get; set; }
+    /// <summary>Finds a target's loadout, for the attack modifiers that depend on what it wears (Smart).</summary>
+    [Parameter] public Func<SceneCombatant, CombatLoadout?>? LoadoutFor { get; set; }
     [Parameter] public int CampaignId { get; set; }
     [Parameter] public SceneCombatant? Actor { get; set; }
     [Parameter] public Encounter Encounter { get; set; } = new();

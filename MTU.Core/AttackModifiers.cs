@@ -23,7 +23,9 @@ public static class AttackModifierCalculator
         SceneCombatant actor,
         IReadOnlyList<SceneCombatant> entries,
         CombatLoadout? loadout,
-        int targetIndex = 0
+        int targetIndex = 0,
+        // Finds a target's loadout, for the modifiers that depend on what it wears (Smart).
+        Func<SceneCombatant, CombatLoadout?>? loadoutFor = null
     )
     {
         var rootState = encounter.ActionFor(actor.Id);
@@ -92,6 +94,14 @@ public static class AttackModifierCalculator
         }
         if (state.ReactionCount > 0)
             rows.Add(new("Reactions Made", -state.ReactionCount));
+        // Bulky and Very Bulky use the current STR, like the STR row, so a wounded arm counts.
+        if (
+            !actor.IsAnimal
+            && WeaponTraits.BulkyDm(weapon.Equipment.Traits, strengthDm) is < 0 and var bulky
+        )
+            rows.Add(
+                new(WeaponTraits.VeryBulky(weapon.Equipment.Traits) ? "Very Bulky" : "Bulky", bulky)
+            );
         var target = entries.FirstOrDefault(e => e.Id == state.TargetId);
         if (target is null)
             return new(rows, "Select a target to calculate attack modifiers.");
@@ -109,6 +119,8 @@ public static class AttackModifierCalculator
             if (small > 0)
                 rows.Add(new("Target Small", -small));
         }
+        if (WeaponTraits.Smart(weapon.Equipment.Traits))
+            rows.Add(new("Smart", SmartDm(weapon.Equipment, target, loadoutFor?.Invoke(target))));
         if (!melee && (!actor.OnMap || !target.OnMap))
             return new(rows, "Place both tokens to calculate range and sight modifiers.");
         var distance = melee
@@ -155,7 +167,10 @@ public static class AttackModifierCalculator
         }
         // All eight neighbouring squares count as adjacent, including diagonals.
         var closeCombat = AnimalCombat.InMeleeReach(actor, target);
-        if (melee && closeCombat && state.TargetReaction == "Parry")
+        var smasher = WeaponTraits.Smasher(weapon.Equipment.Traits);
+        if (melee && closeCombat && state.TargetReaction == "Parry" && smasher)
+            rows.Add(new("Smasher — cannot be parried", 0));
+        if (melee && closeCombat && state.TargetReaction == "Parry" && !smasher)
         {
             var bestMelee = CharacterSkillCatalogue
                 .Find("Melee")!
@@ -185,4 +200,17 @@ public static class AttackModifierCalculator
                 : null
         );
     }
+
+    // RULES-ASSUMPTION: a Smart weapon compares its TL with the TL of the target's armour (Paul's
+    // ruling, 6 Dec 2026): of several layers, the one with the highest base Protection, and the
+    // first of those in a tie. A target with no armour, and an animal (whose Natural Armour has
+    // no TL), gives the rule's minimum of DM+1.
+    private static int SmartDm(
+        EquipmentItem weapon,
+        SceneCombatant target,
+        CombatLoadout? targetLoadout
+    ) =>
+        !target.IsAnimal && targetLoadout?.HeaviestArmour is { } armour
+            ? WeaponTraits.SmartDm(weapon.Tl, armour.Tl)
+            : 1;
 }

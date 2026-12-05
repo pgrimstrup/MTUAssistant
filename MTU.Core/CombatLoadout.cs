@@ -121,6 +121,15 @@ public sealed class CombatLoadout(
             .Where(e => e.Equipment.Kind == EquipmentKind.Armour)
             .Sum(e => e.Equipment.Protection);
 
+    /// <summary>The equipped armour with the highest base Protection, or null with none. Equal
+    /// layers keep their catalogue order.</summary>
+    public EquipmentItem? HeaviestArmour =>
+        Equipped
+            .Where(e => e.Equipment.Kind == EquipmentKind.Armour)
+            .Select(e => e.Equipment)
+            .OrderByDescending(armour => armour.Protection)
+            .FirstOrDefault();
+
     public int ArmourProtectionFor(EquipmentItem weapon, bool melee) =>
         ArmourProtectionPartsFor(weapon, melee).Sum(part => part.Value);
 

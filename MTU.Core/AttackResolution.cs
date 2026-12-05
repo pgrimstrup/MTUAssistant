@@ -43,7 +43,9 @@ public sealed record AttackOutcome(
     int WeaponDamageDice = 0,
     int? StrengthDamageDm = null,
     int BurstDamageBonus = 0,
-    InjuryToleranceEffect? ToleranceEffect = null
+    InjuryToleranceEffect? ToleranceEffect = null,
+    // The Effect at or below which a Dangerous (-5) or Very Dangerous (-3) weapon explodes.
+    int? ExplodesAtEffect = null
 )
 {
     /// <summary>The stacked Injury Tolerance effect applied to this attack's injury.</summary>
@@ -59,6 +61,11 @@ public sealed record AttackOutcome(
 
     [JsonIgnore]
     public bool IsMishap => AttackRoll == 2 && Modifier < 6;
+
+    /// <summary>A Dangerous or Very Dangerous weapon missed badly enough to explode. The app only
+    /// reports it; the GM applies the damage to the attacker and retires the weapon.</summary>
+    [JsonIgnore]
+    public bool WeaponExplodes => ExplodesAtEffect is int threshold && Effect <= threshold;
 
     [JsonIgnore]
     public int TotalDamage =>
@@ -84,6 +91,7 @@ public sealed record AttackOutcome(
             : !Hit ? "Miss"
             : $"Hit (Effect {Effect})"
         )
+        + (WeaponExplodes ? " — Weapon Explodes" : "")
         + (Mishap is { } mishap ? $". {mishap.Summary}" : "");
 
     [JsonIgnore]
@@ -161,7 +169,8 @@ public sealed class AttackResolution
                 WeaponDamageDice: WeaponDamageDice,
                 StrengthDamageDm: StrengthDamageDm,
                 BurstDamageBonus: BurstDamageBonus,
-                ToleranceEffect: ApplicableInjuryTolerance
+                ToleranceEffect: ApplicableInjuryTolerance,
+                ExplodesAtEffect: WeaponTraits.ExplodesAtEffect(Weapon.Traits)
             )
             : null;
     public bool Ready =>
@@ -347,7 +356,8 @@ public sealed partial class Encounter
             actor,
             entries,
             loadout,
-            targetIndex
+            targetIndex,
+            _ => targetLoadout
         )!;
         if (!modifiers.CanResolve)
             throw new ArgumentException(modifiers.UnavailableReason);
