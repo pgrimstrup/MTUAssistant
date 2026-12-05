@@ -17,6 +17,7 @@ await WeaponSkillChecks.RunAsync();
 WeaponAttackChecks.Run();
 AttackResolutionChecks.Run();
 WeaponTraitChecks.Run();
+WeaponOptionChecks.Run();
 CombatStatusChecks.Run();
 CastTrackerChecks.Run();
 await InjuryToleranceChecks.RunAsync();
@@ -1997,10 +1998,8 @@ Check(
         defaultLoadout.All(e =>
             e.Quantity == 1
             && !e.Scope
-            && !e.TargetingSystem
             && !e.LaserSight
             && !e.HolographicSight
-            && !e.Fof
             && !e.Phud
             && !e.SmartTracker
         ),
@@ -2014,10 +2013,8 @@ Check(
     configuredRifle.Quantity = 3;
     configuredRifle.Equipped = true;
     configuredRifle.Scope =
-        configuredRifle.TargetingSystem =
         configuredRifle.LaserSight =
         configuredRifle.HolographicSight =
-        configuredRifle.Fof =
         configuredRifle.Phud =
         configuredRifle.SmartTracker =
             true;
@@ -2032,10 +2029,8 @@ Check(
         Check(
             restored.Quantity == 3
                 && restored.Scope
-                && restored.TargetingSystem
                 && restored.LaserSight
                 && restored.HolographicSight
-                && restored.Fof
                 && restored.Phud
                 && restored.SmartTracker
                 && restored.IntelligentWeapon,
@@ -2043,7 +2038,7 @@ Check(
         );
         Check(
             restored.AttachmentSummary
-                == "Scope, Targeting System, Laser Sights, Holographic Sights, FOF, P-HUD, Smart Tracker (Intelligent Weapon)"
+                == "Scope, Laser Sights, Holographic Sights, P-HUD, Smart Tracker (Intelligent Weapon)"
                 && restored.Equipment.Traits == "Auto 2",
             "Attachment summary is brief and preserves catalogue traits"
         );

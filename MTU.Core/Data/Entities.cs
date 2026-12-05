@@ -232,12 +232,19 @@ public class CharacterEquipmentEntity
     public bool Equipped { get; set; }
     public int Quantity { get; set; } = 1;
     public bool Scope { get; set; }
-    public bool TargetingSystem { get; set; }
     public bool LaserSight { get; set; }
     public bool HolographicSight { get; set; }
-    public bool Fof { get; set; }
     public bool Phud { get; set; }
     public bool SmartTracker { get; set; }
+
+    public bool Bipod { get; set; }
+    public bool Gyrostabiliser { get; set; }
+    public bool GyrostabiliserRig { get; set; }
+    public bool ShoulderStock { get; set; }
+    public bool Accurate { get; set; }
+    public bool Deadly { get; set; }
+    public bool LongRange { get; set; }
+    public bool Improvised { get; set; }
     public int CharacterId { get; set; }
     public CharacterEntity Character { get; set; } = null!;
 

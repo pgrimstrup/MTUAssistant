@@ -2,7 +2,14 @@ using System.Text.RegularExpressions;
 
 namespace MTU.Core;
 
-public sealed record CombatWeaponRange(double Range, bool Scope, int AimBonus)
+/// <summary>A ranged weapon's bands. ExtremeRange is where Extreme Range ends when that isn't
+/// four times Range: a Shoulder Stock stretches Range but not the far limit. 0 means four times.</summary>
+public sealed record CombatWeaponRange(
+    double Range,
+    bool Scope,
+    int AimBonus,
+    double ExtremeRange = 0
+)
 {
     public string? Band(double distance)
     {
@@ -13,7 +20,7 @@ public sealed record CombatWeaponRange(double Range, bool Scope, int AimBonus)
         return distance < Range * .25 ? "Short Range"
             : distance < Range ? "Medium Range"
             : distance < Range * 2 ? "Long Range"
-            : distance < Range * 4 ? "Extreme Range"
+            : distance < (ExtremeRange > 0 ? ExtremeRange : Range * 4) ? "Extreme Range"
             : "Out of Range";
     }
 }
@@ -193,20 +200,28 @@ public sealed class CombatLoadout(
     public CombatWeaponRange? RangeFor(CombatantActionState state)
     {
         var weapon = RangedWeapon;
+        // Long Range quality lengthens every band by half. A Shoulder Stock then stretches Short,
+        // Medium and Long by a quarter and leaves the far end of Extreme where it was.
+        // RULES-ASSUMPTION: a Shoulder Stock is offered on every ranged weapon; the GM decides
+        // which weapons can take one.
+        var range = (weapon?.Equipment.Range ?? 0) * (weapon?.LongRange == true ? 1.5 : 1);
         return weapon is null
             ? null
             : new(
-                weapon.Equipment.Range,
+                range * (weapon.ShoulderStock ? 1.25 : 1),
                 !state.AutomaticFire
                     && (
                         weapon.Scope
+                        // Holographic Sights grant the Scope trait.
+                        || weapon.HolographicSight
                         || Regex.IsMatch(
                             weapon.Equipment.Traits,
                             @"\bScope\b",
                             RegexOptions.IgnoreCase
                         )
                     ),
-                state.MajorAction == "Ranged Attack" ? state.RangedAimBonus : state.AimBonus
+                state.MajorAction == "Ranged Attack" ? state.RangedAimBonus : state.AimBonus,
+                weapon.ShoulderStock ? range * 4 : 0
             );
     }
 

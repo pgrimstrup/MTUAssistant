@@ -149,7 +149,16 @@ namespace MTU.Core.Data.Migrations.Campaign
 
             modelBuilder.Entity("MTU.Core.Data.CharacterEquipmentEntity", b =>
                 {
+                    b.Property<bool>("Accurate")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("Bipod")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("CharacterId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("Deadly")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("EquipmentId")
@@ -158,13 +167,22 @@ namespace MTU.Core.Data.Migrations.Campaign
                     b.Property<bool>("Equipped")
                         .HasColumnType("INTEGER");
 
-                    b.Property<bool>("Fof")
+                    b.Property<bool>("Gyrostabiliser")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("GyrostabiliserRig")
                         .HasColumnType("INTEGER");
 
                     b.Property<bool>("HolographicSight")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("Improvised")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("LaserSight")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("LongRange")
                         .HasColumnType("INTEGER");
 
                     b.Property<bool>("Phud")
@@ -178,10 +196,10 @@ namespace MTU.Core.Data.Migrations.Campaign
                     b.Property<bool>("Scope")
                         .HasColumnType("INTEGER");
 
-                    b.Property<bool>("SmartTracker")
+                    b.Property<bool>("ShoulderStock")
                         .HasColumnType("INTEGER");
 
-                    b.Property<bool>("TargetingSystem")
+                    b.Property<bool>("SmartTracker")
                         .HasColumnType("INTEGER");
 
                     b.Property<bool>("XRayOutliningAid")

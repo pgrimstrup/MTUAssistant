@@ -56,7 +56,16 @@ assert.ok(validBattlemapSnapshot({...state,targetSelection:castSelection}));
 assert.equal(validBattlemapSnapshot({...state,targetSelection:{...castSelection,rangeProfile:{...scoped,range:-1}}}),false);
 map.combatMode=true;map.setTargetSelection(castSelection);
 assert.match(map.movementLabels.get('target').text.text,/Short Range/);
-console.log('Range boundaries, Scope/Aim override and cast range labels passed.');
+// A Shoulder Stock stretches Range but leaves the far end of Extreme Range where it was.
+const stocked={range:125,scope:true,aimBonus:1,extremeRange:400};
+for (const [distance,band] of [[31,'Short Range'],[124,'Medium Range'],[249,'Long Range'],[399,'Extreme Range'],[400,'Out of Range']]) assert.equal(weaponRangeBand(distance,stocked),band);
+assert.equal(weaponRangeBand(450,{...stocked,extremeRange:0}),'Extreme Range','no separate limit means four times Range');
+assert.deepEqual(playerTargetSelection(1,2,[actor,target],stocked).rangeProfile,stocked,'the cast profile keeps the Extreme limit');
+assert.deepEqual(playerTargetSelection(1,2,[actor,target],{...scoped,extremeRange:0,weapon:'Rifle',shoulderStock:true}).rangeProfile,scoped,'only the band numbers are cast');
+assert.equal(playerTargetSelection(1,2,[actor,{...target,isVisible:false}],stocked),null,'a hidden target casts no range profile');
+assert.ok(validBattlemapSnapshot({...state,targetSelection:{actorId:1,targetId:2,rangeProfile:stocked}}));
+for (const extremeRange of [0,-1,'400',Infinity,null]) assert.equal(validBattlemapSnapshot({...state,targetSelection:{actorId:1,targetId:2,rangeProfile:{...stocked,extremeRange}}}),false);
+console.log('Range boundaries, Scope/Aim override, the Shoulder Stock limit and cast range labels passed.');
 // Attack then Move: the line starts at the square the attack is made from and stays there.
 const origin={column:0,row:0},fromToken={x:map.view.x+(actor.column+.5)*200,y:map.view.y+(actor.row+.5)*200};
 map.setTargetSelection({actorId:1,targetId:2,origin});

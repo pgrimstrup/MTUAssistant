@@ -17,5 +17,5 @@ export function weaponRangeBand(distance,profile) {
     if (!(profile?.range > 0)) return null;
     if (distance > 100 && !(profile.scope && profile.aimBonus >= 1)) return 'Extreme Range';
     return distance < profile.range*.25 ? 'Short Range' : distance < profile.range ? 'Medium Range'
-        : distance < profile.range*2 ? 'Long Range' : distance < profile.range*4 ? 'Extreme Range' : 'Out of Range';
+        : distance < profile.range*2 ? 'Long Range' : distance < (profile.extremeRange > 0 ? profile.extremeRange : profile.range*4) ? 'Extreme Range' : 'Out of Range';
 }

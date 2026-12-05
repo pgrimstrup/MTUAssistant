@@ -5,7 +5,7 @@
 <dialog @ref="dialog" class="sheet sheet-dialog attack-dialog" aria-labelledby="attack-dialog-title">
     <header class="sheet-title"><h2 id="attack-dialog-title">Resolve Attack@(TargetCount > 1 ? $" ({TargetNumber}/{TargetCount})" : "")</h2><button type="button" class="btn btn-sm btn-outline-primary auto-roll" disabled="@Busy" @onclick="AutoRoll">Auto Roll</button></header>
     <p class="combatants"><strong>@Resolution.ActorName</strong> → <strong>@Resolution.TargetName</strong></p>
-    <p class="weapon">@Resolution.Weapon.Name · @Resolution.Weapon.Damage damage</p>
+    <p class="weapon">@Resolution.Weapon.Name · @Resolution.Weapon.Damage damage@(Resolution.Deadly ? " · Deadly: damage dice of 1 or 2 count as 3" : "")</p>
     <div class="roll-fields">
         <label><span>Attack Roll (2D)</span><input class="form-control form-control-sm" type="number" min="2" max="12" value="@Resolution.AttackRoll" disabled="@Busy" @onchange="ChangeAttack" /></label>
         <label><span>Damage Roll (@Resolution.Weapon.Damage)</span><input class="form-control form-control-sm" type="number" min="0" max="1000000" value="@Resolution.DamageRoll" disabled="@(Busy || Resolution.Outcome?.Hit != true)" @onchange="ChangeDamage" /></label>

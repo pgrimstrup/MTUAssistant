@@ -118,8 +118,12 @@ public static class AttackModifierChecks
         e.SetTargetReaction(1, "Dive for Cover", roster);
         var covering = AttackModifierCalculator.Calculate(e, actor, roster, loadout)!;
         Check(
-            Dm(covering, "Target prone") == 0 && Dm(covering, "Target Hiding") == -2,
-            "Dive for Cover applies Hiding with X-Ray bonus"
+            Dm(covering, "Target prone") == 0
+                && covering.Rows.Any(r =>
+                    r is { Name: "Target Hiding (X-Ray Outlining Aid)", Dm: 0 }
+                )
+                && covering.Rows.All(r => r.Name is not ("Target Hiding" or "X-Ray Outlining Aid")),
+            "Dive for Cover applies Hiding, which the X-Ray Outlining Aid cancels without a bonus"
         );
         e.SetTargetReaction(1, "Dive for Prone", roster);
         Check(
@@ -182,6 +186,12 @@ public static class AttackModifierChecks
         );
         var farRoster = new[] { actor, target with { Column = 80 } };
         Check(
+            Dm(AttackModifierCalculator.Calculate(e, actor, farRoster, loadout)!, "Long Range")
+                == -2,
+            "Holographic Sights plus Aim permit normal long range, like a Scope"
+        );
+        weapon.HolographicSight = false;
+        Check(
             Dm(AttackModifierCalculator.Calculate(e, actor, farRoster, loadout)!, "Extreme Range")
                 == -4,
             "Beyond one hundred metres without scope is extreme"
@@ -243,7 +253,9 @@ public static class AttackModifierChecks
             Dm(tagged, "Smart Tracker — tagged target") == 2
                 && Dm(tagged, "Reactions Made") == -2
                 && Dm(tagged, "Target prone") == -1
-                && Dm(tagged, "Target behind cover") == -2,
+                && tagged.Rows.Any(r =>
+                    r is { Name: "Target behind cover (X-Ray Outlining Aid)", Dm: 0 }
+                ),
             "Tagged target, own reactions and actual target statuses apply"
         );
         e.ResolveActions(1, roster, true, tagged);
@@ -283,7 +295,7 @@ public static class AttackModifierChecks
         )!;
         Check(
             Dm(conditionModifiers, "Elevated") == 1
-                && Dm(conditionModifiers, "Target Hiding") == -2,
+                && conditionModifiers.Rows.Any(r => r.Name.StartsWith("Target Hiding")),
             "Elevated attacker and Hiding target modifiers"
         );
         var aiming = new Encounter();

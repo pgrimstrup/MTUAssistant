@@ -3,7 +3,7 @@
 @inject IJSRuntime JS
 
 @* Adds armour or a weapon to a character, or (from a table's Options button) changes the quantity and
-   attachments of one already carried. The item can be chosen only while adding. *@
+   the accessories and quality of one already carried. The item can be chosen only while adding. *@
 <dialog @ref="dialog" class="sheet sheet-dialog options-dialog" aria-labelledby="equipment-options-heading">
     <form @onsubmit="Save" @onsubmit:preventDefault>
         <h2 id="equipment-options-heading" class="sheet-title">@Title</h2>
@@ -21,26 +21,28 @@
             <label class="quantity-label">Quantity <input class="form-control" type="number" min="1" step="1" required @bind="model.Quantity" disabled="@busy" /></label>
         </div>
         @if (model.Equipment.Id != 0 && !string.IsNullOrWhiteSpace(model.Equipment.Traits)) { <p class="hint">Traits: @model.Equipment.Traits</p> }
-        @if (!IsArmour)
+        @if (!IsArmour && model.Equipment.Id != 0 && model.SupportsQuality)
         {
-            @if (model.SupportsAttachments)
-            {
-                <fieldset disabled="@busy">
-                    <legend>Attached options</legend>
-                    <div class="options-grid">
-                        <label><input type="checkbox" @bind="model.Scope" /> Scope</label>
-                        <label><input type="checkbox" @bind="model.TargetingSystem" /> Targeting System</label>
-                        <label><input type="checkbox" @bind="model.LaserSight" /> Laser Sights</label>
-                        <label><input type="checkbox" @bind="model.HolographicSight" /> Holographic Sights</label>
-                        <label><input type="checkbox" @bind="model.Fof" /> Friend-or-Foe (FOF)</label>
-                        <label><input type="checkbox" @bind="model.Phud" /> Personal Heads-up Display (P-HUD)</label>
-                        <label><input type="checkbox" @bind="model.SmartTracker" /> Smart Tracker</label>
-                        <label><input type="checkbox" @bind="model.XRayOutliningAid" /> X-Ray Outlining Aid</label>
-                    </div>
-                    <p class="hint">Smart Tracker includes Intelligent Weapon.</p>
-                </fieldset>
-            }
-            else if (model.Equipment.Id != 0) { <p class="hint">Attachments are available for non-melee weapons only.</p> }
+            var options = (activeTab == AccessoriesTab ? WeaponOptions.Accessories : WeaponOptions.Quality).Where(o => o.Available(model)).ToList();
+            <div class="option-tabs">
+                <TabBar TValue="string" Tabs="Tabs" @bind-Active="activeTab" IdPrefix="weapon-options" AriaLabel="Weapon options">
+                    @if (options.Count == 0) { <p class="hint">Accessories are available for non-melee weapons only.</p> }
+                    else
+                    {
+                        <fieldset disabled="@busy">
+                            <legend class="visually-hidden">@activeTab</legend>
+                            <div class="options-grid">
+                                @foreach (var option in options)
+                                {
+                                    var current = option;
+                                    <label @key="current.Label" title="@current.Description"><input type="checkbox" @bind:get="current.Get(model)" @bind:set="value => current.Set(model, value)" /> @current.Label</label>
+                                }
+                            </div>
+                        </fieldset>
+                        <p class="hint">Hover over an option to see what it does.</p>
+                    }
+                </TabBar>
+            </div>
         }
         <div class="actions">
             <button type="button" class="btn btn-outline-secondary" @onclick="Cancel" disabled="@busy">Cancel</button>
@@ -65,6 +67,9 @@
     private string Title => Adding ? $"Add {KindName.ToLowerInvariant()}" : $"{KindName} options · {model.Equipment.Name}";
     private static string Describe(EquipmentItem item) =>
         $"{item.Name} · TL {item.Tl} — {(item.Kind == EquipmentKind.Armour ? $"DR {item.FormatProtection()}" : $"{(item.Range == 0 ? "Melee" : $"{item.Range} m")}, {item.Damage}")}";
+    private const string AccessoriesTab = "Accessories";
+    private static readonly IReadOnlyList<string> Tabs = [AccessoriesTab, "Quality"];
+    private string activeTab = AccessoriesTab;
     private CharacterEquipmentDetails model = new();
     private ElementReference dialog;
     private IJSObjectReference? module;
@@ -77,22 +82,20 @@
         model = Item.Copy();
         ClearUnsupported();
     }
+    // A melee weapon has no accessories, so its dialog opens on Quality.
     private void ClearUnsupported()
     {
-        if (!model.SupportsAttachments)
-            model.Scope = model.TargetingSystem = model.LaserSight = model.HolographicSight = model.Fof = model.Phud = model.SmartTracker = model.XRayOutliningAid = false;
+        WeaponOptions.ClearUnsupported(model);
+        if (model.Equipment.Id != 0 && !model.SupportsAttachments) activeTab = Tabs[1];
     }
     // The item is init-only, so choosing another one starts a new record that keeps the quantity and any
-    // attachments already ticked (they are cleared if the new item can't take them).
+    // options already ticked (they are cleared if the new item can't take them).
     private void Choose(int id)
     {
         var item = Choices.FirstOrDefault(e => e.Id == id && e.Kind == Kind) ?? new EquipmentItem();
-        model = new()
-        {
-            Equipment = item, Quantity = model.Quantity, Equipped = model.Equipped,
-            Scope = model.Scope, TargetingSystem = model.TargetingSystem, LaserSight = model.LaserSight, HolographicSight = model.HolographicSight,
-            Fof = model.Fof, Phud = model.Phud, SmartTracker = model.SmartTracker, XRayOutliningAid = model.XRayOutliningAid,
-        };
+        var chosen = new CharacterEquipmentDetails { Equipment = item, Quantity = model.Quantity, Equipped = model.Equipped };
+        foreach (var option in WeaponOptions.All) option.Set(chosen, option.Get(model));
+        model = chosen;
         ClearUnsupported();
         error = null;
     }

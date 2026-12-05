@@ -218,13 +218,19 @@ public sealed class EquipmentService(CoreDataDbContext db, CampaignDatabases fil
                 Quantity = e.Quantity,
                 Equipped = e.Equipped,
                 Scope = e.Scope,
-                TargetingSystem = e.TargetingSystem,
                 LaserSight = e.LaserSight,
                 HolographicSight = e.HolographicSight,
-                Fof = e.Fof,
                 Phud = e.Phud,
                 SmartTracker = e.SmartTracker,
                 XRayOutliningAid = e.XRayOutliningAid,
+                Bipod = e.Bipod,
+                Gyrostabiliser = e.Gyrostabiliser,
+                GyrostabiliserRig = e.GyrostabiliserRig,
+                ShoulderStock = e.ShoulderStock,
+                Accurate = e.Accurate,
+                Deadly = e.Deadly,
+                LongRange = e.LongRange,
+                Improvised = e.Improvised,
             })
             .OrderBy(e => e.Equipment, CatalogueOrder)
             .ToArray();
@@ -330,33 +336,34 @@ public sealed class EquipmentService(CoreDataDbContext db, CampaignDatabases fil
     {
         if (details.Quantity < 1)
             throw new ArgumentException("Quantity must be at least 1.");
-        var supportsAttachments = equipment.Kind == EquipmentKind.Weapon && equipment.Range > 0;
-        if (
-            !supportsAttachments
-            && (
-                details.Scope
-                || details.TargetingSystem
-                || details.LaserSight
-                || details.HolographicSight
-                || details.Fof
-                || details.Phud
-                || details.SmartTracker
-                || details.XRayOutliningAid
-            )
-        )
+        // The options are checked against the catalogue item, not the one the caller sent.
+        var checkedDetails = new CharacterEquipmentDetails { Equipment = equipment };
+        foreach (var option in WeaponOptions.All.Where(o => o.Get(details)))
+        {
+            if (option.Available(checkedDetails))
+                continue;
             throw new ArgumentException(
-                "Attachments are only available for non-melee weapons (range greater than zero)."
+                option.RangedOnly
+                    ? "Attachments are only available for non-melee weapons (range greater than zero)."
+                    : "Quality options are only available for weapons."
             );
+        }
         entity.Quantity = details.Quantity;
         entity.Equipped = details.Equipped;
         entity.Scope = details.Scope;
-        entity.TargetingSystem = details.TargetingSystem;
         entity.LaserSight = details.LaserSight;
         entity.HolographicSight = details.HolographicSight;
-        entity.Fof = details.Fof;
         entity.Phud = details.Phud;
         entity.SmartTracker = details.SmartTracker;
         entity.XRayOutliningAid = details.XRayOutliningAid;
+        entity.Bipod = details.Bipod;
+        entity.Gyrostabiliser = details.Gyrostabiliser;
+        entity.GyrostabiliserRig = details.GyrostabiliserRig;
+        entity.ShoulderStock = details.ShoulderStock;
+        entity.Accurate = details.Accurate;
+        entity.Deadly = details.Deadly;
+        entity.LongRange = details.LongRange;
+        entity.Improvised = details.Improvised;
     }
 
     public async Task RemoveFromCharacterAsync(int campaignId, int characterId, int equipmentId)

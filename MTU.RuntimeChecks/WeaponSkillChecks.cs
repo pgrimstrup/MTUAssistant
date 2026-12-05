@@ -7,6 +7,74 @@ using MTU.Core.Data;
 
 public static class WeaponSkillChecks
 {
+    /// <summary>Dropping the Targeting System, FOF and Ballistic Tracking Lenses columns keeps
+    /// the rest of each row. The old row is inserted by SQL so later columns don't break this.</summary>
+    private static void DroppedOptionColumns(string path)
+    {
+        static void Check(bool value, string message)
+        {
+            if (!value)
+                throw new Exception(message);
+        }
+        long Scalar(string sql)
+        {
+            SqliteConnection.ClearAllPools();
+            using var connection = new SqliteConnection($"Data Source={path};Pooling=False");
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = sql;
+            return Convert.ToInt64(command.ExecuteScalar());
+        }
+        const string columns =
+            "SELECT COUNT(*) FROM pragma_table_info('CharacterEquipment') WHERE name IN ('TargetingSystem', 'Fof', 'BallisticTrackingLenses')";
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using (var db = new CampaignDbContext(CampaignDbContext.Options(path)))
+        using (db.Write())
+        {
+            db.GetService<IMigrator>().Migrate("20261206010000_WeaponAccessoriesAndQuality");
+            db.Database.ExecuteSqlRaw("PRAGMA journal_mode = DELETE;");
+        }
+        Check(Scalar(columns) == 3, "The older schema has the three option columns");
+        Scalar(
+            """
+            INSERT INTO Campaigns (Id, Name, Day, Year, IsActive) VALUES (1, 'Old', 1, 1105, 1);
+            INSERT INTO Characters (Id, Description, IsNpc, CampaignId, PlayerName, Name, Race,
+                Upp, NaturalDr, VisualDistance, Inactive)
+            VALUES (1, '', 0, 1, '', 'Traveller', '', '777777', 0, 0, 0);
+            INSERT INTO CharacterEquipment (CharacterId, EquipmentId, XRayOutliningAid, Equipped,
+                Quantity, Scope, TargetingSystem, LaserSight, HolographicSight, Fof, Phud,
+                SmartTracker, BallisticTrackingLenses, Bipod, Accurate)
+            VALUES (1, 7, 1, 1, 4, 1, 1, 0, 1, 1, 0, 1, 1, 1, 1);
+            SELECT 0;
+            """
+        );
+        using (var db = new CampaignDbContext(CampaignDbContext.Options(path)))
+        using (db.Write())
+            db.GetService<IMigrator>().Migrate();
+        Check(Scalar(columns) == 0, "The three unused option columns are dropped");
+        Check(
+            Scalar(
+                """
+                SELECT COUNT(*) FROM CharacterEquipment WHERE CharacterId = 1 AND EquipmentId = 7
+                    AND XRayOutliningAid = 1 AND Equipped = 1 AND Quantity = 4 AND Scope = 1
+                    AND LaserSight = 0 AND HolographicSight = 1 AND Phud = 0 AND SmartTracker = 1
+                    AND Bipod = 1 AND Accurate = 1 AND Deadly = 0
+                """
+            ) == 1,
+            "Dropping the unused option columns keeps the rest of the row"
+        );
+        using (var db = new CampaignDbContext(CampaignDbContext.Options(path)))
+        using (db.Write())
+            db.GetService<IMigrator>().Migrate("20261206010000_WeaponAccessoriesAndQuality");
+        Check(
+            Scalar(columns) == 3
+                && Scalar(
+                    "SELECT COUNT(*) FROM CharacterEquipment WHERE Quantity = 4 AND Bipod = 1 AND TargetingSystem = 0 AND Fof = 0 AND BallisticTrackingLenses = 0"
+                ) == 1,
+            "Rolling back brings the three columns back unticked"
+        );
+    }
+
     public static async Task RunAsync()
     {
         static void Check(bool value, string message)
@@ -74,6 +142,43 @@ public static class WeaponSkillChecks
             (await store.ListDetailsForCharacterAsync(1, 1)).Single().XRayOutliningAid,
             "X-Ray Outlining Aid persists and reloads"
         );
+        var everything = new CharacterEquipmentDetails
+        {
+            Equipment = new() { Id = 1 },
+            Equipped = true,
+        };
+        foreach (var option in WeaponOptions.All)
+            option.Set(everything, true);
+        await store.SaveCharacterDetailsAsync(1, 1, everything);
+        var reloaded = (await store.ListDetailsForCharacterAsync(1, 1)).Single();
+        Check(
+            WeaponOptions.All.All(o => o.Get(reloaded)),
+            "Every accessory and quality option persists and reloads"
+        );
+        await store.AddToCharacterAsync(1, 1, 2);
+        async Task<string?> Refused(Action<CharacterEquipmentDetails> option)
+        {
+            var suit = new CharacterEquipmentDetails { Equipment = new() { Id = 2 } };
+            option(suit);
+            try
+            {
+                await store.SaveCharacterDetailsAsync(1, 1, suit);
+                return null;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message;
+            }
+        }
+        Check(
+            (await Refused(d => d.Accurate = true))?.StartsWith("Quality options") == true
+                && (await Refused(d => d.Bipod = true))?.StartsWith("Attachments") == true
+                && (await store.ListDetailsForCharacterAsync(1, 1))
+                    .Single(d => d.Equipment.Id == 2)
+                    .OptionsSummary == "",
+            "Armour refuses weapon accessories and quality"
+        );
+        DroppedOptionColumns(Path.Combine(data.DataDirectory, "elsewhere", "options.dat"));
         var weapon = await db.Equipment.AsNoTracking().SingleAsync(e => e.Id == 1);
         Check(
             string.IsNullOrEmpty(weapon.RequiredSkill),

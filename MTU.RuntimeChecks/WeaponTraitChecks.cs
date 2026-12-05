@@ -195,6 +195,20 @@ public static class WeaponTraitChecks
             "A Smasher weapon ignores the target's Parry"
         );
 
+        // A Traveller's Smart row is cast with its other rows (Paul's choice, 6 Dec 2026).
+        var castTraveller = CombatActionSummary.Create(
+            Begun(average, "Ranged Attack"),
+            average,
+            [average, target],
+            Gun("Smart"),
+            player: true,
+            loadoutFor: _ => Armour((4, 10))
+        );
+        Check(
+            castTraveller?.AttackModifiers?.Rows.Any(r => r is { Name: "Smart", Dm: 2 }) == true,
+            "The cast summary of a Traveller's Smart attack keeps the Smart row"
+        );
+
         // A Smart weapon's row is the attacker's own: an NPC's rows are still never cast.
         var npc = Shooter("777777", npc: true);
         var cast = CombatActionSummary.Create(

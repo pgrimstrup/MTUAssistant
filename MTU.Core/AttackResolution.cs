@@ -131,6 +131,10 @@ public sealed class AttackResolution
     public int? StrengthDamageDm { get; }
     public int TargetIndex { get; }
     public int BurstDamageBonus { get; }
+
+    /// <summary>The weapon is of Deadly quality: damage dice showing 1 or 2 count as 3. The app
+    /// applies it to the dice it rolls; the dialog reminds the GM when the dice are typed in.</summary>
+    public bool Deadly { get; }
     public string? CalculatedInjuryColour
     {
         get
@@ -189,9 +193,11 @@ public sealed class AttackResolution
         int strengthDamageDm,
         string protectionBreakdown,
         int targetIndex,
-        int burstDamageBonus
+        int burstDamageBonus,
+        bool deadly = false
     )
     {
+        Deadly = deadly;
         ActorId = actor.Id;
         TargetId = target.Id;
         TargetIndex = targetIndex;
@@ -243,7 +249,13 @@ public sealed class AttackResolution
         SetAttackRoll(die(6) + die(6), die);
         if (Outcome?.Hit != true)
             return;
-        if (TryRollDamage(Weapon.Damage, die, out var damage))
+        if (
+            TryRollDamage(
+                Weapon.Damage,
+                Deadly ? WeaponQuality.DeadlyDie(die) : die,
+                out var damage
+            )
+        )
             SetDamageRoll(damage);
         else
             RollError =
@@ -367,6 +379,13 @@ public sealed partial class Encounter
             loadout?.WeaponFor(state)
             ?? (state.MajorAction == "Melee Attack" ? CombatLoadout.UnarmedWeapon : null)
             ?? throw new ArgumentException("Choose an equipped weapon for the attack.");
+        // An improvised weapon rolls 1 less on each damage die, so the attack uses that expression.
+        var attackWeapon = weapon.Equipment;
+        if (weapon.SupportsQuality && weapon.Improvised)
+        {
+            attackWeapon = attackWeapon.Copy();
+            attackWeapon.Damage = WeaponQuality.ImprovisedDamage(attackWeapon.Damage);
+        }
         var defence = ActionFor(target.Id);
         var protectionParts = (
             targetLoadout?.ArmourProtectionPartsFor(
@@ -389,7 +408,7 @@ public sealed partial class Encounter
         return new(
             actor,
             target,
-            weapon.Equipment,
+            attackWeapon,
             modifiers,
             protection,
             MaximumHp(target),
@@ -405,7 +424,8 @@ public sealed partial class Encounter
             targetIndex,
             state.MajorAction == "Ranged Attack" && state.AutoAttack == "Burst"
                 ? AutoFire.Score(weapon.Equipment.Traits)
-                : 0
+                : 0,
+            weapon.SupportsQuality && weapon.Deadly
         );
     }
 

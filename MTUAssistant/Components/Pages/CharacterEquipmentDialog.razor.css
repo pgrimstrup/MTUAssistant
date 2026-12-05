@@ -3,10 +3,10 @@
 h2 { font-size:1.2rem; margin:0 0 .6rem; }
 .item-fields { display:grid; grid-template-columns:minmax(0,1fr) 8rem; gap:.8rem; align-items:end; margin:1rem 0; }
 .item-label, .quantity-label { display:grid; gap:.3rem; color:var(--app-muted); font-size:.85rem; }
-fieldset { margin-top:1.2rem; }
-legend { font-size:1rem; margin-bottom:.8rem; }
+.option-tabs { margin-top:1.2rem; }
+fieldset { margin:0; }
 .options-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.8rem; }
-.options-grid label { display:flex; align-items:center; gap:.5rem; font-size:.9rem; }
+.options-grid label { display:flex; align-items:center; gap:.5rem; font-size:.9rem; cursor:help; }
 .actions { display:flex; justify-content:flex-end; gap:.6rem; margin-top:1.2rem; }
 .error { color:#ffaaaa; }
 .hint { color:var(--app-muted); font-size:.85rem; margin:.8rem 0; }

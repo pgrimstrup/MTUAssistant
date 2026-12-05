@@ -95,13 +95,21 @@ public static class AttackModifierCalculator
         if (state.ReactionCount > 0)
             rows.Add(new("Reactions Made", -state.ReactionCount));
         // Bulky and Very Bulky use the current STR, like the STR row, so a wounded arm counts.
+        // A Bipod or Gyro-stabiliser Rig removes both; a Gyrostabiliser removes Bulky only.
+        var veryBulky = WeaponTraits.VeryBulky(weapon.Equipment.Traits);
+        var steadied =
+            weapon.SupportsAttachments
+            && (weapon.Bipod || weapon.GyrostabiliserRig || (weapon.Gyrostabiliser && !veryBulky));
         if (
             !actor.IsAnimal
+            && !steadied
             && WeaponTraits.BulkyDm(weapon.Equipment.Traits, strengthDm) is < 0 and var bulky
         )
-            rows.Add(
-                new(WeaponTraits.VeryBulky(weapon.Equipment.Traits) ? "Very Bulky" : "Bulky", bulky)
-            );
+            rows.Add(new(veryBulky ? "Very Bulky" : "Bulky", bulky));
+        if (weapon.SupportsQuality && weapon.Accurate)
+            rows.Add(new("Accurate", 1));
+        if (weapon.SupportsQuality && weapon.Improvised)
+            rows.Add(new("Improvised", -1));
         var target = entries.FirstOrDefault(e => e.Id == state.TargetId);
         if (target is null)
             return new(rows, "Select a target to calculate attack modifiers.");
@@ -155,10 +163,16 @@ public static class AttackModifierCalculator
         var cover = hiding || targetState.BehindCover || state.TargetReaction == "Dive for Cover";
         if (targetProne)
             rows.Add(new("Target prone", -1));
-        if (cover && !hiding)
-            rows.Add(new("Target behind cover", -2));
-        if (hiding)
-            rows.Add(new("Target Hiding", -2));
+        // The X-Ray Outlining Aid only takes away the cover DM: it is a 0 row, never a bonus.
+        var seesThroughCover = !melee && weapon.XRayOutliningAid;
+        if (cover)
+            rows.Add(
+                new(
+                    (hiding ? "Target Hiding" : "Target behind cover")
+                        + (seesThroughCover ? " (X-Ray Outlining Aid)" : ""),
+                    seesThroughCover ? 0 : -2
+                )
+            );
         if (state.TargetReaction == "Dodge")
         {
             var dex = Encounter.Dm(encounter.Health(target).Dexterity);
@@ -188,8 +202,6 @@ public static class AttackModifierCalculator
             rows.Add(new("Smart Tracker — tagged target", 2));
         if (!melee && weapon.Phud)
             rows.Add(new("P-HUD", 1));
-        if (!melee && weapon.XRayOutliningAid && cover)
-            rows.Add(new("X-Ray Outlining Aid", 2));
         return new(
             rows,
             melee && (!actor.OnMap || !target.OnMap)
@@ -204,7 +216,8 @@ public static class AttackModifierCalculator
     // RULES-ASSUMPTION: a Smart weapon compares its TL with the TL of the target's armour (Paul's
     // ruling, 6 Dec 2026): of several layers, the one with the highest base Protection, and the
     // first of those in a tie. A target with no armour, and an animal (whose Natural Armour has
-    // no TL), gives the rule's minimum of DM+1.
+    // no TL), gives the rule's minimum of DM+1. The row is cast to players for a Traveller's attack
+    // like any other, though it hints at the target's armour TL (also Paul's choice, 6 Dec 2026).
     private static int SmartDm(
         EquipmentItem weapon,
         SceneCombatant target,

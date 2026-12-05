@@ -83,7 +83,7 @@ export function playerTargetSelection(actorId,targetId,tokens,rangeProfile = nul
     if (origin && !(validTargetOrigin(origin) && fogVisible(revealedFog,origin.column,origin.row))) return null;
     const ids = [...new Set(Array.isArray(targetId) ? targetId : [targetId])].filter(id => id !== actorId && tokens.some(t => t.id === id && t.isVisible === true));
     return ids.length && tokens.some(t => t.id === actorId && t.isVisible === true)
-        ? {actorId,targetId:ids[0],...(ids.length > 1 ? {targetIds:ids} : {}),...(rangeProfile ? {rangeProfile:{range:rangeProfile.range,scope:rangeProfile.scope,aimBonus:rangeProfile.aimBonus}} : {}),...(origin ? {origin:{column:origin.column,row:origin.row}} : {})} : null;
+        ? {actorId,targetId:ids[0],...(ids.length > 1 ? {targetIds:ids} : {}),...(rangeProfile ? {rangeProfile:{range:rangeProfile.range,scope:rangeProfile.scope,aimBonus:rangeProfile.aimBonus,...(rangeProfile.extremeRange > 0 ? {extremeRange:rangeProfile.extremeRange} : {})}} : {}),...(origin ? {origin:{column:origin.column,row:origin.row}} : {})} : null;
 }
 function validTargetOrigin(origin) { return [origin?.column,origin?.row].every(v => Number.isInteger(v) && v >= 0); }
 function validAttackModifiers(modifiers,isNpc) {
@@ -108,7 +108,7 @@ export function validBattlemapSnapshot(state) {
         && [view.scale,view.width,view.height,view.imageWidth,view.imageHeight].every(n => n > 0)
         && Array.isArray(state.tokens)
         && (state.targetSelection == null || (Number.isInteger(state.targetSelection.actorId) && Number.isInteger(state.targetSelection.targetId)
-            && (state.targetSelection.rangeProfile == null || (Number.isFinite(state.targetSelection.rangeProfile.range) && state.targetSelection.rangeProfile.range > 0 && typeof state.targetSelection.rangeProfile.scope === "boolean" && Number.isInteger(state.targetSelection.rangeProfile.aimBonus) && state.targetSelection.rangeProfile.aimBonus >= 0 && state.targetSelection.rangeProfile.aimBonus <= 6))
+            && (state.targetSelection.rangeProfile == null || (Number.isFinite(state.targetSelection.rangeProfile.range) && state.targetSelection.rangeProfile.range > 0 && typeof state.targetSelection.rangeProfile.scope === "boolean" && Number.isInteger(state.targetSelection.rangeProfile.aimBonus) && state.targetSelection.rangeProfile.aimBonus >= 0 && state.targetSelection.rangeProfile.aimBonus <= 6 && (state.targetSelection.rangeProfile.extremeRange === undefined || (Number.isFinite(state.targetSelection.rangeProfile.extremeRange) && state.targetSelection.rangeProfile.extremeRange > 0))))
             && (state.targetSelection.targetIds == null || (Array.isArray(state.targetSelection.targetIds) && state.targetSelection.targetIds[0] === state.targetSelection.targetId && new Set(state.targetSelection.targetIds).size === state.targetSelection.targetIds.length && state.targetSelection.targetIds.every(id => Number.isInteger(id) && id !== state.targetSelection.actorId && state.tokens.some(t => t.id === id && t.isVisible === true))))
             && (state.targetSelection.origin == null || (validTargetOrigin(state.targetSelection.origin) && fogVisible(revealed,state.targetSelection.origin.column,state.targetSelection.origin.row)))
             && state.targetSelection.actorId !== state.targetSelection.targetId

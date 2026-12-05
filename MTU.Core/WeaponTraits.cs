@@ -41,3 +41,31 @@ public static class WeaponTraits
         : Dangerous(traits) ? -5
         : null;
 }
+
+/// <summary>The quality options of a character's weapon that change its damage.</summary>
+public static class WeaponQuality
+{
+    /// <summary>An improvised weapon's damage: 1 less on each die, so "3D" becomes "3D-3" and
+    /// "2D+2" becomes "2D". A flat number, or text that isn't a dice expression, is left alone.</summary>
+    public static string ImprovisedDamage(string? damage)
+    {
+        var match = Regex.Match(
+            Regex.Replace(damage ?? "", @"\s+", "").Replace('−', '-'),
+            @"^(?<dice>\d*)D(?<sides>\d+|D)?(?<bonus>[+-]\d+)?(?<rest>(?:X|×|\*)\d+)?$",
+            RegexOptions.IgnoreCase
+        );
+        if (!match.Success)
+            return damage ?? "";
+        var dice = match.Groups["dice"].Length == 0 ? 1 : int.Parse(match.Groups["dice"].Value);
+        var bonus =
+            (match.Groups["bonus"].Length == 0 ? 0 : int.Parse(match.Groups["bonus"].Value)) - dice;
+        return $"{match.Groups["dice"].Value}D{match.Groups["sides"].Value}"
+            + (bonus == 0 ? "" : bonus.ToString("+0;-0"))
+            + match.Groups["rest"].Value;
+    }
+
+    /// <summary>A Deadly weapon's damage die: a 1 or 2 counts as 3 (or the die's top face, on a
+    /// die smaller than that).</summary>
+    public static Func<int, int> DeadlyDie(Func<int, int> die) =>
+        sides => Math.Max(Math.Min(3, sides), die(sides));
+}
