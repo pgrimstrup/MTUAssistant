@@ -827,10 +827,12 @@ public static class SceneChecks
             await db.SceneTokens.CountAsync(t => t.Character!.IsNpc) == npcCountBefore,
             "Moving Travellers leaves all NPC instances intact"
         );
+        // Saved health is read against the characteristics it was saved with (see combatRoster).
+        var movedWithUpp = movedRoster.Select(e => e with { Upp = "777777" }).ToArray();
         var movedEncounter = new Encounter();
-        movedEncounter.Restore((await store.LoadEncounterAsync(1, large.Id))!, movedRoster);
+        movedEncounter.Restore((await store.LoadEncounterAsync(1, large.Id))!, movedWithUpp);
         Check(
-            movedEncounter.Hp(movedRoster.Single(e => e.CharacterId == 101)) == 3,
+            movedEncounter.Hp(movedWithUpp.Single(e => e.CharacterId == 101)) == 3,
             "Moving scenes preserves current Traveller attributes"
         );
         var movedIds = movedRoster.Select(e => e.Id).Order().ToArray();

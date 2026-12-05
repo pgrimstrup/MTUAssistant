@@ -88,8 +88,11 @@ public sealed partial class Encounter
     public static CombatHealth MaximumHealth(SceneCombatant e) =>
         e.IsAnimal ? new(0, 0, e.AnimalHits) : new(Stat(e, 0), Stat(e, 1), Stat(e, 2));
 
+    // Saved health is read against the combatant's characteristics as they are now. A
+    // characteristic lowered on the sheet since the health was saved caps the saved value, so
+    // current STR, DEX and END never exceed the originals (the Cast View relies on this).
     public CombatHealth Health(SceneCombatant e) =>
-        attributes.GetValueOrDefault(e.Id) ?? MaximumHealth(e);
+        attributes.GetValueOrDefault(e.Id)?.Within(MaximumHealth(e)) ?? MaximumHealth(e);
 
     public int Hp(SceneCombatant e) => Health(e).Total;
 

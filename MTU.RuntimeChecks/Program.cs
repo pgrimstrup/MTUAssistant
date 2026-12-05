@@ -17,6 +17,7 @@ await WeaponSkillChecks.RunAsync();
 WeaponAttackChecks.Run();
 AttackResolutionChecks.Run();
 CombatStatusChecks.Run();
+CastTrackerChecks.Run();
 await InjuryToleranceChecks.RunAsync();
 await SpeedChecks.RunAsync();
 await AutomaticMovementChecks.RunAsync();

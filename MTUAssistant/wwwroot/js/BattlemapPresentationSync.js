@@ -15,17 +15,24 @@ export function playerTokens(tokens) {
             isVisible:true,column:t.column,row:t.row,...(Number.isFinite(t.healthWidth) && ['green','orange','red'].includes(t.healthColour) ? {healthWidth:t.healthWidth,healthColour:t.healthColour} : {}),...(t.isCurrent === true ? {isCurrent:true} : {}),...(t.isDead === true ? {isDead:true} : {}),...(t.isUnconscious === true ? {isUnconscious:true} : {})}));
 }
 // Tracker rows can include visible, unplaced combatants. NPC HP totals stay private.
+// A Traveller's STR, DEX and END are left out when they don't agree with each other (they must add
+// up to the HP total, and none may exceed its original), so a row is never one the validator rejects.
 export function playerCombatants(entries) {
-    return entries.filter(e => e.isVisible === true).map(e => ({
-        id:e.id,characterId:e.characterId,name:e.name,isNpc:e.isNpc,hasTokenImage:e.hasTokenImage,isVisible:true,
-        initiative:e.initiative,healthWidth:e.healthWidth,healthColour:e.healthColour,
-        isDead:e.isDead === true,isCurrent:e.isCurrent === true,
-        ...(!e.isNpc && Number.isFinite(e.currentHp) ? {currentHp:e.currentHp} : {}),
-        ...(!e.isNpc && [e.currentStrength,e.currentDexterity,e.currentEndurance].every(Number.isInteger) ?
-            {currentStrength:e.currentStrength,currentDexterity:e.currentDexterity,currentEndurance:e.currentEndurance} : {}),
-        ...(!e.isNpc && [e.originalStrength,e.originalDexterity,e.originalEndurance].every(Number.isInteger) ?
-            {originalStrength:e.originalStrength,originalDexterity:e.originalDexterity,originalEndurance:e.originalEndurance} : {})
-    }));
+    return entries.filter(e => e.isVisible === true).map(e => {
+        const current = [e.currentStrength,e.currentDexterity,e.currentEndurance];
+        const original = [e.originalStrength,e.originalDexterity,e.originalEndurance];
+        const whole = values => values.every(v => Number.isInteger(v) && v >= 0);
+        const hasCurrent = !e.isNpc && Number.isFinite(e.currentHp) && whole(current) && current[0]+current[1]+current[2] === e.currentHp;
+        const hasOriginal = hasCurrent && whole(original) && current.every((value,i) => value <= original[i]);
+        return {
+            id:e.id,characterId:e.characterId,name:e.name,isNpc:e.isNpc,hasTokenImage:e.hasTokenImage,isVisible:true,
+            initiative:e.initiative,healthWidth:e.healthWidth,healthColour:e.healthColour,
+            isDead:e.isDead === true,isCurrent:e.isCurrent === true,
+            ...(!e.isNpc && Number.isFinite(e.currentHp) ? {currentHp:e.currentHp} : {}),
+            ...(hasCurrent ? {currentStrength:current[0],currentDexterity:current[1],currentEndurance:current[2]} : {}),
+            ...(hasOriginal ? {originalStrength:original[0],originalDexterity:original[1],originalEndurance:original[2]} : {})
+        };
+    });
 }
 function validPlayerCombatant(e) {
     return Number.isInteger(e.id) && e.id > 0 && Number.isInteger(e.characterId) && e.characterId > 0
@@ -109,12 +116,52 @@ export function validBattlemapSnapshot(state) {
             && (t.isUnconscious === undefined || typeof t.isUnconscious === 'boolean')
             && Number.isInteger(t.column) && t.column >= 0 && Number.isInteger(t.row) && t.row >= 0 && typeof t.name === 'string');
 }
+// What the GM tab may publish. A valid snapshot goes out as it is. One with a bad optional part goes
+// out without that part, so a single bad row or panel never stops the map, fog, tokens and camera
+// from reaching players. Parts are only ever removed, and the result must still pass
+// validBattlemapSnapshot, so this can't share anything the validator would refuse. `state` is
+// undefined when the map itself (scene, view, fog or tokens) is invalid and nothing can be sent;
+// `dropped` names what was left out.
+const optionalRows = [['tracker',validPlayerCombatant],['movementRanges',validMovementRange],['movementTrails',validMovementTrail]];
+const optionalParts = ['actionSummary','description','measure','targetSelection'];
+export function publishableBattlemapSnapshot(state) {
+    const valid = candidate => { try { return validBattlemapSnapshot(candidate); } catch { return false; } };
+    if (valid(state)) return {state,dropped:[]};
+    if (state == null || typeof state !== 'object') return {state:undefined,dropped:['snapshot']};
+    const next = {...state}, dropped = [];
+    for (const [name,validRow] of optionalRows) {
+        if (next[name] === undefined) continue;
+        const rows = Array.isArray(next[name]) ? next[name].filter(row => { try { return validRow(row); } catch { return false; } }) : [];
+        if (!Array.isArray(next[name]) || rows.length !== next[name].length) { next[name] = rows; dropped.push(name); }
+    }
+    if (!valid(next)) {
+        const present = optionalParts.filter(name => next[name] != null);
+        // Prefer leaving out one part; failing that, leave them out in turn until what remains is valid.
+        const single = present.find(name => valid({...next,[name]:null}));
+        for (const name of single ? [single] : present) {
+            next[name] = null; dropped.push(name);
+            if (valid(next)) break;
+        }
+    }
+    return valid(next) ? {state:next,dropped} : {state:undefined,dropped:['snapshot']};
+}
+// The GM's warning for what publishableBattlemapSnapshot left out, or null when nothing was.
+const droppedNames = {tracker:'some Combat Tracker rows',movementRanges:'some movement ranges',movementTrails:'some movement trails',
+    actionSummary:'the combat actions panel',description:'the Describe dialog',measure:'the measurement',targetSelection:'the target line'};
+export function castProblemMessage(dropped) {
+    if (!dropped?.length) return null;
+    return dropped.includes('snapshot')
+        ? 'Cast View is not updating: the Battlemap has data the player view will not accept. Close and reopen the scene, and report this.'
+        : 'Cast View: players are not being shown '+dropped.map(name => droppedNames[name] ?? name).join(', ')+', because that data is not valid. The rest of the Battlemap is still cast.';
+}
 export function connectBattlemapPresentation({session,readOnly,onState,onPointer,storage,
-    createChannel = name => new BroadcastChannel(name)}) {
+    createChannel = name => new BroadcastChannel(name),
+    // Told what was left out of a published snapshot each time that changes ([] once it is whole again).
+    onProblem = dropped => { const message = castProblemMessage(dropped); if (message) console.warn(message); }}) {
     if (!validSession(session)) throw Error('Open the presentation using Present battlemap.');
     const key = 'mtu.battlemap.presentation.' + session;
     const channel = createChannel(key);
-    let latest = null, pointer = null, closed = false;
+    let latest = null, pointer = null, closed = false, problem = '';
     const receive = state => { if (!closed && validBattlemapSnapshot(state)) { latest=state; onState?.(state); } };
     channel.onmessage = ({data}) => {
         if (closed) return;
@@ -131,7 +178,12 @@ export function connectBattlemapPresentation({session,readOnly,onState,onPointer
     }
     return {
         publish(state) {
-            if (closed || readOnly || !validBattlemapSnapshot(state)) return;
+            if (closed || readOnly) return;
+            const publishable = publishableBattlemapSnapshot(state);
+            const dropped = publishable.dropped.join(',');
+            if (dropped !== problem) { problem = dropped; try { onProblem?.(publishable.dropped); } catch { } }
+            if (publishable.state === undefined) return;
+            state = publishable.state;
             latest=state;
             try { (storage ?? globalThis.localStorage).setItem(key,JSON.stringify(state)); } catch { }
             channel.postMessage({type:'state',state});

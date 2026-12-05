@@ -7,7 +7,7 @@ import { movementGeometry, weaponRangeBand, measureGeometry, measureLabel, measu
 import { attachCastWindow } from './CastWindow.js';
 import { presentationSession } from './PresentationSync.js';
 import { createRingTextures, destroyRingTextures, ringRotation, ringSpriteScale, selectionRingPlacements, RING_OUTER_EXTENTS, RING_SPEEDS, RING_TINTS } from './SelectionRings.js';
-import { connectBattlemapPresentation, playerScene, playerMeasure, playerTokens, playerCombatants, playerMovementRanges, playerMovementTrails, playerTargetSelection } from './BattlemapPresentationSync.js';
+import { connectBattlemapPresentation, castProblemMessage, playerScene, playerMeasure, playerTokens, playerCombatants, playerMovementRanges, playerMovementTrails, playerTargetSelection } from './BattlemapPresentationSync.js';
 export function fitView(width, height, imageWidth, imageHeight) {
     const scale = Math.min(width / imageWidth, height / imageHeight);
     return { x: (width - imageWidth * scale) / 2, y: (height - imageHeight * scale) / 2, scale };
@@ -1146,7 +1146,12 @@ export class Battlemap {
     attachPresentation(link) {
         const session = presentationSession();
         this.detachCastWindow = attachCastWindow(link,session,true);
-        this.presentation = connectBattlemapPresentation({session, readOnly:false});
+        // A snapshot the player view would refuse is never dropped silently: the GM is told what is missing.
+        this.presentation = connectBattlemapPresentation({session, readOnly:false, onProblem:dropped => {
+            const message = castProblemMessage(dropped);
+            if (message) console.warn(message);
+            this.callback?.invokeMethodAsync('CastProblem',message).catch(() => { });
+        }});
         this.publishPresentation();
     }
     publishPresentation() {

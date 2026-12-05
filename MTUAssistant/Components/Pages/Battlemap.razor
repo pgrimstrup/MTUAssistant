@@ -49,6 +49,7 @@
             </div>
         </header>
         @if (error is not null) { <p class="error" role="alert">@error</p> }
+        @if (castProblem is not null) { <p class="error" role="alert">@castProblem</p> }
         <div class="battlemap-workspace">
             <CombatTracker CampaignId="scene.CampaignId" Entries="entries" Npcs="npcs" Encounter="encounter" Disabled="@(map is null || busy)" PlacingId="placingId"
                            AddNpc="AddNpc" AddTravellers="AddTravellers" Place="BeginPlacement" Unplace="Unplace" Remove="RemoveInstance" VisibilityChanged="SetVisibility" NameChanged="RenameInstance" HitPointsChanged="SetHitPoints" SelectedChanged="SelectCombatant" />
@@ -396,6 +397,15 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
         catch (Exception) { loadedKey = key; error = "Unable to display the Battlemap. Return to Scenes and reopen it."; if (!disposed) StateHasChanged(); }
         finally { initializing = false; }
     }
+    // Set by the map when part of the player snapshot had to be left out of the Cast View; null once it is whole.
+    private string? castProblem;
+    [JSInvokable]
+    public Task CastProblem(string? message) => InvokeAsync(() =>
+    {
+        if (disposed || castProblem == message) return;
+        castProblem = message;
+        StateHasChanged();
+    });
     [JSInvokable]
     public Task SelectMapToken(int id) => InvokeAsync(async () =>
     {

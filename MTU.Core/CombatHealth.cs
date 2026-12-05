@@ -14,6 +14,20 @@ public sealed record CombatHealth(
     [JsonIgnore]
     public int Total => Strength + Dexterity + Endurance;
 
+    /// <summary>This health with no characteristic above its maximum. Saved health can be left
+    /// above it when a characteristic is lowered on the character sheet afterwards.</summary>
+    public CombatHealth Within(CombatHealth maximum) =>
+        Strength <= maximum.Strength
+        && Dexterity <= maximum.Dexterity
+        && Endurance <= maximum.Endurance
+            ? this
+            : this with
+            {
+                Strength = Math.Min(Strength, maximum.Strength),
+                Dexterity = Math.Min(Dexterity, maximum.Dexterity),
+                Endurance = Math.Min(Endurance, maximum.Endurance),
+            };
+
     public CombatHealth WithTotal(int target, CombatHealth maximum)
     {
         target = Math.Clamp(target, 0, maximum.Total);
