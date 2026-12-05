@@ -138,7 +138,11 @@
                     @if (state.FullAuto) { <p class="hint">@string.Join(" / ", attacks.Select(t => t.Name))</p> }
                     @foreach (var reason in attacks.Select(t => t.Modifiers!.UnavailableReason).OfType<string>().Distinct()) { <p class="hint">@reason</p> }
                 }
-                <button type="button" class="btn btn-sm btn-primary resolve-actions" disabled="@(Disabled || state.ActionsResolved || (state.MinorCount == 0 && state.MajorAction is null && !state.HasPendingStatus) || (state.IsSelected("Tag Target") && (!state.TargetHasBeenHit || Loadout?.HasSmartTracker != true)) || (state.MajorAction == "Ranged Attack" && !CanResolveAttack(actor, state)))" @onclick="() => ResolveRequested.InvokeAsync()">Resolve Actions</button>
+                @* Once the turn is resolved there is nothing left to resolve, so the button becomes Next turn. *@
+                @if (Encounter.Active && state.ActionsResolved)
+                { <button type="button" class="btn btn-sm btn-primary resolve-actions next-turn" disabled="@NextTurnDisabled" @onclick="() => NextTurnRequested.InvokeAsync()">Next turn</button> }
+                else
+                { <button type="button" class="btn btn-sm btn-primary resolve-actions" disabled="@(Disabled || state.ActionsResolved || (state.MinorCount == 0 && state.MajorAction is null && !state.HasPendingStatus) || (state.IsSelected("Tag Target") && (!state.TargetHasBeenHit || Loadout?.HasSmartTracker != true)) || (state.MajorAction == "Ranged Attack" && !CanResolveAttack(actor, state)))" @onclick="() => ResolveRequested.InvokeAsync()">Resolve Actions</button> }
             </div>
         }
         else { <p class="hint">Select a combatant in the tracker or double-click their token.</p> }
@@ -202,6 +206,8 @@
     [Parameter] public EventCallback<bool> ElevatedChanged { get; set; }
     [Parameter] public EventCallback ResetRequested { get; set; }
     [Parameter] public EventCallback ResolveRequested { get; set; }
+    [Parameter] public EventCallback NextTurnRequested { get; set; }
+    [Parameter] public bool NextTurnDisabled { get; set; }
     [Parameter] public EventCallback<(int Column, string Action)> ActionSelected { get; set; }
     [Parameter] public EventCallback<int?> TargetChanged { get; set; }
     [Parameter] public EventCallback<string> StanceChanged { get; set; }

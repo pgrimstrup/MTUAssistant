@@ -387,7 +387,11 @@ public sealed partial class Encounter
             injuryTolerances,
             state.MajorAction == "Melee Attack",
             actor.IsAnimal ? 0 : Dm(Health(actor).Strength),
-            string.Join(", ", protectionParts.Select(part => part.Description)),
+            // The listing leaves out parts that give no protection, such as an explicit 0.
+            string.Join(
+                ", ",
+                protectionParts.Where(part => part.Value != 0).Select(part => part.Description)
+            ),
             targetIndex,
             state.MajorAction == "Ranged Attack" && state.AutoAttack == "Burst"
                 ? AutoFire.Score(weapon.Equipment.Traits)

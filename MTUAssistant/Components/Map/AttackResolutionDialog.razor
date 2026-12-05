@@ -36,7 +36,7 @@
     <label class="injury-field"><span>Actual Injury</span><input class="form-control form-control-sm" type="number" min="0" max="1000000" value="@Resolution.Injury" disabled="@(Busy || Resolution.Outcome?.Hit != true || !Resolution.DamageRoll.HasValue)" @onchange="ChangeInjury" /></label>
     @if (Resolution.RollError is { } rollError) { <p role="alert">@rollError</p> }
     @if (!string.IsNullOrWhiteSpace(validation ?? Error)) { <p role="alert" class="error">@(validation ?? Error)</p> }
-    <footer><button class="btn btn-primary" disabled="@(Busy || !Resolution.Ready || validation is not null)" @onclick="() => OnApply.InvokeAsync()">@(TargetNumber < TargetCount ? "Confirm & Next" : "Apply Damage")</button>
+    <footer><button class="btn btn-primary" disabled="@(Busy || !Resolution.Ready || validation is not null)" @onclick="() => OnApply.InvokeAsync()">@ConfirmLabel</button>
     <button class="btn btn-outline-secondary" disabled="@Busy" @onclick="Cancel">Cancel</button></footer>
 </dialog>
 
@@ -44,6 +44,11 @@
     [Parameter, EditorRequired] public AttackResolution Resolution { get; set; } = default!;
     [Parameter] public int TargetNumber { get; set; } = 1;
     [Parameter] public int TargetCount { get; set; } = 1;
+    /// <summary>An earlier target of this Full Auto volley was hit, so confirming still applies damage.</summary>
+    [Parameter] public bool EarlierHit { get; set; }
+    // A miss has no damage to apply, so the button only closes the dialog (and still commits the turn).
+    private string ConfirmLabel => TargetNumber < TargetCount ? "Confirm & Next"
+        : Resolution.Outcome is { Hit: false } && !EarlierHit ? "Close" : "Apply Damage";
     [Parameter] public bool Busy { get; set; }
     [Parameter] public string? Error { get; set; }
     [Parameter] public EventCallback OnChanged { get; set; }

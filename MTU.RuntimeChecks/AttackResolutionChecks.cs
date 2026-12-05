@@ -518,11 +518,13 @@ public static class AttackResolutionChecks
         specialSuit.ProtectionK = 2;
         var laserLoadout = new CombatLoadout([new() { Equipped = true, Equipment = laser }]);
         var specialEncounter = Fresh();
+        specialCoat.ProtectionL = 0;
         var specialAttack = specialEncounter.BeginAttack(1, roster, laserLoadout, specialArmour, 3);
+        specialCoat.ProtectionL = null;
         Check(
             specialAttack.ProtectionBreakdown
                 == "DR +8, DR +12 vs Lasers, DR +3, DR +3 Natural, DR +8 Wall",
-            "Protection listing shows each layer's Protection and added value, zero, Natural DR and Hiding cover"
+            "Protection listing shows each layer's Protection and added value, Natural DR and Hiding cover, and leaves out a part worth 0"
         );
         Check(
             melee.ProtectionBreakdown == "DR +4, DR +2, DR +3 Natural",
