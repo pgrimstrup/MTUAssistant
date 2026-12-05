@@ -226,6 +226,20 @@ public class CharacterSkillEntity
     public int Level { get; set; }
 }
 
+/// <summary>One Augment of a Traveller or NPC. Target is the characteristic label or skill name
+/// of an Attribute or Skill Augment, and empty for the other types.</summary>
+public class CharacterAugmentEntity
+{
+    public int Id { get; set; }
+    public int CharacterId { get; set; }
+    public CharacterEntity Character { get; set; } = null!;
+    public string Name { get; set; } = "";
+    public AugmentType Type { get; set; }
+    public string Target { get; set; } = "";
+    public int Dm { get; set; }
+    public AugmentExceptions Exceptions { get; set; }
+}
+
 public class CharacterEquipmentEntity
 {
     public bool XRayOutliningAid { get; set; }

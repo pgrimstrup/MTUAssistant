@@ -13,6 +13,8 @@ public sealed record SceneCombatant(
     bool IsVisible,
     int? Column,
     int? Row,
+    // A character's UPP with its Attribute Augments added, so every DM and the hit points use the
+    // augmented scores.
     string Upp = "",
     int? MilitaryTactics = null,
     string PlayerName = "",
@@ -28,7 +30,9 @@ public sealed record SceneCombatant(
     IReadOnlyList<InjuryTolerance>? InjuryTolerances = null,
     string Race = "",
     // The character's own Visual Distance in metres, for clearing fog by line of sight.
-    int VisualDistance = 0
+    int VisualDistance = 0,
+    // A Traveller's or NPC's Augments. Animals have none.
+    IReadOnlyList<Augment>? Augments = null
 )
 {
     public bool OnMap => Column.HasValue && Row.HasValue;
@@ -372,6 +376,7 @@ public sealed partial class SceneService
         var characterTolerances = await InjuryToleranceStore.LoadAsync(
             db.CharacterInjuryTolerances.Where(t => characterIds.Contains(t.CharacterId))
         );
+        var characterAugments = await AugmentService.LoadAsync(db, characterIds);
         var animals = await AnimalService.LoadAsync(scopes, animalIds);
         var result = new List<SceneCombatant>();
         foreach (var token in tokens)
@@ -414,6 +419,7 @@ public sealed partial class SceneService
             }
             var character = token.Character!;
             var own = characterSkills[character.Id].ToArray();
+            var augments = characterAugments[character.Id].ToArray();
             result.Add(
                 new SceneCombatant(
                     token.Id,
@@ -424,7 +430,7 @@ public sealed partial class SceneService
                     token.IsVisible,
                     token.Column,
                     token.Row,
-                    character.Upp,
+                    AugmentRules.EffectiveUpp(character.Upp, augments),
                     SkillRules.Rank(own, "Tactics (Military)"),
                     character.PlayerName,
                     occupations.GetValueOrDefault(character.Id) ?? "",
@@ -434,7 +440,8 @@ public sealed partial class SceneService
                     NaturalAttacks: [],
                     InjuryTolerances: characterTolerances[character.Id].ToArray(),
                     Race: character.Race,
-                    VisualDistance: character.VisualDistance
+                    VisualDistance: character.VisualDistance,
+                    Augments: augments
                 )
             );
         }

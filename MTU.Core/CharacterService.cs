@@ -23,11 +23,24 @@ public sealed record Character(
     int Birthday = 1,
     IReadOnlyList<CareerTerm>? Career = null,
     // Metres the character can see by its own means when clearing fog by line of sight.
-    int VisualDistance = 0
-);
+    int VisualDistance = 0,
+    // Filled in by ListAsync. Saving a character ignores them: AugmentService stores Augments.
+    IReadOnlyList<Augment>? Augments = null
+)
+{
+    /// <summary>The UPP with the character's Attribute Augments added to its scores. Upp stays the
+    /// stored profile, which is what the sheet edits.</summary>
+    public string EffectiveUpp => AugmentRules.EffectiveUpp(Upp, Augments);
+}
 
 /// <summary>How many entries each tab of a character sheet holds.</summary>
-public sealed record CharacterRecordCounts(int Career, int Skills, int Armour, int Weapons);
+public sealed record CharacterRecordCounts(
+    int Career,
+    int Skills,
+    int Armour,
+    int Weapons,
+    int Augments = 0
+);
 
 public sealed record CharacterSkill(int Id, int CharacterId, string Name, int Level);
 
@@ -113,10 +126,12 @@ public sealed class CharacterService(CampaignDatabases files, CoreDataDbContext 
                 t.Character.CampaignId == campaignId && t.Character.IsNpc == npcs
             )
         );
+        var augments = await AugmentService.LoadAsync(db, characters.Select(t => t.Id).ToArray());
         return characters
             .Select(t =>
                 t with
                 {
+                    Augments = augments[t.Id].ToArray(),
                     Skills = byCharacter[t.Id].ToArray(),
                     Equipment = byEquipment[t.Id].ToArray(),
                     Career = CareerService.Numbered(career[t.Id]),
@@ -159,7 +174,11 @@ public sealed class CharacterService(CampaignDatabases files, CoreDataDbContext 
             )
             .DefaultIfEmpty(0)
             .Max();
-        var soc = characters.Select(t => SocialDm(t.Upp)).Where(dm => dm.HasValue).Max();
+        var augments = await AugmentService.LoadAsync(db, characters.Select(t => t.Id).ToArray());
+        var soc = characters
+            .Select(t => SocialDm(AugmentRules.EffectiveUpp(t.Upp, augments[t.Id])))
+            .Where(dm => dm.HasValue)
+            .Max();
         return (rank, soc);
     }
 
@@ -172,6 +191,8 @@ public sealed class CharacterService(CampaignDatabases files, CoreDataDbContext 
 
     public static int? EducationDm(string? upp) => CharacteristicDm(upp, 4);
 
+    // Trading, Steward and mail DMs use the characteristics with their Attribute Augments, and the
+    // Trading and Steward DMs add the Skill Augments for their skill.
     public static int? TradingModifier(IEnumerable<Character> characters, string mode)
     {
         if (mode is not ("Broker" or "Streetwise"))
@@ -180,9 +201,9 @@ public sealed class CharacterService(CampaignDatabases files, CoreDataDbContext 
             .Where(t => !t.Inactive && !t.IsNpc)
             .Select(t =>
             {
-                var intelligence = IntelligenceDm(t.Upp) ?? 0;
-                var education = EducationDm(t.Upp) ?? 0;
-                var skill = SkillDm(t, mode);
+                var intelligence = IntelligenceDm(t.EffectiveUpp) ?? 0;
+                var education = EducationDm(t.EffectiveUpp) ?? 0;
+                var skill = SkillDm(t, mode) + AugmentRules.SkillDm(t.Augments, mode);
                 return (int?)(skill + Math.Max(intelligence, education));
             })
             .Max();
@@ -220,12 +241,16 @@ public sealed class CharacterService(CampaignDatabases files, CoreDataDbContext 
         var hasSkill = trained.Length > 0;
         var candidates = hasSkill ? trained : active;
         var missing = candidates
-            .Where(t => IntelligenceDm(t.Upp) is null)
+            .Where(t => IntelligenceDm(t.EffectiveUpp) is null)
             .Select(t => t.Name)
             .ToArray();
         var best = candidates
             .Select(t =>
-                IntelligenceDm(t.Upp) is { } dm ? (int?)(SkillDm(t, "Steward") + dm) : null
+                IntelligenceDm(t.EffectiveUpp) is { } dm
+                    ? (int?)(
+                        SkillDm(t, "Steward") + AugmentRules.SkillDm(t.Augments, "Steward") + dm
+                    )
+                    : null
             )
             .Max();
         return new(best, hasSkill, missing);
@@ -282,7 +307,7 @@ public sealed class CharacterService(CampaignDatabases files, CoreDataDbContext 
         return entity.Id;
     }
 
-    /// <summary>Counts a Traveller's or NPC's career terms, skills, armour and weapons for the
+    /// <summary>Counts a Traveller's or NPC's career terms, skills, augments, armour and weapons for the
     /// tab badges of the character sheet. A character from another campaign counts as empty.</summary>
     public async Task<CharacterRecordCounts> RecordCountsAsync(int campaignId, int characterId)
     {
@@ -301,11 +326,13 @@ public sealed class CharacterService(CampaignDatabases files, CoreDataDbContext 
             .Equipment.Where(e => ids.Contains(e.Id))
             .Select(e => e.Kind)
             .ToListAsync();
+        var augments = await db.CharacterAugments.CountAsync(a => a.CharacterId == characterId);
         return new(
             career,
             skills,
             kinds.Count(k => k == EquipmentKind.Armour),
-            kinds.Count(k => k == EquipmentKind.Weapon)
+            kinds.Count(k => k == EquipmentKind.Weapon),
+            augments
         );
     }
 

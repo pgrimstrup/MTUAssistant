@@ -86,6 +86,39 @@ namespace MTU.Core.Data.Migrations.Campaign
                     b.ToTable("CareerTerms");
                 });
 
+            modelBuilder.Entity("MTU.Core.Data.CharacterAugmentEntity", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("CharacterId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Dm")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Exceptions")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Target")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CharacterId");
+
+                    b.ToTable("CharacterAugments");
+                });
+
             modelBuilder.Entity("MTU.Core.Data.CharacterEntity", b =>
                 {
                     b.Property<int>("Id")
@@ -567,6 +600,17 @@ namespace MTU.Core.Data.Migrations.Campaign
                 });
 
             modelBuilder.Entity("MTU.Core.Data.CareerTermEntity", b =>
+                {
+                    b.HasOne("MTU.Core.Data.CharacterEntity", "Character")
+                        .WithMany()
+                        .HasForeignKey("CharacterId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Character");
+                });
+
+            modelBuilder.Entity("MTU.Core.Data.CharacterAugmentEntity", b =>
                 {
                     b.HasOne("MTU.Core.Data.CharacterEntity", "Character")
                         .WithMany()

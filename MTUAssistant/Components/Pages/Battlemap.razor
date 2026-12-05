@@ -80,7 +80,7 @@
                     <button type="button" class="btn btn-sm btn-outline-primary auto-initiative" @onclick="AutoRollTravellers">Auto-Roll Initiative &amp; Tactics</button>
                     @foreach (var traveller in entries.Where(e => !e.IsNpc))
                     {
-                        <label>@traveller.Name<input class="form-control" type="number" @bind="travellerRolls[traveller.Id]" /></label>
+                        <label>@traveller.Name@(Encounter.InitiativeAugmentDm(traveller) is not 0 and var augmentDm ? $" (Augments {augmentDm:+0;-0}, added automatically)" : null)<input class="form-control" type="number" @bind="travellerRolls[traveller.Id]" /></label>
                     }
                     <button class="btn btn-primary" disabled="@busy" @onclick="BeginEncounter">Begin Encounter</button>
                     <button class="btn btn-outline-secondary" @onclick="() => preEngagement = false">Cancel</button>
@@ -98,7 +98,7 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
     private bool preEngagement, enemyAware = true, travellersAware = true;
     private int travellerTactics;
     private IEnumerable<SceneCombatant> TacticsTravellers => entries.Where(e => !e.IsNpc && Encounter.TravellerTacticsLevel(e).HasValue);
-    private static string TacticsSkills(SceneCombatant e) => string.Join(", ", new[] { e.Tactics.HasValue ? $"Tactics {e.Tactics}" : null, e.MilitaryTactics.HasValue ? $"Tactics (Military) {e.MilitaryTactics}" : null }.Where(s => s is not null));
+    private static string TacticsSkills(SceneCombatant e) => string.Join(", ", new[] { e.Tactics.HasValue ? $"Tactics {e.Tactics}" : null, e.MilitaryTactics.HasValue ? $"Tactics (Military) {e.MilitaryTactics}" : null, Encounter.TacticsAugmentDm(e) is not 0 and var augmentDm ? $"Augments {augmentDm:+0;-0}" : null }.Where(s => s is not null));
     private readonly Dictionary<int, int> travellerRolls = [];
     private void OpenPreEngagement() { foreach (var e in entries.Where(e => !e.IsNpc)) travellerRolls[e.Id] = 0; travellerTactics = 0; preEngagement = true; }
     private void AutoRollTravellers()
@@ -161,6 +161,8 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
     private Task RefreshCharacter(int characterId, bool animal = false) => Run(async scene =>
     {
         entries = (await ScenesStore.CombatantsAsync(scene.CampaignId, scene.Id)).ToList();
+        // An Augment for STR, DEX or END moves the saved health with it: take that, or the next save would undo it.
+        if (!animal) encounter.ReloadHealth(await ScenesStore.LoadEncounterAsync(scene.CampaignId, scene.Id), entries.Where(e => !e.IsAnimal && e.CharacterId == characterId).Select(e => e.Id));
         if (entries.FirstOrDefault(e => e.CharacterId == characterId && e.IsAnimal == animal) is { } entry)
             loadouts[LoadoutKey(entry)] = await LoadoutFor(scene.CampaignId, entry);
         await SyncEncounterMap();

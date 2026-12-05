@@ -94,6 +94,18 @@ public sealed partial class Encounter
     public CombatHealth Health(SceneCombatant e) =>
         attributes.GetValueOrDefault(e.Id)?.Within(MaximumHealth(e)) ?? MaximumHealth(e);
 
+    /// <summary>Takes the saved health of the given combatants from a stored encounter, leaving
+    /// everything else as it is. Used after a character sheet change that moved saved health (an
+    /// Augment for STR, DEX or END), so the open encounter doesn't write the old values back.</summary>
+    public void ReloadHealth(EncounterSnapshot? saved, IEnumerable<int> ids)
+    {
+        if (saved?.Attributes is not { } stored)
+            return;
+        foreach (var id in ids)
+            if (stored.TryGetValue(id, out var health))
+                attributes[id] = health;
+    }
+
     public int Hp(SceneCombatant e) => Health(e).Total;
 
     public bool IsDead(SceneCombatant e) => Hp(e) <= 0;
@@ -157,10 +169,27 @@ public sealed partial class Encounter
 
     private const int CheckTarget = 8;
 
+    /// <summary>What a combatant's Initiative Augments add to its initiative. It is added when the
+    /// encounter begins or the combatant joins, on top of the Effect: a Traveller's typed-in
+    /// Effect leaves it out.</summary>
+    public static int InitiativeAugmentDm(SceneCombatant entry) =>
+        AugmentRules.InitiativeDm(entry.Augments);
+
     public static int? TravellerTacticsLevel(SceneCombatant entry) =>
         entry.MilitaryTactics is int military ? Math.Clamp(military, 0, 5)
         : entry.Tactics.HasValue ? 0
         : null;
+
+    /// <summary>What a combatant's Skill Augments add to its Tactics (Military) check.</summary>
+    public static int TacticsAugmentDm(SceneCombatant entry) =>
+        AugmentRules.SkillDm(entry.Augments, "Tactics (Military)");
+
+    // The DM of a side's leader on the Tactics check: skill level, the better of INT and EDU, and
+    // any Skill Augment for Tactics (Military). Only called for a combatant that has Tactics.
+    private static int TacticsDm(SceneCombatant entry) =>
+        TravellerTacticsLevel(entry)!.Value
+        + Dm(Math.Max(Stat(entry, 3), Stat(entry, 4)))
+        + TacticsAugmentDm(entry);
 
     public static (IReadOnlyDictionary<int, int> Initiative, int Tactics) RollTravellers(
         IEnumerable<SceneCombatant> entries,
@@ -173,17 +202,9 @@ public sealed partial class Encounter
         var rolls = travellers.ToDictionary(e => e.Id, e => InitiativeEffect(e, dice()));
         var leader = travellers
             .Where(e => TravellerTacticsLevel(e).HasValue)
-            .OrderByDescending(e =>
-                TravellerTacticsLevel(e)!.Value + Dm(Math.Max(Stat(e, 3), Stat(e, 4)))
-            )
+            .OrderByDescending(TacticsDm)
             .FirstOrDefault();
-        var tactics =
-            aware && leader is not null
-                ? dice()
-                    + TravellerTacticsLevel(leader)!.Value
-                    + Dm(Math.Max(Stat(leader, 3), Stat(leader, 4)))
-                    - 8
-                : 0;
+        var tactics = aware && leader is not null ? dice() + TacticsDm(leader) - 8 : 0;
         return (rolls, tactics);
     }
 
@@ -202,15 +223,9 @@ public sealed partial class Encounter
         ResetTurnActions();
         var leader = entries
             .Where(e => e.IsNpc && !e.IsAnimal && TravellerTacticsLevel(e).HasValue)
-            .OrderByDescending(e => TravellerTacticsLevel(e) + Dm(Math.Max(Stat(e, 3), Stat(e, 4))))
+            .OrderByDescending(TacticsDm)
             .FirstOrDefault();
-        EnemyTactics =
-            enemyAware && leader is not null
-                ? dice()
-                    + TravellerTacticsLevel(leader)!.Value
-                    + Dm(Math.Max(Stat(leader, 3), Stat(leader, 4)))
-                    - 8
-                : 0;
+        EnemyTactics = enemyAware && leader is not null ? dice() + TacticsDm(leader) - 8 : 0;
         enemyAwareForEncounter = enemyAware;
         animalTactics.Clear();
         var speciesTactics = entries
@@ -239,6 +254,7 @@ public sealed partial class Encounter
                 e.IsNpc || e.IsAnimal ? InitiativeEffect(e, dice()) : rolls.GetValueOrDefault(e.Id);
             Initiative[e.Id] =
                 roll
+                + InitiativeAugmentDm(e)
                 + ambush[e.Id]
                 + (
                     e.IsAnimal ? animalTactics.GetValueOrDefault(e.AnimalName)
@@ -280,7 +296,8 @@ public sealed partial class Encounter
                 animalTactics[entry.AnimalName] = tactics;
             }
         }
-        Initiative[entry.Id] = InitiativeEffect(entry, dice()) + tactics;
+        Initiative[entry.Id] =
+            InitiativeEffect(entry, dice()) + InitiativeAugmentDm(entry) + tactics;
         ambush[entry.Id] = 0;
         EnsureTurnOrigin(entry.Id, entries, true);
         if (SelectedId is null && !IsDead(entry))

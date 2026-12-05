@@ -28,6 +28,19 @@ public sealed record CombatHealth(
                 Endurance = Math.Min(Endurance, maximum.Endurance),
             };
 
+    /// <summary>This health after the full characteristics changed by delta (an Augment added,
+    /// changed or removed): each current value moves with its maximum and stays within it. A dead
+    /// combatant stays dead.</summary>
+    public CombatHealth Shifted(CombatHealth delta, CombatHealth maximum) =>
+        Total <= 0
+            ? this
+            : this with
+            {
+                Strength = Math.Clamp(Strength + delta.Strength, 0, maximum.Strength),
+                Dexterity = Math.Clamp(Dexterity + delta.Dexterity, 0, maximum.Dexterity),
+                Endurance = Math.Clamp(Endurance + delta.Endurance, 0, maximum.Endurance),
+            };
+
     public CombatHealth WithTotal(int target, CombatHealth maximum)
     {
         target = Math.Clamp(target, 0, maximum.Total);

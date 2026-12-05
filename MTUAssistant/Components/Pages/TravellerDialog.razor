@@ -1,5 +1,6 @@
 @implements IAsyncDisposable
 @inject CharacterService CharacterStore
+@inject AugmentService AugmentStore
 @inject SceneService Scenes
 @inject CampaignService Campaigns
 @inject IJSRuntime JS
@@ -45,15 +46,16 @@
                 </div>
             </div>
         </section>
-        <CharacteristicCards Scores="scores" Extra="@extraDigits" Current="currentStats" Disabled="busy" IdPrefix="traveller" />
+        <CharacteristicCards Scores="scores" Extra="@extraDigits" Current="currentStats" Bonus="augmentBonus" Disabled="busy" IdPrefix="traveller" />
         <section class="sheet-panel sheet-records" aria-label="Traveller records">
             <TabBar TValue="TravellerTab" Tabs="Tabs" @bind-Active="activeTab" IdPrefix="traveller" AriaLabel="Traveller records" TabBadge="Badge">
                 <Extras>03 / Service record</Extras>
                 <ChildContent>
-                    @if (current.Id == 0) { <p class="empty-message">Add the Traveller first, then record @(activeTab == TravellerTab.Career ? "career terms" : activeTab == TravellerTab.Skills ? "skills" : activeTab == TravellerTab.Armour ? "armour" : "weapons") here.</p> }
+                    @if (current.Id == 0) { <p class="empty-message">Add the Traveller first, then record @(activeTab == TravellerTab.Career ? "career terms" : activeTab == TravellerTab.Skills ? "skills" : activeTab == TravellerTab.Augments ? "augments" : activeTab == TravellerTab.Armour ? "armour" : "weapons") here.</p> }
                     else if (!recordsLoaded) { <p class="empty-message">Loading…</p> }
                     else if (activeTab == TravellerTab.Career) { <CharacterCareer @key="activeTab" Character="current" OnChanged="RecordsChanged" /> }
                     else if (activeTab == TravellerTab.Skills) { <CharacterSkills @key="activeTab" Character="current" Embedded="true" OnChanged="RecordsChanged" /> }
+                    else if (activeTab == TravellerTab.Augments) { <CharacterAugments @key="activeTab" Character="current" OnChanged="RecordsChanged" /> }
                     else { <CharacterEquipment @key="activeTab" Character="current" Kind="@(activeTab == TravellerTab.Armour ? EquipmentKind.Armour : EquipmentKind.Weapon)" OnChanged="RecordsChanged" /> }
                 </ChildContent>
             </TabBar>
@@ -62,8 +64,8 @@
 </dialog>
 
 @code {
-    private enum TravellerTab { Career, Skills, Armour, Weapons }
-    private static readonly TravellerTab[] Tabs = [TravellerTab.Career, TravellerTab.Skills, TravellerTab.Armour, TravellerTab.Weapons];
+    private enum TravellerTab { Career, Skills, Augments, Armour, Weapons }
+    private static readonly TravellerTab[] Tabs = [TravellerTab.Career, TravellerTab.Skills, TravellerTab.Augments, TravellerTab.Armour, TravellerTab.Weapons];
 
     [Parameter, EditorRequired] public Character Item { get; set; } = default!;
     /// <summary>The details were saved and the dialog should close.</summary>
@@ -79,9 +81,11 @@
     private CharacterRecordCounts? counts;
     private bool recordsLoaded;
     private CurrentCharacteristics currentStats = CurrentCharacteristics.None;
+    // What the Attribute Augments add to each score, for the characteristic cards.
+    private int[] augmentBonus = [];
     private Campaign? campaign;
     private long? Age => campaign is null ? null : CharacterAge.Calculate(counts?.Career ?? current.Career?.Count ?? 0, birthday, campaign.Year, campaign.Day);
-    private string? Badge(TravellerTab tab) => counts is not { } c || current.Id == 0 ? null : (tab switch { TravellerTab.Career => c.Career, TravellerTab.Skills => c.Skills, TravellerTab.Armour => c.Armour, _ => c.Weapons }).ToString();
+    private string? Badge(TravellerTab tab) => counts is not { } c || current.Id == 0 ? null : (tab switch { TravellerTab.Career => c.Career, TravellerTab.Skills => c.Skills, TravellerTab.Augments => c.Augments, TravellerTab.Armour => c.Armour, _ => c.Weapons }).ToString();
     private Character current = default!;
     private string playerName = "", travellerName = "", race = "", description = "";
     // The UPP is stored as text. The scores are edited apart and joined on save; digits after SOC (such as PSI) are kept.
@@ -118,7 +122,7 @@
         try
         {
             counts = await CharacterStore.RecordCountsAsync(current.CampaignId, current.Id);
-            currentStats = await Scenes.CurrentCharacteristicsAsync(current.CampaignId, current.Id);
+            await LoadAugments();
         }
         catch (Exception) { counts = null; }
         finally { recordsLoaded = true; }
@@ -126,9 +130,15 @@
     // A tab saved something: refresh its badge, then let the page reload its list.
     private async Task RecordsChanged()
     {
-        try { counts = await CharacterStore.RecordCountsAsync(current.CampaignId, current.Id); }
+        // An Augment can change the scores and the health the Combat Tracker has saved.
+        try { counts = await CharacterStore.RecordCountsAsync(current.CampaignId, current.Id); await LoadAugments(); }
         catch (Exception) { counts = null; }
         await OnChanged.InvokeAsync();
+    }
+    private async Task LoadAugments()
+    {
+        augmentBonus = AugmentRules.AttributeBonus(await AugmentStore.ListAsync(current.CampaignId, current.Id));
+        currentStats = await Scenes.CurrentCharacteristicsAsync(current.CampaignId, current.Id);
     }
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

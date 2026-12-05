@@ -2,7 +2,7 @@ namespace MTU.Core;
 
 public static class SkillRules
 {
-    private static (string Base, string? Speciality) Split(string name)
+    internal static (string Base, string? Speciality) Split(string name)
     {
         var text = name.Trim();
         var marker = text.IndexOf('(');

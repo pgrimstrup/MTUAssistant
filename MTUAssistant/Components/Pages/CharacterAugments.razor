@@ -1,0 +1,59 @@
+@inject AugmentService AugmentStore
+
+@* The Augments tab of a Traveller or NPC sheet: the character's Augments and the Add/Edit dialog. *@
+<section class="augments-panel" aria-label="@($"{Character.Name} augments")">
+    @if (error is not null) { <p class="error" role="alert">@error</p> }
+    @if (loading) { <p>Loading augments…</p> }
+    else if (augments.Count == 0) { <p class="empty-message">No augments recorded.</p> }
+    else
+    {
+        <div class="augments-list"><table class="table augments-table" aria-label="Character augments">
+            <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Applies to</th><th scope="col">DM</th><th scope="col">Exceptions</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+            <tbody>@foreach (var augment in augments)
+            {
+                <tr @key="augment.Id"><th scope="row">@augment.Name</th><td>@AugmentRules.TypeLabel(augment.Type)</td><td>@AugmentRules.AppliesTo(augment)</td><td>@augment.Dm.ToString("+0;-0;+0")</td><td>@AugmentRules.ExceptionsLabel(augment.Exceptions)</td>
+                    <td class="row-actions"><button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => editing = augment" disabled="@busy">Edit</button> <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => Remove(augment)" disabled="@busy">Remove</button></td>
+                </tr>
+            }</tbody>
+        </table></div>
+    }
+    <div class="augment-controls"><button type="button" class="btn btn-primary" @onclick="Add" disabled="@(busy || loading)">+ Add Augment</button></div>
+    @if (editing is not null) { <CharacterAugmentDialog @key="editing" Character="Character" Item="editing" OnSaved="Saved" OnClose="() => editing = null" /> }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Character Character { get; set; } = default!;
+    [Parameter] public EventCallback OnChanged { get; set; }
+    private IReadOnlyList<Augment> augments = [];
+    private Augment? editing;
+    private bool busy, loading = true;
+    private string? error;
+    protected override async Task OnInitializedAsync() => await Load();
+    private async Task Load()
+    {
+        loading = true;
+        try { augments = await AugmentStore.ListAsync(Character.CampaignId, Character.Id); error = null; }
+        catch (Exception) { error = "Unable to load augments."; }
+        finally { loading = false; }
+    }
+    private void Add() { if (!busy) editing = new Augment(0, Character.Id, "", AugmentType.Attribute, CharacteristicProfile.Labels[0], 1); }
+    private async Task Saved()
+    {
+        editing = null;
+        await Load();
+        await OnChanged.InvokeAsync();
+    }
+    private async Task Remove(Augment augment)
+    {
+        if (busy) return;
+        busy = true;
+        try
+        {
+            await AugmentStore.DeleteAsync(Character.CampaignId, Character.Id, augment.Id);
+            await Load();
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception) { error = "Unable to remove this Augment."; }
+        finally { busy = false; }
+    }
+}

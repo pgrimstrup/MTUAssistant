@@ -1,6 +1,7 @@
 @implements IAsyncDisposable
 @inject NpcService Characters
 @inject CharacterService CharacterStore
+@inject AugmentService AugmentStore
 @inject SceneService Scenes
 @inject IJSRuntime JS
 
@@ -60,7 +61,7 @@
                 </div>
             </div>
         </section>
-        <CharacteristicCards Scores="scores" Extra="@extraDigits" Current="currentStats" Disabled="busy" IdPrefix="npc" />
+        <CharacteristicCards Scores="scores" Extra="@extraDigits" Current="currentStats" Bonus="augmentBonus" Disabled="busy" IdPrefix="npc" />
         <section class="sheet-panel sheet-records" aria-label="Character records">
             <TabBar TValue="NpcTab" Tabs="Tabs" @bind-Active="activeTab" IdPrefix="npc" AriaLabel="Character records" TabBadge="Badge">
                 <Extras>03 / Service record</Extras>
@@ -70,6 +71,11 @@
                     {
                         @if (IsNew) { <p class="empty-message">Add the character first, then record career terms here.</p> }
                         else { <CharacterCareer @key="activeTab" Character="current.Character" OnChanged="RecordsChanged" /> }
+                    }
+                    else if (activeTab == NpcTab.Augments)
+                    {
+                        @if (IsNew) { <p class="empty-message">Add the character first, then record augments here.</p> }
+                        else { <CharacterAugments @key="activeTab" Character="current.Character" OnChanged="RecordsChanged" /> }
                     }
                     else if (!IsNew && activeTab == NpcTab.Skills) { <CharacterSkills @key="activeTab" Character="current.Character" Embedded="true" OnChanged="RecordsChanged" /> }
                     else if (!IsNew) { <CharacterEquipment @key="activeTab" Character="current.Character" Kind="@TabKind" OnChanged="RecordsChanged" /> }
@@ -99,8 +105,8 @@
 </dialog>
 
 @code {
-    private enum NpcTab { Career, Skills, Armour, Weapons }
-    private static readonly NpcTab[] Tabs = [NpcTab.Career, NpcTab.Skills, NpcTab.Armour, NpcTab.Weapons];
+    private enum NpcTab { Career, Skills, Augments, Armour, Weapons }
+    private static readonly NpcTab[] Tabs = [NpcTab.Career, NpcTab.Skills, NpcTab.Augments, NpcTab.Armour, NpcTab.Weapons];
 
     [Parameter, EditorRequired] public Npc Item { get; set; } = default!;
     /// <summary>The Supply Catalog, used to pick a generated Combatant's loadout.</summary>
@@ -135,7 +141,9 @@
     private CharacterRecordCounts? counts;
     private bool recordsLoaded;
     private CurrentCharacteristics currentStats = CurrentCharacteristics.None;
-    private string? Badge(NpcTab tab) => IsNew || counts is not { } c ? null : (tab switch { NpcTab.Career => c.Career, NpcTab.Skills => c.Skills, NpcTab.Armour => c.Armour, _ => c.Weapons }).ToString();
+    // What the Attribute Augments add to each score, for the characteristic cards.
+    private int[] augmentBonus = [];
+    private string? Badge(NpcTab tab) => IsNew || counts is not { } c ? null : (tab switch { NpcTab.Career => c.Career, NpcTab.Skills => c.Skills, NpcTab.Augments => c.Augments, NpcTab.Armour => c.Armour, _ => c.Weapons }).ToString();
     private IReadOnlyList<InjuryTolerance> injuryTolerances = [];
     private byte[]? tokenImage;
     private bool busy, disposed;
@@ -157,7 +165,7 @@
         try
         {
             counts = await CharacterStore.RecordCountsAsync(current.Character.CampaignId, current.Character.Id);
-            currentStats = await Scenes.CurrentCharacteristicsAsync(current.Character.CampaignId, current.Character.Id);
+            await LoadAugments();
         }
         catch (Exception) { counts = null; }
         finally { recordsLoaded = true; }
@@ -168,9 +176,16 @@
         catch (Exception) { counts = null; }
     }
     // A tab saved something: refresh its badge, then let the page reload its list.
+    private async Task LoadAugments()
+    {
+        augmentBonus = AugmentRules.AttributeBonus(await AugmentStore.ListAsync(current.Character.CampaignId, current.Character.Id));
+        currentStats = await Scenes.CurrentCharacteristicsAsync(current.Character.CampaignId, current.Character.Id);
+    }
     private async Task RecordsChanged()
     {
         await LoadCounts();
+        // An Augment can change the scores and the health the Combat Tracker has saved.
+        try { await LoadAugments(); } catch (Exception) { }
         await OnChanged.InvokeAsync();
     }
     private void Load(Npc item)

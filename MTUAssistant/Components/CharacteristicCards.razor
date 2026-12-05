@@ -3,13 +3,15 @@
 <section class="sheet-characteristics" aria-label="Characteristics">
     <div class="sheet-section-title">
         <span>@Number / Characteristics</span>
-        <span class="sheet-upp"><span>Universal Personal Profile</span><strong>@Upp</strong></span>
+        <span class="sheet-upp"><span>Universal Personal Profile@(Augmented ? " (with Augments)" : null)</span><strong>@Upp</strong></span>
     </div>
     <div class="stat-cards">
         @for (var i = 0; i < Scores.Length && i < CharacteristicProfile.Labels.Count; i++)
         {
             var index = i;
-            var score = Scores[index];
+            var bonus = BonusFor(index);
+            // The input holds the stored score. Everything derived from it uses the score with its Augments.
+            var score = Effective(index);
             var now = Current.Value(index, score);
             <div class="stat-card">
                 <label class="stat-code" for="@($"{IdPrefix}-stat-{index}")">@CharacteristicProfile.Labels[index]</label>
@@ -22,8 +24,8 @@
                 {
                     <span class="stat-box stat-current unknown" title="On the map more than once. Each instance's damage is in the Combat Tracker."><strong>–</strong><small>Now</small></span>
                 }
-                <span class="stat-box stat-dm" title="Characteristic DM"><strong>@(score is int s ? Encounter.Dm(s).ToString("+0;-0;+0") : "–")</strong><small>DM</small></span>
-                <span class="stat-name">@Names[index]</span>
+                <span class="stat-box stat-dm" title="@(bonus != 0 ? "Characteristic DM, with Augments" : "Characteristic DM")"><strong>@(score is int s ? Encounter.Dm(s).ToString("+0;-0;+0") : "–")</strong><small>DM</small></span>
+                <span class="stat-name">@Names[index]@if (bonus != 0 && score is int augmented) { <span class="stat-augment" title="@($"{Names[index]} with Augments ({bonus.ToString("+0;-0")})")">Augmented @augmented (@bonus.ToString("+0;-0"))</span> }</span>
             </div>
         }
     </div>
@@ -42,11 +44,17 @@
     /// <summary>The section number in the sheet heading, such as "02".</summary>
     [Parameter] public string Number { get; set; } = "02";
 
+    /// <summary>What the character's Attribute Augments add to each score, in the order of Scores.</summary>
+    [Parameter] public IReadOnlyList<int> Bonus { get; set; } = [];
+
+    private int BonusFor(int index) => index < Bonus.Count ? Bonus[index] : 0;
+    private int? Effective(int index) => Scores[index] is int score ? AugmentRules.EffectiveScore(score, BonusFor(index)) : null;
+    private bool Augmented => Enumerable.Range(0, Scores.Length).Any(i => Scores[i] is int score && Effective(i) != score);
     private string Upp
     {
         get
         {
-            try { return CharacteristicProfile.Join(Scores, Extra) is { Length: > 0 } upp ? upp : "—"; }
+            try { return CharacteristicProfile.Join([.. Enumerable.Range(0, Scores.Length).Select(Effective)], Extra) is { Length: > 0 } upp ? upp : "—"; }
             catch (ArgumentException) { return "—"; }
         }
     }

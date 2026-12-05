@@ -67,7 +67,12 @@ public sealed partial class SceneService
         // Older scenes kept only a hit point total. Spread it as the Combat Tracker does.
         if (state?.HitPoints?.TryGetValue(token.Id, out var hp) == true)
         {
-            var (scores, _) = CharacteristicProfile.Split(token.Upp);
+            var (scores, _) = CharacteristicProfile.Split(
+                AugmentRules.EffectiveUpp(
+                    token.Upp,
+                    (await AugmentService.LoadAsync(db, [characterId]))[characterId]
+                )
+            );
             var maximum = new CombatHealth(scores[0] ?? 0, scores[1] ?? 0, scores[2] ?? 0);
             return new(1, maximum.WithTotal(hp, maximum));
         }

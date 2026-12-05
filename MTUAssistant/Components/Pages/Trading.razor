@@ -52,7 +52,7 @@
                             }
                         </select></label>
                         <label>Mode <select class="form-select" value="@mode" @onchange="ChangeMode" disabled="@busy"><option>Broker</option><option>Streetwise</option></select></label>
-                        <label>Skill DM <output class="form-control dm-input" title="Selected Traveller: skill + higher INT or EDU DM; untrained skill −3, reduced by Jack-of-All-Trades (maximum +3)">@FormatSkillDm(skillDm)</output></label>
+                        <label>Skill DM <output class="form-control dm-input" title="Selected Traveller: skill + higher INT or EDU DM; untrained skill −3, reduced by Jack-of-All-Trades (maximum +3); Augments for the skill, INT or EDU are included">@FormatSkillDm(skillDm)</output></label>
                         <label>Supplier DM <input class="form-control dm-input" type="number" @bind="supplierDm" disabled="@busy" /></label>
                         <button type="button" class="btn btn-primary" @onclick="Roll" disabled="@(busy || skillDm is null)">Roll</button>
                     </div>
@@ -112,7 +112,7 @@
                                 <option value="@traveller.Id">@traveller.Name</option>
                             }
                         </select></label>
-                        <label>Mode <select class="form-select" value="@sellMode" @onchange="ChangeSellMode" disabled="@busy"><option>Broker</option><option>Streetwise</option></select></label><label>Skill DM <output class="form-control dm-input" title="Selected Traveller: skill + higher INT or EDU DM; untrained skill −3, reduced by Jack-of-All-Trades (maximum +3)">@FormatSkillDm(sellSkillDm)</output></label><label>Buyer DM <input class="form-control dm-input" type="number" @bind="buyerDm" disabled="@busy" /></label><button type="button" class="btn btn-primary" @onclick="RollSales" disabled="@(busy || sellSkillDm is null)">Roll</button></div>
+                        <label>Mode <select class="form-select" value="@sellMode" @onchange="ChangeSellMode" disabled="@busy"><option>Broker</option><option>Streetwise</option></select></label><label>Skill DM <output class="form-control dm-input" title="Selected Traveller: skill + higher INT or EDU DM; untrained skill −3, reduced by Jack-of-All-Trades (maximum +3); Augments for the skill, INT or EDU are included">@FormatSkillDm(sellSkillDm)</output></label><label>Buyer DM <input class="form-control dm-input" type="number" @bind="buyerDm" disabled="@busy" /></label><button type="button" class="btn btn-primary" @onclick="RollSales" disabled="@(busy || sellSkillDm is null)">Roll</button></div>
                     @if (salesError is not null) { <p class="trade-error" role="alert">@salesError</p> }
                     @if (sales is null) { <p>Roll to find goods this world wants to buy.</p> }
                     else

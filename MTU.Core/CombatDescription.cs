@@ -107,15 +107,20 @@ public sealed partial class SceneService
                             .ToString()
                 )
             );
+            // Described with its Attribute Augments, as the Combat Tracker counts it.
+            var upp = AugmentRules.EffectiveUpp(
+                character.Upp,
+                (await AugmentService.LoadAsync(db, [character.Id]))[character.Id]
+            );
             var labels = new[] { "STR", "DEX", "END", "INT", "EDU", "SOC", "PSI" };
             foreach (var index in new[] { 0, 3, 1, 4, 2, 5, 6 })
-                if (index < 6 || character.Upp.Length > index)
+                if (index < 6 || upp.Length > index)
                     attributes.Add(
                         new(
                             labels[index],
-                            index < character.Upp.Length
+                            index < upp.Length
                             && "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ".IndexOf(
-                                char.ToUpperInvariant(character.Upp[index])
+                                char.ToUpperInvariant(upp[index])
                             )
                                 is var value
                             && value >= 0

@@ -335,6 +335,7 @@ h1:focus {
 .stat-current.reduced strong { color: var(--sheet-reduced); background: rgba(242,163,58,.16); }
 .stat-current.unknown strong { color: var(--sheet-label); }
 .stat-name { grid-area: name; color: var(--sheet-label); font-size: .78rem; }
+.stat-augment { display: block; color: var(--sheet-current); white-space: nowrap; }
 
 /* Records: the tabs and their tables. */
 .sheet-records { padding: 0 1.2rem 1.1rem; }

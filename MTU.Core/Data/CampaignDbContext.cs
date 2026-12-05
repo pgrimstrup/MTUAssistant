@@ -17,6 +17,7 @@ public class CampaignDbContext(DbContextOptions<CampaignDbContext> options)
     public DbSet<CharacterEntity> Characters => Set<CharacterEntity>();
     public DbSet<CharacterEquipmentEntity> CharacterEquipment => Set<CharacterEquipmentEntity>();
     public DbSet<CharacterSkillEntity> CharacterSkills => Set<CharacterSkillEntity>();
+    public DbSet<CharacterAugmentEntity> CharacterAugments => Set<CharacterAugmentEntity>();
     public DbSet<CareerTermEntity> CareerTerms => Set<CareerTermEntity>();
     public DbSet<CharacterInjuryToleranceEntity> CharacterInjuryTolerances =>
         Set<CharacterInjuryToleranceEntity>();
@@ -127,6 +128,14 @@ public class CampaignDbContext(DbContextOptions<CampaignDbContext> options)
                 .OnDelete(DeleteBehavior.Cascade);
             e.Property(s => s.Name).UseCollation("NOCASE");
             e.HasIndex(s => new { s.CharacterId, s.Name }).IsUnique();
+        });
+        modelBuilder.Entity<CharacterAugmentEntity>(e =>
+        {
+            e.HasOne(a => a.Character)
+                .WithMany()
+                .HasForeignKey(a => a.CharacterId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(a => a.CharacterId);
         });
         modelBuilder.Entity<CharacterInjuryToleranceEntity>(e =>
         {

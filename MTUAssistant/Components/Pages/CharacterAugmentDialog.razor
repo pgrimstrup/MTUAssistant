@@ -1,0 +1,138 @@
+@implements IAsyncDisposable
+@inject AugmentService AugmentStore
+@inject IJSRuntime JS
+
+@* Adds an Augment to a Traveller or NPC, or changes one: a named DM for an attribute, a skill,
+   Initiative or attack rolls. *@
+<dialog @ref="dialog" class="sheet sheet-dialog augment-dialog" aria-labelledby="augment-dialog-heading">
+    <form @onsubmit="Save" @onsubmit:preventDefault>
+        <h2 id="augment-dialog-heading" class="sheet-title">@(Item.Id == 0 ? "Add Augment" : "Edit Augment")</h2>
+        <p class="hint">@Character.Name</p>
+        @if (error is not null) { <p class="error" role="alert">@error</p> }
+        <div class="augment-fields">
+            <label class="wide">Name <input class="form-control" maxlength="120" required placeholder="Augment name" @bind="name" disabled="@busy" /></label>
+            <label>Type <select class="form-select" @bind="type" disabled="@busy">
+                @foreach (var choice in Enum.GetValues<AugmentType>()) { <option value="@choice">@AugmentRules.TypeLabel(choice)</option> }
+            </select></label>
+            <label>DM <input class="form-control" type="number" min="@(-AugmentRules.MaximumDm)" max="@AugmentRules.MaximumDm" step="1" required @bind="dm" disabled="@busy" /></label>
+            @if (type == AugmentType.Attribute)
+            {
+                <label class="wide">Attribute <select class="form-select" @bind="attribute" disabled="@busy">
+                    @for (var i = 0; i < CharacteristicProfile.Labels.Count; i++) { <option value="@CharacteristicProfile.Labels[i]">@CharacteristicProfile.Labels[i] — @AttributeNames[i]</option> }
+                </select></label>
+            }
+            else if (type == AugmentType.Skill)
+            {
+                <label>Skill <select class="form-select" value="@selectedSkill" @onchange="ChangeSkill" disabled="@busy">
+                    <option value="">Select a skill</option>
+                    @foreach (var definition in CharacterSkillCatalogue.All) { <option value="@definition.Name">@definition.Name</option> }
+                    <option value="@Custom">Custom skill</option>
+                </select></label>
+                @if (selectedSkill == Custom) { <label>Custom Skill Name <input class="form-control" maxlength="120" @bind="customSkill" disabled="@busy" /></label> }
+                else
+                {
+                    var specialities = CharacterSkillCatalogue.Find(selectedSkill)?.Specialities ?? [];
+                    <label>Specialty <select class="form-select" @bind="speciality" disabled="@(busy || selectedSkill.Length == 0)">
+                        <option value="">@(specialities.Count > 0 ? "All specialties" : "None")</option>
+                        @foreach (var option in specialities) { <option value="@option">@option</option> }
+                        <option value="@Custom">Custom specialty</option>
+                    </select></label>
+                    @if (speciality == Custom) { <label class="wide">Custom Specialty <input class="form-control" maxlength="120" @bind="customSpeciality" disabled="@busy" /></label> }
+                }
+            }
+            <label class="wide">Exceptions <select class="form-select" @bind="exceptions" disabled="@busy">
+                <option value="@AugmentExceptions.None">None — always effective</option>
+                <option value="@AugmentExceptions.Aiming">Aiming — not on a Ranged Attack with an Aim bonus</option>
+            </select></label>
+        </div>
+        <p class="hint">@TypeHint</p>
+        <div class="actions">
+            <button type="button" class="btn btn-outline-secondary" @onclick="Cancel" disabled="@busy">Cancel</button>
+            <button type="submit" class="btn btn-primary" disabled="@busy">@(Item.Id == 0 ? "Add Augment" : "Save")</button>
+        </div>
+    </form>
+</dialog>
+
+@code {
+    private static readonly string[] AttributeNames = ["Strength", "Dexterity", "Endurance", "Intellect", "Education", "Social standing"];
+
+    [Parameter, EditorRequired] public Character Character { get; set; } = default!;
+    /// <summary>The Augment to change, or a new one (Id 0) to add.</summary>
+    [Parameter, EditorRequired] public Augment Item { get; set; } = default!;
+    [Parameter] public EventCallback OnSaved { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    private const string Custom = "__custom__";
+    private string name = "", attribute = CharacteristicProfile.Labels[0];
+    private string selectedSkill = "", speciality = "", customSkill = "", customSpeciality = "";
+    private AugmentType type;
+    private AugmentExceptions exceptions;
+    private int dm;
+    private ElementReference dialog;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<CharacterAugmentDialog>? reference;
+    private bool busy;
+    private string? error;
+    private string TypeHint => type switch
+    {
+        AugmentType.Attribute => "Added to the attribute's score. Its DM and, for STR, DEX and END, the character's hit points follow.",
+        AugmentType.Skill => "A DM on checks made with the skill, such as attack rolls. With no specialty chosen, it covers every specialty of the skill.",
+        AugmentType.Initiative => "Added to the character's Initiative when an encounter begins.",
+        _ => "Added to every attack roll the character makes.",
+    };
+    protected override void OnInitialized()
+    {
+        name = Item.Name; type = Item.Type; dm = Item.Dm; exceptions = Item.Exceptions;
+        if (Item.Type == AugmentType.Attribute && CharacteristicProfile.Labels.Contains(Item.Target)) attribute = Item.Target;
+        if (Item.Type != AugmentType.Skill || Item.Target.Length == 0) return;
+        var (definition, savedSpeciality) = CharacterSkillCatalogue.Parse(Item.Target);
+        if (definition is null) { selectedSkill = Custom; customSkill = Item.Target; return; }
+        selectedSkill = definition.Name;
+        var match = definition.Specialities.FirstOrDefault(s => s.Equals(savedSpeciality, StringComparison.OrdinalIgnoreCase));
+        speciality = savedSpeciality is null ? "" : match ?? Custom;
+        customSpeciality = match is null ? savedSpeciality ?? "" : "";
+    }
+    private void ChangeSkill(ChangeEventArgs args) { selectedSkill = args.Value?.ToString() ?? ""; speciality = ""; customSpeciality = ""; }
+    private string SkillName()
+    {
+        if (selectedSkill == Custom) return customSkill.Trim();
+        if (CharacterSkillCatalogue.Find(selectedSkill) is null) throw new ArgumentException("Choose the skill this Augment affects.");
+        var chosen = speciality == Custom ? customSpeciality.Trim() : speciality;
+        if (speciality == Custom && chosen.Length == 0) throw new ArgumentException("Enter a custom specialty.");
+        return chosen.Length == 0 ? selectedSkill : $"{selectedSkill} ({chosen})";
+    }
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/EquipmentDialog.js");
+            reference = DotNetObjectReference.Create(this);
+            await module.InvokeVoidAsync("open", dialog, reference);
+        }
+        catch (JSDisconnectedException) { }
+    }
+    [JSInvokable] public async Task Cancel() { if (!busy) await OnClose.InvokeAsync(); }
+    private async Task Save()
+    {
+        if (busy) return;
+        busy = true;
+        try
+        {
+            var target = type switch { AugmentType.Attribute => attribute, AugmentType.Skill => SkillName(), _ => "" };
+            await AugmentStore.SaveAsync(Character.CampaignId, new Augment(Item.Id, Character.Id, name, type, target, dm, exceptions));
+            await OnSaved.InvokeAsync();
+        }
+        catch (ArgumentException ex) { error = ex.Message; }
+        catch (Exception) { error = "Unable to save this Augment."; }
+        finally { busy = false; }
+    }
+    public async ValueTask DisposeAsync()
+    {
+        if (module is not null)
+        {
+            try { await module.InvokeVoidAsync("close", dialog); await module.DisposeAsync(); }
+            catch (JSDisconnectedException) { }
+        }
+        reference?.Dispose();
+    }
+}

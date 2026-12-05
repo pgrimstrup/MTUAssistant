@@ -12,6 +12,7 @@ await FogChecks.RunAsync();
 await PolygonChecks.RunAsync();
 await VisualDistanceChecks.RunAsync();
 await CharacterSheetChecks.RunAsync();
+await AugmentChecks.RunAsync();
 await CoverProtectionChecks.RunAsync();
 await WeaponSkillChecks.RunAsync();
 WeaponAttackChecks.Run();

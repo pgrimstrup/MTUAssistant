@@ -217,7 +217,8 @@ public sealed class AttackResolution
         Modifiers = modifiers;
         mishapSkillDm = string.IsNullOrWhiteSpace(weapon.RequiredSkill)
             ? 0
-            : SkillRules.Dm(actor.Skills ?? [], weapon.RequiredSkill);
+            : SkillRules.Dm(actor.Skills ?? [], weapon.RequiredSkill)
+                + AugmentRules.SkillDm(actor.Augments, weapon.RequiredSkill);
         mishapIntelligenceDm = Encounter.Dm(Encounter.Stat(actor, 3));
         OverallProtection = Math.Max(0, protection);
         ProtectionBreakdown = protectionBreakdown;

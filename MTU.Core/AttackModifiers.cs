@@ -60,9 +60,31 @@ public static class AttackModifierCalculator
                     : SkillRules.Dm(actor.Skills ?? [], required)
             )
         );
+        var aim =
+            melee || state.AutomaticFire ? 0
+            : state.MajorAction == "Ranged Attack" ? state.RangedAimBonus
+            : state.AimBonus;
+        // RULES-ASSUMPTION: an Augment with the Aiming exception gives nothing on a Ranged Attack
+        // that has an Aim bonus, whatever its type; it still counts for a melee attack and for
+        // automatic fire, which gets no Aim bonus. A Skill Augment is a DM on the attack roll, shown
+        // as its own row, and never changes the skill level (so not Dodge or Parry either).
+        var aiming = !melee && aim > 0;
+        var augments = actor.Augments ?? [];
+        static string AugmentRow(Augment augment, bool effective) =>
+            $"Augment: {augment.Name}" + (effective ? "" : " (not while aiming)");
+        foreach (var augment in augments.Where(a => AugmentRules.AppliesToSkill(a, required)))
+        {
+            var effective = AugmentRules.Effective(augment, aiming);
+            rows.Add(new(AugmentRow(augment, effective), effective ? augment.Dm : 0));
+        }
         var health = encounter.Health(actor);
-        var dexterityDm = Encounter.Dm(health.Dexterity);
-        var strengthDm = Encounter.Dm(health.Strength);
+        // An Attribute Augment is already in the scores. One switched off by aiming is taken back
+        // out of the STR and DEX used for this attack.
+        var excepted = aiming
+            ? AugmentRules.AttributeBonus(augments, onlyExcepted: true)
+            : new int[2];
+        var dexterityDm = Encounter.Dm(Math.Max(0, health.Dexterity - excepted[1]));
+        var strengthDm = Encounter.Dm(Math.Max(0, health.Strength - excepted[0]));
         var usesMeleeSkill =
             required is not null
             && (
@@ -75,10 +97,20 @@ public static class AttackModifierCalculator
                     ? new("STR", strengthDm)
                     : new("DEX", dexterityDm)
             );
-        var aim =
-            melee || state.AutomaticFire ? 0
-            : state.MajorAction == "Ranged Attack" ? state.RangedAimBonus
-            : state.AimBonus;
+        if (aiming)
+            foreach (
+                var augment in augments.Where(a =>
+                    a.Type == AugmentType.Attribute
+                    && a.Target is ("STR" or "DEX")
+                    && !AugmentRules.Effective(a, aiming)
+                )
+            )
+                rows.Add(new(AugmentRow(augment, false), 0));
+        foreach (var augment in augments.Where(a => a.Type == AugmentType.Combat))
+        {
+            var effective = AugmentRules.Effective(augment, aiming);
+            rows.Add(new(AugmentRow(augment, effective), effective ? augment.Dm : 0));
+        }
         if (aim > 0)
         {
             var carriesAim =

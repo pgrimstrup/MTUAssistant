@@ -44,7 +44,7 @@
                         <td class="nowrap">@actor.Race<span class="secondary">@item.Gender</span></td>
                         <td class="nowrap">@(item.Age?.ToString() ?? "—")</td>
                         <td class="quirks">@item.Quirks1<span class="secondary">@item.Quirks2</span></td>
-                        <td class="upp nowrap">@actor.Upp</td><td class="nowrap">@item.SkillLevel</td>
+                        <td class="upp nowrap" title="@(actor.EffectiveUpp != actor.Upp ? $"With Augments. Stored UPP: {actor.Upp}" : null)">@actor.EffectiveUpp</td><td class="nowrap">@item.SkillLevel</td>
                         <td class="summary">@string.Join(", ", (actor.Skills ?? []).Select(s => $"{s.Name} {s.Level}"))</td>
                         <td class="summary">@string.Join(", ", (actor.Equipment ?? []).Select(e => e.Summary))</td>
                         <td class="row-actions"><button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => Edit(item)" disabled="@busy">Edit</button> <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => ConfirmDelete(item)" disabled="@busy">Delete</button></td>
