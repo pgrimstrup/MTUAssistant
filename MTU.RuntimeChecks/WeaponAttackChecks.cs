@@ -300,7 +300,7 @@ public static class WeaponAttackChecks
                 && !strongModifiers.Rows.Any(r => r.Name == "DEX"),
             "Melee skill uses and names STR when its DM is higher"
         );
-        var unarmed = strongEncounter.BeginAttack(1, strongRoster, null, null, 0);
+        var unarmed = strongEncounter.BeginAttack(1, strongRoster, null, null);
         Check(
             unarmed.Weapon is { Name: "Unarmed", Damage: "1D", RequiredSkill: "Melee (Unarmed)" }
                 && unarmed.StrengthDamageDm == 2,
@@ -335,7 +335,7 @@ public static class WeaponAttackChecks
         );
         strongEncounter.SetHp(1, 15, strongRoster);
         Check(
-            strongEncounter.BeginAttack(1, strongRoster, null, null, 0).StrengthDamageDm == 0,
+            strongEncounter.BeginAttack(1, strongRoster, null, null).StrengthDamageDm == 0,
             "Melee damage uses current reduced STR rather than original STR"
         );
         var nimble = actor with { Upp = "4C7777" };
@@ -345,8 +345,7 @@ public static class WeaponAttackChecks
             1,
             nimbleRoster,
             new CombatLoadout([rifle]),
-            null,
-            0
+            null
         );
         Check(
             nimbleAttack.Weapon.RequiredSkill == "Melee (Unarmed)"
@@ -372,8 +371,7 @@ public static class WeaponAttackChecks
             1,
             [thrower, target],
             new CombatLoadout([grenade]),
-            null,
-            0
+            null
         );
         Check(
             thrown.Modifiers.Rows.Any(r => r.Name == "Athletics (Dexterity)" && r.Dm == 3)

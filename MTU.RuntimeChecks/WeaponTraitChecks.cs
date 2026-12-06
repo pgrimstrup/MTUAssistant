@@ -244,8 +244,7 @@ public static class WeaponTraitChecks
         AttackResolution Shot(string traits, int roll)
         {
             var roster = new[] { average, target };
-            var attack = Begun(average, "Ranged Attack")
-                .BeginAttack(1, roster, Gun(traits), null, 0);
+            var attack = Begun(average, "Ranged Attack").BeginAttack(1, roster, Gun(traits), null);
             attack.SetAttackRoll(roll, _ => 6);
             return attack;
         }

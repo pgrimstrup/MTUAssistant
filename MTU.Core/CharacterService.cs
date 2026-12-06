@@ -10,7 +10,6 @@ public sealed record Character(
     string Name,
     string Race,
     string Upp,
-    int NaturalDr,
     byte[]? TokenImage = null,
     IReadOnlyList<CharacterSkill>? Skills = null,
     bool Inactive = false,
@@ -72,7 +71,6 @@ public sealed class CharacterService(CampaignDatabases files, CoreDataDbContext 
                 t.Name,
                 t.Race,
                 t.Upp,
-                t.NaturalDr,
                 t.TokenImage,
                 null,
                 t.Inactive,
@@ -271,8 +269,6 @@ public sealed class CharacterService(CampaignDatabases files, CoreDataDbContext 
             throw new ArgumentException("Enter a Traveller name of up to 120 characters.");
         if (player.Length > 120 || race.Length > 120 || upp.Length > 40)
             throw new ArgumentException("One of the text fields is too long.");
-        if (character.NaturalDr < 0)
-            throw new ArgumentException("Natural DR must be zero or greater.");
         if (character.Birthday is < 1 or > CharacterAge.DaysInYear)
             throw new ArgumentException("Birthday must be a day of the year from 1 to 365.");
         if (
@@ -297,7 +293,6 @@ public sealed class CharacterService(CampaignDatabases files, CoreDataDbContext 
         entity.Race = race;
         entity.Upp = upp;
         entity.Birthday = character.Birthday;
-        entity.NaturalDr = character.NaturalDr;
         await InjuryToleranceStore.ReplaceAsync(db, entity, character.InjuryTolerances);
         entity.Speed = character.Speed;
         entity.VisualDistance = character.VisualDistance;

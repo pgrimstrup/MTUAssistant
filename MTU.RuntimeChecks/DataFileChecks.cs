@@ -78,10 +78,10 @@ public static class DataFileChecks
         // Each file has its own ID range, so a row's ID names one row in every campaign.
         var characters = data.Get<CharacterService>();
         var inSecond = await characters.SaveAsync(
-            new Character(0, second.Id, "", "Second", "", "777777", 0)
+            new Character(0, second.Id, "", "Second", "", "777777")
         );
         var inReplaced = await characters.SaveAsync(
-            new Character(0, replaced.Id, "", "Replaced", "", "777777", 0)
+            new Character(0, replaced.Id, "", "Replaced", "", "777777")
         );
         Check(
             inSecond == second.Id * CampaignDatabases.IdRange + 1
@@ -234,7 +234,7 @@ public static class DataFileChecks
                 using var scope = provider.CreateScope();
                 await scope
                     .ServiceProvider.GetRequiredService<CharacterService>()
-                    .SaveAsync(new Character(0, campaignId, "", "Reader", "", "777777", 0));
+                    .SaveAsync(new Character(0, campaignId, "", "Reader", "", "777777"));
             }
             SqliteConnection.ClearAllPools();
             Check(

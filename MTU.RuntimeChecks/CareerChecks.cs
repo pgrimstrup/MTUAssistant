@@ -308,13 +308,11 @@ public static class CareerChecks
             var npcs = data.Get<NpcService>();
             var careers = data.Get<CareerService>();
             var id = await characters.SaveAsync(
-                new Character(0, 1, "", "Veteran", "", "777777", 0, Birthday: 120)
+                new Character(0, 1, "", "Veteran", "", "777777", Birthday: 120)
             );
-            var otherId = await characters.SaveAsync(
-                new Character(0, 2, "", "Outsider", "", "", 0)
-            );
+            var otherId = await characters.SaveAsync(new Character(0, 2, "", "Outsider", "", ""));
             var npcId = await npcs.SaveAsync(
-                new Npc(new Character(0, 1, "", "Contact", "Human", "", 0, Birthday: 200))
+                new Npc(new Character(0, 1, "", "Contact", "Human", "", Birthday: 200))
             );
             Check(
                 (await characters.ListAsync(1)).Single() is { Birthday: 120, Career.Count: 0 }
@@ -326,14 +324,14 @@ public static class CareerChecks
                 await Rejects(
                     () =>
                         characters.SaveAsync(
-                            new Character(0, 1, "", "Bad", "", "", 0, Birthday: birthday)
+                            new Character(0, 1, "", "Bad", "", "", Birthday: birthday)
                         ),
                     "Invalid Traveller birthday accepted"
                 );
                 await Rejects(
                     () =>
                         npcs.SaveAsync(
-                            new Npc(new Character(0, 1, "", "Bad", "", "", 0, Birthday: birthday))
+                            new Npc(new Character(0, 1, "", "Bad", "", "", Birthday: birthday))
                         ),
                     "Invalid NPC birthday accepted"
                 );

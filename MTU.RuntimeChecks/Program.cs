@@ -1629,7 +1629,6 @@ var brokerExample = new Character(
     "Broker",
     "",
     "7777A7",
-    0,
     Skills: [new CharacterSkill(0, 0, "Broker", 1), new CharacterSkill(0, 0, "Streetwise", 0)]
 );
 Check(
@@ -2090,7 +2089,7 @@ Check(
     }
     catch (ArgumentException) { }
     var optionsTravellers = rangeData.Get<CharacterService>();
-    await optionsTravellers.SaveAsync(new Character(0, 1, "", "Options Other", "", "777777", 0));
+    await optionsTravellers.SaveAsync(new Character(0, 1, "", "Options Other", "", "777777"));
     var optionsOther = (await optionsTravellers.ListAsync(1)).Single(t =>
         t.Name == "Options Other"
     );
@@ -2219,7 +2218,7 @@ Check(
     );
     await npcStore.SaveAsync(
         new Npc(
-            new Character(0, 1, "", " Zana ", " Human ", "", 0, TokenImage: npcToken),
+            new Character(0, 1, "", " Zana ", " Human ", "", TokenImage: npcToken),
             " Broker ",
             " Female ",
             " Always smiling ",
@@ -2359,7 +2358,7 @@ Check(
         "Deleting NPC cascades skills and equipment assignments while preserving catalogue"
     );
     await npcStore.SaveAsync(
-        new Npc(new Character(0, npcOtherCampaign.Id, "", "Other patron", "", "777777", 0))
+        new Npc(new Character(0, npcOtherCampaign.Id, "", "Other patron", "", "777777"))
     );
     await npcCampaigns.DeleteAsync(npcOtherCampaign.Id);
     Check(
@@ -2574,7 +2573,7 @@ Check(
     var characterService = importData.Get<CharacterService>();
     var secondCampaign = (await campaignService.ListAsync()).Single(c => c.Id != firstCampaign.Id);
     await characterService.SaveAsync(
-        new Character(0, firstCampaign.Id, "Player", "Kira", "Human", "a98765", 4)
+        new Character(0, firstCampaign.Id, "Player", "Kira", "Human", "a98765")
     );
     var careerService = importData.Get<CareerService>();
     // Each term has a successful Advancement Check, so the rank equals the number of terms.
@@ -2592,14 +2591,7 @@ Check(
     var character = (await characterService.ListAsync(firstCampaign.Id)).Single();
     Check(
         character
-            is {
-                PlayerName: "Player",
-                Name: "Kira",
-                Race: "Human",
-                Upp: "A98765",
-                Birthday: 1,
-                NaturalDr: 4
-            }
+            is { PlayerName: "Player", Name: "Kira", Race: "Human", Upp: "A98765", Birthday: 1 }
             && CareerRules.Summary(character.Career) == "Navy 2, Scout 1"
             && CareerRules.HighestRank(character.Career, "Navy") == 2
             && CareerRules.HighestRank(character.Career, "Scout") == 1,
@@ -2622,10 +2614,10 @@ Check(
         "SOC DM boundaries and incomplete UPP"
     );
     await characterService.SaveAsync(
-        new Character(0, firstCampaign.Id, "", "Second", "", "12345C", 0)
+        new Character(0, firstCampaign.Id, "", "Second", "", "12345C")
     );
     await characterService.SaveAsync(
-        new Character(0, secondCampaign.Id, "", "Other", "", "12345F", 0)
+        new Character(0, secondCampaign.Id, "", "Other", "", "12345F")
     );
     await Serve(firstCampaign.Id, "Second", "Scout", 4);
     await Serve(secondCampaign.Id, "Other", "Navy", 9);
@@ -2825,7 +2817,7 @@ Check(
         (await characterService.ListSkillsAsync(firstCampaign.Id, character.Id)).Count == 1,
         "Skill removal"
     );
-    await characterService.SaveAsync(character with { Name = "Kira Updated", NaturalDr = 5 });
+    await characterService.SaveAsync(character with { Name = "Kira Updated", Birthday = 5 });
     await using (var reopened = importData.NewScope())
         Check(
             (
@@ -2833,7 +2825,7 @@ Check(
                     .ServiceProvider.GetRequiredService<CharacterService>()
                     .ListAsync(firstCampaign.Id)
             ).Single()
-                is { Name: "Kira Updated", NaturalDr: 5 },
+                is { Name: "Kira Updated", Birthday: 5 },
             "Traveller edits persist"
         );
     var pngToken = Convert.FromBase64String(
@@ -2886,7 +2878,7 @@ Check(
         throw new Exception("Cross-campaign edit allowed");
     }
     catch (InvalidOperationException) { }
-    await characterService.SaveAsync(new Character(0, secondCampaign.Id, "P", "Other", "", "", 0));
+    await characterService.SaveAsync(new Character(0, secondCampaign.Id, "P", "Other", "", ""));
     var otherTraveller = (await characterService.ListAsync(secondCampaign.Id)).Single();
     var equipmentStore = importData.Get<EquipmentService>();
     var armour = await equipmentStore.SaveAsync(

@@ -70,7 +70,7 @@
         catch (Exception) { error = "Unable to refresh the Traveller list."; }
     }
     // The dialog saves the Traveller, its skills and its equipment itself; the page only reloads the list.
-    private void Add() { if (campaign is { } current) Edit(new Character(0, current.Id, "", "", "", "", 0)); }
+    private void Add() { if (campaign is { } current) Edit(new Character(0, current.Id, "", "", "", "")); }
     private void Edit(Character item) { editing = item; pendingDelete = null; error = null; }
     private async Task Saved() { editing = null; await RefreshSkills(); }
     private void ConfirmDelete(Character item) { pendingDelete = item; editing = null; error = null; }

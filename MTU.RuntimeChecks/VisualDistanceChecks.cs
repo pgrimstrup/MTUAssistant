@@ -152,7 +152,7 @@ public static class VisualDistanceChecks
             // A Traveller's own Visual Distance.
             var characters = data.Get<CharacterService>();
             var id = await characters.SaveAsync(
-                new Character(0, 1, "Player", "Scout", "", "777777", 0)
+                new Character(0, 1, "Player", "Scout", "", "777777")
             );
             async Task<Character> Scout() =>
                 (await characters.ListAsync(1)).Single(c => c.Id == id);

@@ -8,10 +8,10 @@
     else
     {
         <div class="augments-list"><table class="table augments-table" aria-label="Character augments">
-            <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Applies to</th><th scope="col">DM</th><th scope="col">Exceptions</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+            <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Applies to</th><th scope="col">DM / Protection</th><th scope="col">Exceptions</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
             <tbody>@foreach (var augment in augments)
             {
-                <tr @key="augment.Id"><th scope="row">@augment.Name</th><td>@AugmentRules.TypeLabel(augment.Type)</td><td>@AugmentRules.AppliesTo(augment)</td><td>@augment.Dm.ToString("+0;-0;+0")</td><td>@AugmentRules.ExceptionsLabel(augment.Exceptions)</td>
+                <tr @key="augment.Id"><th scope="row">@augment.Name</th><td>@AugmentRules.TypeLabel(augment.Type)</td><td>@AugmentRules.AppliesTo(augment)</td><td>@(augment.Type == AugmentType.Protection ? $"DR +{augment.Dm}" : augment.Dm.ToString("+0;-0;+0"))</td><td>@(augment.Type == AugmentType.Protection ? "—" : AugmentRules.ExceptionsLabel(augment.Exceptions))</td>
                     <td class="row-actions"><button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => editing = augment" disabled="@busy">Edit</button> <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => Remove(augment)" disabled="@busy">Remove</button></td>
                 </tr>
             }</tbody>

@@ -1,10 +1,86 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using MTU.Core;
+using MTU.Core.Data;
 
 /// <summary>Augments: their rules, their effect on attack rolls, Initiative and Tactics, and the
 /// service that stores them and moves saved health with an Attribute Augment.</summary>
 public static class AugmentChecks
 {
+    /// <summary>Natural DR becomes a Protection Augment of the same value when a campaign file is
+    /// migrated, and comes back on rollback. The old rows are inserted by SQL so later columns
+    /// don't break this.</summary>
+    private static void NaturalDrMigration(string path)
+    {
+        static void Check(bool value, string message)
+        {
+            if (!value)
+                throw new Exception(message);
+        }
+        long Scalar(string sql)
+        {
+            SqliteConnection.ClearAllPools();
+            using var connection = new SqliteConnection($"Data Source={path};Pooling=False");
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = sql;
+            return Convert.ToInt64(command.ExecuteScalar());
+        }
+        const string column =
+            "SELECT COUNT(*) FROM pragma_table_info('Characters') WHERE name = 'NaturalDr'";
+        const string before = "20261206030000_CharacterAugments";
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using (var db = new CampaignDbContext(CampaignDbContext.Options(path)))
+        using (db.Write())
+        {
+            db.GetService<IMigrator>().Migrate(before);
+            db.Database.ExecuteSqlRaw("PRAGMA journal_mode = DELETE;");
+        }
+        Check(Scalar(column) == 1, "The older schema has Natural DR on the character");
+        Scalar(
+            """
+            INSERT INTO Campaigns (Id, Name, Day, Year, IsActive) VALUES (1, 'Old', 1, 1105, 1);
+            INSERT INTO Characters (Id, Description, IsNpc, CampaignId, PlayerName, Name, Race,
+                Upp, NaturalDr, VisualDistance, Inactive)
+            VALUES (1, '', 0, 1, '', 'Tough', '', '777777', 3, 0, 0),
+                   (2, '', 1, 1, '', 'Soft', '', '777777', 0, 0, 0);
+            INSERT INTO CharacterAugments (CharacterId, Name, Type, Target, Dm, Exceptions)
+            VALUES (1, 'Graft', 0, 'STR', 2, 0);
+            SELECT 0;
+            """
+        );
+        using (var db = new CampaignDbContext(CampaignDbContext.Options(path)))
+        using (db.Write())
+            db.GetService<IMigrator>().Migrate();
+        Check(
+            Scalar(column) == 0
+                && Scalar("SELECT COUNT(*) FROM Characters WHERE Name IN ('Tough', 'Soft')") == 2,
+            "The Natural DR column is dropped and the characters are kept"
+        );
+        Check(
+            Scalar(
+                "SELECT COUNT(*) FROM CharacterAugments WHERE CharacterId = 1 AND Name = 'Natural DR' AND Type = 4 AND Target = '' AND Dm = 3 AND Exceptions = 0"
+            ) == 1
+                && Scalar("SELECT COUNT(*) FROM CharacterAugments") == 2,
+            "A Natural DR above 0 becomes a Protection Augment of the same value, and 0 becomes nothing"
+        );
+        Scalar(
+            "INSERT INTO CharacterAugments (CharacterId, Name, Type, Target, Dm, Exceptions) VALUES (1, 'Scales', 4, '', 2, 0); SELECT 0;"
+        );
+        using (var db = new CampaignDbContext(CampaignDbContext.Options(path)))
+        using (db.Write())
+            db.GetService<IMigrator>().Migrate(before);
+        Check(
+            Scalar("SELECT NaturalDr FROM Characters WHERE Id = 1") == 5
+                && Scalar("SELECT NaturalDr FROM Characters WHERE Id = 2") == 0
+                && Scalar("SELECT COUNT(*) FROM CharacterAugments WHERE Type = 4") == 0
+                && Scalar("SELECT COUNT(*) FROM CharacterAugments WHERE Name = 'Graft'") == 1,
+            "Rolling back turns the Protection Augments into Natural DR and keeps the other Augments"
+        );
+    }
+
     public static async Task RunAsync()
     {
         static void Check(bool value, string message)
@@ -266,6 +342,69 @@ public static class AugmentChecks
             "A combatant with no Augments gets no Augment rows"
         );
 
+        // Protection: armour that stacks with worn armour and other Protection Augments.
+        Check(
+            AugmentRules.Validate(
+                new Augment(
+                    0,
+                    1,
+                    "Subdermal armour",
+                    AugmentType.Protection,
+                    "STR",
+                    2,
+                    AugmentExceptions.Aiming
+                )
+            )
+                is { Target: "", Dm: 2, Exceptions: AugmentExceptions.None },
+            "A Protection Augment has no target and no exception"
+        );
+        RejectRule(
+            new Augment(0, 1, "Thin skin", AugmentType.Protection, "", -1),
+            "Protection cannot be negative"
+        );
+        Check(
+            AugmentRules.TypeLabel(AugmentType.Protection) == "Protection"
+                && AugmentRules.AppliesTo(new Augment(0, 1, "Hide", AugmentType.Protection, "", 1))
+                    == "Armour",
+            "A Protection Augment is labelled as armour"
+        );
+        var vest = new CharacterEquipmentDetails
+        {
+            Equipped = true,
+            Equipment = new()
+            {
+                Kind = EquipmentKind.Armour,
+                Name = "Vest",
+                Protection = 4,
+            },
+        };
+        var armoured = target with
+        {
+            Augments =
+            [
+                new(0, 2, "Subdermal armour", AugmentType.Protection, "", 2),
+                new(0, 2, "Scales", AugmentType.Protection, "", 3),
+                new(0, 2, "Nothing", AugmentType.Protection, "", 0),
+                new(0, 2, "Combat drug", AugmentType.Combat, "", 2),
+            ],
+        };
+        var shielded = encounter.BeginAttack(
+            1,
+            [actor, armoured],
+            loadout,
+            new CombatLoadout([vest])
+        );
+        Check(
+            shielded.OverallProtection == 9
+                && shielded.ProtectionBreakdown == "DR +4, DR +2 Subdermal armour, DR +3 Scales",
+            "Protection Augments stack with worn armour and each other, each listed by name"
+        );
+        Check(
+            encounter.BeginAttack(1, [actor, armoured], loadout, null).OverallProtection == 5
+                && encounter.BeginAttack(1, roster, loadout, null).OverallProtection == 0,
+            "Protection Augments protect without armour, and a target without them has none"
+        );
+
         // Initiative and Tactics for the GM's side.
         var officer = new SceneCombatant(
             3,
@@ -315,7 +454,7 @@ public static class AugmentChecks
         var augments = data.Get<AugmentService>();
         var scenes = data.Get<SceneService>();
         var scout = await characters.SaveAsync(
-            new Character(0, 1, "Player", "Scout", "", "777777", 0)
+            new Character(0, 1, "Player", "Scout", "", "777777")
         );
         var graft = await augments.SaveAsync(
             1,
@@ -512,7 +651,7 @@ public static class AugmentChecks
             "Trading and Steward DMs add the Skill Augments for their own skill, without counting as training"
         );
         var agent = await data.Get<NpcService>()
-            .SaveAsync(new Npc(new Character(0, 1, "", "Agent", "", "888888", 0)));
+            .SaveAsync(new Npc(new Character(0, 1, "", "Agent", "", "888888")));
         await augments.SaveAsync(1, Attribute("Graft", "DEX", -2) with { CharacterId = agent });
         Check(
             (await data.Get<NpcService>().ListAsync(1)).Single().Character
@@ -524,8 +663,9 @@ public static class AugmentChecks
             !await data.Campaign(1).CharacterAugments.AnyAsync(a => a.CharacterId == scout),
             "Augments are deleted with their character"
         );
+        NaturalDrMigration(Path.Combine(data.DataDirectory, "elsewhere", "natural-dr.dat"));
         Console.WriteLine(
-            "Augment rules, attack, Initiative and Tactics DMs, storage, campaign isolation and saved health passed."
+            "Augment rules, attack, Initiative and Tactics DMs, Protection, the Natural DR migration, storage, campaign isolation and saved health passed."
         );
     }
 }

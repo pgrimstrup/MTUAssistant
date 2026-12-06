@@ -3,6 +3,23 @@ using MTU.Core;
 
 public static class AttackResolutionChecks
 {
+    // The roster with 3 points of Protection Augment on everyone but the attacker (ID 1), which
+    // is what a target's Natural DR of 3 used to be.
+    private static SceneCombatant[] NaturalDr3(IEnumerable<SceneCombatant> roster) =>
+        roster
+            .Select(e =>
+                e.Id == 1
+                    ? e
+                    : e with
+                    {
+                        Augments =
+                        [
+                            new(0, e.CharacterId, "Natural", AugmentType.Protection, "", 3),
+                        ],
+                    }
+            )
+            .ToArray();
+
     public static void Run()
     {
         static void Check(bool value, string message)
@@ -119,7 +136,7 @@ public static class AttackResolutionChecks
             return e;
         }
         var encounter = Fresh();
-        var attack = encounter.BeginAttack(1, roster, loadout, armour, 3);
+        var attack = encounter.BeginAttack(1, NaturalDr3(roster), loadout, armour);
         Check(
             !attack.NpcMode && attack.AttackRoll is null && !attack.Ready,
             "Player attack awaits rolls"
@@ -203,7 +220,7 @@ public static class AttackResolutionChecks
         restored.ResetActions(1, roster);
         Check(restored.ActionFor(1).AttackOutcome is null, "Reset clears prior attack result");
         var npcEncounter = Fresh();
-        var npc = npcEncounter.BeginAttack(1, roster, loadout, armour, 3);
+        var npc = npcEncounter.BeginAttack(1, NaturalDr3(roster), loadout, armour);
         var rolls = 0;
         npc.SetMode(
             true,
@@ -243,7 +260,7 @@ public static class AttackResolutionChecks
             "Miss resolves without damage or hit flag"
         );
         var meleeEncounter = Fresh("Melee Attack", false);
-        var melee = meleeEncounter.BeginAttack(1, roster, loadout, armour, 3);
+        var melee = meleeEncounter.BeginAttack(1, NaturalDr3(roster), loadout, armour);
         Check(
             melee.Weapon.Name == "Sword"
                 && melee.OverallProtection == 9
@@ -279,7 +296,7 @@ public static class AttackResolutionChecks
             "Unknown NPC damage can be entered manually"
         );
         var autoPlayerEncounter = Fresh();
-        var autoPlayer = autoPlayerEncounter.BeginAttack(1, roster, loadout, armour, 3);
+        var autoPlayer = autoPlayerEncounter.BeginAttack(1, NaturalDr3(roster), loadout, armour);
         autoPlayer.AutoRoll(_ => 6);
         Check(
             !autoPlayer.NpcMode
@@ -317,7 +334,7 @@ public static class AttackResolutionChecks
             "Hit summary splits Attack Result and Damage Result in GM and Cast payload"
         );
         var colourEncounter = Fresh(hiding: false);
-        var colourAttack = colourEncounter.BeginAttack(1, roster, loadout, null, 0);
+        var colourAttack = colourEncounter.BeginAttack(1, roster, loadout, null);
         Check(
             colourAttack.TargetOriginalHp == 21
                 && colourAttack.TargetRemainingHp == 21
@@ -353,7 +370,7 @@ public static class AttackResolutionChecks
         colourAttack.SetAttackRoll(2);
         Check(colourAttack.CalculatedInjuryColour == "LimeGreen", "Miss is LimeGreen");
         colourEncounter.SetHp(2, 5, roster);
-        var wounded = colourEncounter.BeginAttack(1, roster, loadout, null, 0);
+        var wounded = colourEncounter.BeginAttack(1, roster, loadout, null);
         wounded.SetAttackRoll(7);
         wounded.SetDamageRoll(6);
         Check(
@@ -519,7 +536,12 @@ public static class AttackResolutionChecks
         var laserLoadout = new CombatLoadout([new() { Equipped = true, Equipment = laser }]);
         var specialEncounter = Fresh();
         specialCoat.ProtectionL = 0;
-        var specialAttack = specialEncounter.BeginAttack(1, roster, laserLoadout, specialArmour, 3);
+        var specialAttack = specialEncounter.BeginAttack(
+            1,
+            NaturalDr3(roster),
+            laserLoadout,
+            specialArmour
+        );
         specialCoat.ProtectionL = null;
         Check(
             specialAttack.ProtectionBreakdown
@@ -540,7 +562,7 @@ public static class AttackResolutionChecks
         );
         Check(
             Fresh("Melee Attack")
-                .BeginAttack(1, roster, loadout, specialArmour, 3)
+                .BeginAttack(1, NaturalDr3(roster), loadout, specialArmour)
                 .OverallProtection == 24,
             "Melee attack resolution uses Kinetic protection with the same Natural DR and cover additions"
         );
@@ -554,7 +576,7 @@ public static class AttackResolutionChecks
             "Natural 2 is a simple miss at DM +6 and a mishap below +6"
         );
         var mishapEncounter = Fresh();
-        var mishapAttack = mishapEncounter.BeginAttack(1, roster, loadout, armour, 3);
+        var mishapAttack = mishapEncounter.BeginAttack(1, NaturalDr3(roster), loadout, armour);
         mishapAttack.SetAttackRoll(2, _ => 3);
         Check(
             mishapAttack.Mishap is { Roll: 6, SkillDm: 2, IntelligenceDm: 0, Total: 8 }
@@ -597,13 +619,13 @@ public static class AttackResolutionChecks
         );
         quickEncounter.ChooseAction(1, "Ranged Attack", quickRoster, 2);
         quickEncounter.SetTarget(1, 2, quickRoster);
-        var quickAttack = quickEncounter.BeginAttack(1, quickRoster, loadout, null, 0);
+        var quickAttack = quickEncounter.BeginAttack(1, quickRoster, loadout, null);
         quickAttack.SetAttackRoll(2, _ => 3);
         Check(
             quickAttack.Mishap is { SkillDm: 2, IntelligenceDm: 2, Total: 10 },
             "Mishap uses INT and the selected weapon skill, not DEX or the highest unrelated skill"
         );
-        var meleeMishap = Fresh("Melee Attack").BeginAttack(1, roster, loadout, armour, 3);
+        var meleeMishap = Fresh("Melee Attack").BeginAttack(1, NaturalDr3(roster), loadout, armour);
         meleeMishap.SetAttackRoll(2, _ => 3);
         Check(
             meleeMishap.Mishap!.SkillDm == 2,
@@ -653,7 +675,7 @@ public static class AttackResolutionChecks
         );
         expertEncounter.ChooseAction(1, "Ranged Attack", expertRoster, 2);
         expertEncounter.SetTarget(1, 2, expertRoster);
-        var expertAttack = expertEncounter.BeginAttack(1, expertRoster, loadout, null, 0);
+        var expertAttack = expertEncounter.BeginAttack(1, expertRoster, loadout, null);
         var expertDice = 0;
         expertAttack.AutoRoll(_ =>
         {

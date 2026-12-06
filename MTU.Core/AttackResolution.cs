@@ -351,7 +351,6 @@ public sealed partial class Encounter
         IReadOnlyList<SceneCombatant> entries,
         CombatLoadout? loadout,
         CombatLoadout? targetLoadout,
-        int naturalDr,
         IReadOnlyList<InjuryTolerance>? injuryTolerances = null,
         int targetIndex = 0
     )
@@ -394,8 +393,10 @@ public sealed partial class Encounter
                 state.MajorAction == "Melee Attack"
             ) ?? []
         ).ToList();
-        if (naturalDr > 0)
-            protectionParts.Add(new(naturalDr, "Natural"));
+        // RULES-ASSUMPTION: a Protection Augment is armour like any other layer: it adds to
+        // Overall Protection against every kind of attack, before AP is taken off.
+        foreach (var augment in AugmentRules.Protection(target.Augments))
+            protectionParts.Add(new(augment.Dm, augment.Name));
         var selectedCover =
             state.TargetReaction == "Dive for Cover"
                 ? state.TargetReactionCover

@@ -30,7 +30,6 @@
                         <label title="Day of the year, 1 to 365"><span class="sheet-label">Birthday (day)</span><input class="sheet-input" type="number" min="1" max="@CharacterAge.DaysInYear" step="1" @bind="birthday" disabled="@busy" /></label>
                         <label><span class="sheet-label">Speed (m)</span><input class="sheet-input" type="number" min="0" step="1" @bind="speed" disabled="@busy" /></label>
                         <label title="How far this Traveller can see by their own light, in metres, when fog is cleared by line of sight. The higher of this and the map's Ambient Light is used. 0 leaves it to the map."><span class="sheet-label">Light (m)</span><input class="sheet-input" type="number" min="0" max="@LineOfSight.MaxVisualDistance" step="1" @bind="visualDistance" disabled="@busy" /></label>
-                        <label><span class="sheet-label">Natural DR</span><input class="sheet-input" type="number" min="0" @bind="naturalDr" disabled="@busy" /></label>
                         <div><span class="sheet-label">Status</span><label class="sheet-toggle" title="An inactive Traveller stays on file but is not added to scenes"><input type="checkbox" @bind="inactive" disabled="@busy" /> Inactive</label></div>
                     </div>
                     <label class="description"><span class="sheet-label">Description</span><textarea class="sheet-input" rows="3" placeholder="Appearance, manner, background" @bind="description" disabled="@busy"></textarea></label>
@@ -91,7 +90,7 @@
     // The UPP is stored as text. The scores are edited apart and joined on save; digits after SOC (such as PSI) are kept.
     private int?[] scores = [], savedScores = [];
     private string extraDigits = "";
-    private int naturalDr, birthday = 1, speed = 6, visualDistance, tokenInputKey;
+    private int birthday = 1, speed = 6, visualDistance, tokenInputKey;
     private IReadOnlyList<InjuryTolerance> injuryTolerances = [];
     private byte[]? tokenImage;
     private bool inactive, busy, disposed;
@@ -104,7 +103,7 @@
     {
         current = Item;
         playerName = Item.PlayerName; travellerName = Item.Name; race = Item.Race;
-        naturalDr = Item.NaturalDr; birthday = Item.Birthday; speed = Item.Speed; visualDistance = Item.VisualDistance;
+        birthday = Item.Birthday; speed = Item.Speed; visualDistance = Item.VisualDistance;
         injuryTolerances = Item.InjuryTolerances ?? []; description = Item.Description; tokenImage = Item.TokenImage; inactive = Item.Inactive;
         (scores, extraDigits) = CharacteristicProfile.Split(Item.Upp);
         savedScores = [.. scores];
@@ -182,7 +181,7 @@
         {
             var isNew = current.Id == 0;
             var saved = current with { PlayerName = playerName, Name = travellerName, Race = race, Upp = Upp(),
-                NaturalDr = naturalDr, Birthday = birthday, Speed = speed, VisualDistance = visualDistance,
+                Birthday = birthday, Speed = speed, VisualDistance = visualDistance,
                 InjuryTolerances = injuryTolerances, TokenImage = tokenImage, Inactive = inactive, Description = description };
             var id = await CharacterStore.SaveAsync(saved);
             error = null;

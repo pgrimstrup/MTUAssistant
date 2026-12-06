@@ -93,7 +93,7 @@ public static class CombatStatusChecks
         }
         var dead = Fresh();
         dead.SetHp(2, 0, roster);
-        var attack = dead.BeginAttack(1, roster, loadout, null, 0);
+        var attack = dead.BeginAttack(1, roster, loadout, null);
         attack.SetAttackRoll(12);
         attack.SetDamageRoll(12);
         dead.ApplyAttack(attack, roster);

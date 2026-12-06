@@ -206,14 +206,14 @@ public static class DataFileTransferChecks
     {
         await using var source = await TestData.CreateAsync("Alpha");
         var sourceCharacters = source.Get<CharacterService>();
-        await sourceCharacters.SaveAsync(new Character(0, 1, "", "Newcomer", "", "777777", 0));
+        await sourceCharacters.SaveAsync(new Character(0, 1, "", "Newcomer", "", "777777"));
         var alpha = await DownloadAsync(source, DataFileKind.Campaign, 1);
 
         await using var data = await TestData.CreateAsync("Home");
         var transfer = data.Get<DataFileTransfer>();
         var files = data.Files;
         var characters = data.Get<CharacterService>();
-        await characters.SaveAsync(new Character(0, 1, "", "Resident", "", "777777", 0));
+        await characters.SaveAsync(new Character(0, 1, "", "Resident", "", "777777"));
 
         // A campaign with a new name is added beside the others.
         var staged = await transfer.StageAsync(new MemoryStream(alpha));
@@ -244,13 +244,13 @@ public static class DataFileTransferChecks
         Check(
             (await characters.ListAsync(2)).Single() is { Name: "Newcomer", CampaignId: 2 }
                 && (await characters.ListAsync(1)).Single().Name == "Resident"
-                && await characters.SaveAsync(new Character(0, 2, "", "Later", "", "777777", 0))
+                && await characters.SaveAsync(new Character(0, 2, "", "Later", "", "777777"))
                     == 2 * CampaignDatabases.IdRange + 1,
             "An added campaign keeps its rows under its new ID and numbers new rows from its own range"
         );
 
         // A campaign with the name of one that is here replaces it, keeping its ID and active flag.
-        await sourceCharacters.SaveAsync(new Character(0, 1, "", "Second", "", "777777", 0));
+        await sourceCharacters.SaveAsync(new Character(0, 1, "", "Second", "", "777777"));
         alpha = await DownloadAsync(source, DataFileKind.Campaign, 1);
         files.Activate(2);
         staged = await transfer.StageAsync(new MemoryStream(alpha));
@@ -277,7 +277,7 @@ public static class DataFileTransferChecks
         await using var other = await TestData.CreateAsync("Gamma");
         await other
             .Get<CharacterService>()
-            .SaveAsync(new Character(0, 1, "", "Stranger", "", "777777", 0));
+            .SaveAsync(new Character(0, 1, "", "Stranger", "", "777777"));
         var gamma = await DownloadAsync(other, DataFileKind.Campaign, 1);
         staged = await transfer.StageAsync(new MemoryStream(gamma));
         var created = files.Create("Gamma", active: false);

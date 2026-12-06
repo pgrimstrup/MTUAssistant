@@ -26,7 +26,6 @@ public static class CombatDescriptionChecks
                 "Traveller",
                 "Human",
                 "A98765",
-                0,
                 Description: "First line\nSecond line"
             )
         );
@@ -45,7 +44,6 @@ public static class CombatDescriptionChecks
                     "Guard",
                     "Human",
                     "987654",
-                    0,
                     Description: "Guard description"
                 ),
                 Gender: "Female",

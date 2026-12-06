@@ -3,7 +3,7 @@
 @inject IJSRuntime JS
 
 @* Adds an Augment to a Traveller or NPC, or changes one: a named DM for an attribute, a skill,
-   Initiative or attack rolls. *@
+   Initiative or attack rolls, or an amount of Protection. *@
 <dialog @ref="dialog" class="sheet sheet-dialog augment-dialog" aria-labelledby="augment-dialog-heading">
     <form @onsubmit="Save" @onsubmit:preventDefault>
         <h2 id="augment-dialog-heading" class="sheet-title">@(Item.Id == 0 ? "Add Augment" : "Edit Augment")</h2>
@@ -14,7 +14,7 @@
             <label>Type <select class="form-select" @bind="type" disabled="@busy">
                 @foreach (var choice in Enum.GetValues<AugmentType>()) { <option value="@choice">@AugmentRules.TypeLabel(choice)</option> }
             </select></label>
-            <label>DM <input class="form-control" type="number" min="@(-AugmentRules.MaximumDm)" max="@AugmentRules.MaximumDm" step="1" required @bind="dm" disabled="@busy" /></label>
+            <label>@(type == AugmentType.Protection ? "Protection" : "DM") <input class="form-control" type="number" min="@(type == AugmentType.Protection ? 0 : -AugmentRules.MaximumDm)" max="@AugmentRules.MaximumDm" step="1" required @bind="dm" disabled="@busy" /></label>
             @if (type == AugmentType.Attribute)
             {
                 <label class="wide">Attribute <select class="form-select" @bind="attribute" disabled="@busy">
@@ -40,10 +40,13 @@
                     @if (speciality == Custom) { <label class="wide">Custom Specialty <input class="form-control" maxlength="120" @bind="customSpeciality" disabled="@busy" /></label> }
                 }
             }
-            <label class="wide">Exceptions <select class="form-select" @bind="exceptions" disabled="@busy">
-                <option value="@AugmentExceptions.None">None — always effective</option>
-                <option value="@AugmentExceptions.Aiming">Aiming — not on a Ranged Attack with an Aim bonus</option>
-            </select></label>
+            @if (type != AugmentType.Protection)
+            {
+                <label class="wide">Exceptions <select class="form-select" @bind="exceptions" disabled="@busy">
+                    <option value="@AugmentExceptions.None">None — always effective</option>
+                    <option value="@AugmentExceptions.Aiming">Aiming — not on a Ranged Attack with an Aim bonus</option>
+                </select></label>
+            }
         </div>
         <p class="hint">@TypeHint</p>
         <div class="actions">
@@ -77,6 +80,7 @@
         AugmentType.Attribute => "Added to the attribute's score. Its DM and, for STR, DEX and END, the character's hit points follow.",
         AugmentType.Skill => "A DM on checks made with the skill, such as attack rolls. With no specialty chosen, it covers every specialty of the skill.",
         AugmentType.Initiative => "Added to the character's Initiative when an encounter begins.",
+        AugmentType.Protection => "Armour that is always on: added to the character's Overall Protection against every attack. Protection Augments stack with each other and with worn armour.",
         _ => "Added to every attack roll the character makes.",
     };
     protected override void OnInitialized()

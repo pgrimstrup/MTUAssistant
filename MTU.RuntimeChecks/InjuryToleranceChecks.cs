@@ -269,7 +269,6 @@ public static class InjuryToleranceChecks
                     "Creature",
                     "",
                     "777777",
-                    0,
                     InjuryTolerances:
                     [
                         reductions | InjuryTolerance.Laser | InjuryTolerance.Energy,
@@ -391,7 +390,6 @@ public static class InjuryToleranceChecks
             roster,
             gear,
             armour,
-            0,
             [reductions | InjuryTolerance.Kinetic, minusKinetic, halveKinetic]
         );
         stacked.SetAttackRoll(12);
@@ -407,7 +405,6 @@ public static class InjuryToleranceChecks
             roster,
             gear,
             armour,
-            0,
             [
                 reductions | InjuryTolerance.Kinetic,
                 InjuryTolerance.HalveInjury | InjuryTolerance.Laser,

@@ -15,6 +15,10 @@ public enum AugmentType
 
     /// <summary>Added to every attack roll.</summary>
     Combat,
+
+    /// <summary>Added to the character's armour against every attack. Protection Augments stack
+    /// with each other and with worn armour. This replaced the Natural DR of a character.</summary>
+    Protection,
 }
 
 /// <summary>The conditions under which an Augment gives nothing. A set of flags, so more can be
@@ -29,7 +33,8 @@ public enum AugmentExceptions
 }
 
 /// <summary>One Augment of a Traveller or NPC: a named DM for a characteristic, a skill, Initiative
-/// or attack rolls. Target is the characteristic label or the skill name, and empty otherwise.</summary>
+/// or attack rolls, or an amount of Protection. Target is the characteristic label or the skill
+/// name, and empty otherwise.</summary>
 public sealed record Augment(
     int Id,
     int CharacterId,
@@ -51,6 +56,7 @@ public static class AugmentRules
             AugmentType.Attribute => "Attribute",
             AugmentType.Skill => "Skill",
             AugmentType.Initiative => "Initiative",
+            AugmentType.Protection => "Protection",
             _ => "Combat DM",
         };
 
@@ -64,6 +70,7 @@ public static class AugmentRules
         {
             AugmentType.Attribute or AugmentType.Skill => augment.Target,
             AugmentType.Initiative => "Initiative",
+            AugmentType.Protection => "Armour",
             _ => "Attack rolls",
         };
 
@@ -79,6 +86,8 @@ public static class AugmentRules
             throw new ArgumentException("Choose an Augment type.");
         if (augment.Dm is < -MaximumDm or > MaximumDm)
             throw new ArgumentException($"The DM must be between -{MaximumDm} and +{MaximumDm}.");
+        if (augment.Type == AugmentType.Protection && augment.Dm < 0)
+            throw new ArgumentException("Protection must be zero or greater.");
         if ((augment.Exceptions & ~AugmentExceptions.Aiming) != 0)
             throw new ArgumentException("Choose an exception from the list.");
         var target = augment.Target?.Trim() ?? "";
@@ -101,7 +110,16 @@ public static class AugmentRules
                 target = "";
                 break;
         }
-        return augment with { Name = name, Target = target };
+        // Protection is always effective: aiming is something the attacker does.
+        return augment with
+        {
+            Name = name,
+            Target = target,
+            Exceptions =
+                augment.Type == AugmentType.Protection
+                    ? AugmentExceptions.None
+                    : augment.Exceptions,
+        };
     }
 
     /// <summary>False while the Augment is switched off by one of its exceptions. Aiming is the
@@ -134,6 +152,11 @@ public static class AugmentRules
     /// <summary>The total DM the Initiative Augments give the Initiative check.</summary>
     public static int InitiativeDm(IEnumerable<Augment>? augments) =>
         (augments ?? []).Where(a => a.Type == AugmentType.Initiative).Sum(a => a.Dm);
+
+    /// <summary>The Protection Augments that give something, in the order given. Each is its own
+    /// part of a target's Overall Protection, so they stack.</summary>
+    public static IReadOnlyList<Augment> Protection(IEnumerable<Augment>? augments) =>
+        (augments ?? []).Where(a => a.Type == AugmentType.Protection && a.Dm != 0).ToArray();
 
     /// <summary>What the Attribute Augments add to each characteristic score, in profile order
     /// (STR, DEX, END, INT, EDU, SOC). With onlyExcepted, only the Augments that an exception

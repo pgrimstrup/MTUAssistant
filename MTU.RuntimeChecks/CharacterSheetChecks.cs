@@ -14,19 +14,6 @@ public static class CharacterSheetChecks
             if (!value)
                 throw new Exception(message);
         }
-        static async Task Reject(Func<Task> operation, string message)
-        {
-            var rejected = false;
-            try
-            {
-                await operation();
-            }
-            catch (ArgumentException)
-            {
-                rejected = true;
-            }
-            Check(rejected, message);
-        }
 
         // The current value shown on a characteristic card.
         var none = CurrentCharacteristics.None;
@@ -56,7 +43,7 @@ public static class CharacterSheetChecks
 
         // Record counts for the tab badges.
         var scout = await characters.SaveAsync(
-            new Character(0, 1, "Player", "Scout", "", "7A8B96", 0)
+            new Character(0, 1, "Player", "Scout", "", "7A8B96")
         );
         Check(
             await characters.RecordCountsAsync(1, scout) == new CharacterRecordCounts(0, 0, 0, 0),
@@ -173,20 +160,9 @@ public static class CharacterSheetChecks
             "A stored hit point total is spread over the characteristics"
         );
 
-        // Patrons and Enemies: Natural DR, and no single value when placed more than once.
+        // Patrons and Enemies: no single value when placed more than once.
         var guardId = await npcs.SaveAsync(
-            new Npc(new Character(0, 1, "", "Guard", "", "888777", 2), Type: NpcType.Combatant)
-        );
-        Check(
-            (await npcs.ListAsync(1)).Single(n => n.Character.Id == guardId).Character.NaturalDr
-                == 2,
-            "An NPC's Natural DR is saved"
-        );
-        var guard = (await npcs.ListAsync(1)).Single(n => n.Character.Id == guardId);
-        await Reject(
-            () =>
-                npcs.SaveAsync(guard with { Character = guard.Character with { NaturalDr = -1 } }),
-            "A negative NPC Natural DR is rejected"
+            new Npc(new Character(0, 1, "", "Guard", "", "888777"), Type: NpcType.Combatant)
         );
         await scenes.AddNpcInstanceAsync(1, scene.Id, guardId);
         Check(
@@ -199,7 +175,7 @@ public static class CharacterSheetChecks
             "Several NPC instances have no single current value"
         );
         Console.WriteLine(
-            "Character sheet record counts, current characteristics, NPC Natural DR and campaign isolation passed."
+            "Character sheet record counts, current characteristics and campaign isolation passed."
         );
     }
 }

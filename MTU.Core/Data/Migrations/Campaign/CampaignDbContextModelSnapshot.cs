@@ -147,9 +147,6 @@ namespace MTU.Core.Data.Migrations.Campaign
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<int>("NaturalDr")
-                        .HasColumnType("INTEGER");
-
                     b.Property<string>("PlayerName")
                         .IsRequired()
                         .HasColumnType("TEXT");

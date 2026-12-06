@@ -85,7 +85,7 @@ public static class CharacteristicProfileChecks
         await using var data = await TestData.CreateAsync("Profiles");
         var store = data.Get<CharacterService>();
         var id = await store.SaveAsync(
-            new Character(0, 1, "", "Newcomer", "", CharacteristicProfile.Join(scores), 0)
+            new Character(0, 1, "", "Newcomer", "", CharacteristicProfile.Join(scores))
         );
         var created = (await store.ListAsync(1)).Single();
         Check(
@@ -109,7 +109,6 @@ public static class CharacteristicProfileChecks
                     "Contact",
                     "Human",
                     "",
-                    0,
                     Skills: [new CharacterSkill(0, 0, "Streetwise", 1)]
                 )
             )

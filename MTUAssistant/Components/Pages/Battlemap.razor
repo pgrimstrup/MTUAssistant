@@ -206,7 +206,7 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
                 var defence = await TargetDefence(scene.CampaignId, target)
                     ?? throw new ArgumentException("The target is no longer in the campaign.");
                 loadouts[LoadoutKey(target)] = await LoadoutFor(scene.CampaignId, target);
-                volley.Add(encounter.BeginAttack(actor.Id, entries, loadouts[LoadoutKey(actor)], loadouts[LoadoutKey(target)], defence.NaturalDr, defence.InjuryTolerances, index));
+                volley.Add(encounter.BeginAttack(actor.Id, entries, loadouts[LoadoutKey(actor)], loadouts[LoadoutKey(target)], defence.InjuryTolerances, index));
             }
             attackVolley = volley;
             attackVolleyIndex = 0;
@@ -293,12 +293,12 @@ else { <p>No scene is open. <a href="scenes">Choose a scene</a>.</p> }
     private Task SetTargetReactionStance(string stance) => SelectedActor is { } actor ? ChangeEncounter(() => encounter.SetTargetReactionStance(actor.Id, stance, entries)) : Task.CompletedTask;
     private Task SetStance(string stance) => SelectedActor is { } actor ? ChangeEncounter(() => encounter.SetStance(actor.Id, stance, entries)) : Task.CompletedTask;
     private Task SetHitPoints((int Id, int Hp) change) => ChangeEncounter(() => encounter.SetHp(change.Id, change.Hp, entries));
-    // An attack target's Natural DR and Injury Tolerance. Animals have no Natural DR of their own.
-    private async Task<(int NaturalDr, IReadOnlyList<InjuryTolerance>? InjuryTolerances)?> TargetDefence(int campaignId, SceneCombatant entry)
+    // An attack target's Injury Tolerance. Its Protection Augments come with its Combat Tracker entry.
+    private async Task<(bool Found, IReadOnlyList<InjuryTolerance>? InjuryTolerances)?> TargetDefence(int campaignId, SceneCombatant entry)
     {
-        if (entry.IsAnimal) return (0, entry.InjuryTolerances);
+        if (entry.IsAnimal) return (true, entry.InjuryTolerances);
         return (await CharactersStore.ListAsync(campaignId, npcs: entry.IsNpc)).FirstOrDefault(c => c.Id == entry.CharacterId) is { } character
-            ? (character.NaturalDr, character.InjuryTolerances) : null;
+            ? (true, character.InjuryTolerances) : null;
     }
     private async Task<CombatLoadout> LoadoutFor(int campaignId, SceneCombatant entry) => entry.IsAnimal
         ? AnimalCombat.Loadout(entry)

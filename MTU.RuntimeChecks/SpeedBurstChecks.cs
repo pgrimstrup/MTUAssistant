@@ -165,7 +165,7 @@ public static class SpeedBurstChecks
 
         await using var data = await TestData.CreateAsync("Bursts");
         await data.Get<CharacterService>()
-            .SaveAsync(new Character(0, 1, "", "Ftahalr", "Aslan", "775777", 0));
+            .SaveAsync(new Character(0, 1, "", "Ftahalr", "Aslan", "775777"));
         var scenes = data.Get<SceneService>();
         var scene = await scenes.SaveAsync(
             new SceneInput { CampaignId = 1, Name = "Burst scene" },

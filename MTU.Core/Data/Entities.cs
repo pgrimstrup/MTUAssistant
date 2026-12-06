@@ -182,7 +182,6 @@ public class CharacterEntity
 
     /// <summary>Day of the year the character was born on, 1 to 365.</summary>
     public int Birthday { get; set; } = 1;
-    public int NaturalDr { get; set; }
     public int Speed { get; set; } = 6;
 
     /// <summary>How far the character can see by its own means, in metres, when clearing fog by

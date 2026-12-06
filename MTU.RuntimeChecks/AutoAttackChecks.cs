@@ -61,7 +61,7 @@ public static class AutoAttackChecks
             single.ActionFor(1).RangedAimBonus == 1 && loadout.RangeFor(single.ActionFor(1))!.Scope,
             "Single preserves Aim and Scope"
         );
-        var baseline = single.BeginAttack(1, roster, loadout, null, 0);
+        var baseline = single.BeginAttack(1, roster, loadout, null);
         baseline.SetAttackRoll(10);
         baseline.SetDamageRoll(7);
         Check(baseline.BurstDamageBonus == 0, "Single has no Burst damage");
@@ -74,7 +74,7 @@ public static class AutoAttackChecks
                 && !loadout.RangeFor(burst.ActionFor(1))!.Scope,
             "Automatic fire removes and blocks Aim and Scope"
         );
-        var burstAttack = burst.BeginAttack(1, roster, loadout, null, 0);
+        var burstAttack = burst.BeginAttack(1, roster, loadout, null);
         burstAttack.SetAttackRoll(10);
         burstAttack.SetDamageRoll(7);
         Check(
@@ -99,7 +99,7 @@ public static class AutoAttackChecks
         );
         var drafts = Enumerable
             .Range(0, 3)
-            .Select(i => full.BeginAttack(1, roster, loadout, null, 0, targetIndex: i))
+            .Select(i => full.BeginAttack(1, roster, loadout, null, targetIndex: i))
             .ToArray();
         Check(
             drafts[1].Modifiers.Total == drafts[0].Modifiers.Total - 1
@@ -260,7 +260,7 @@ public static class AutoAttackChecks
             hidingEncounter.MovementRanges(roster).Any(r => r.Id == 2 && r.Diameter == 4.5),
             "Dive for Cover displays the same 1.5m movement circle as its reaction"
         );
-        var hideAttack = hidingEncounter.BeginAttack(1, roster, loadout, null, 0);
+        var hideAttack = hidingEncounter.BeginAttack(1, roster, loadout, null);
         Check(
             hideAttack.OverallProtection == 2,
             "Dive for Cover applies cover protection immediately during attack resolution"
@@ -284,8 +284,7 @@ public static class AutoAttackChecks
             "Secondary Dive for Cover supports stance selection"
         );
         Check(
-            extraHide.BeginAttack(1, roster, loadout, null, 0, targetIndex: 1).OverallProtection
-                == 0,
+            extraHide.BeginAttack(1, roster, loadout, null, targetIndex: 1).OverallProtection == 0,
             "Secondary dive uses the target's existing cover protection"
         );
         foreach (var status in new[] { "Hiding", "Unconscious", "Death" })
@@ -405,13 +404,13 @@ public static class AutoAttackChecks
                     },
                 },
             ]);
-            var sameSideHit = allied.BeginAttack(1, alliedRoster, gun, new CombatLoadout([]), 0);
+            var sameSideHit = allied.BeginAttack(1, alliedRoster, gun, new CombatLoadout([]));
             sameSideHit.SetAttackRoll(10);
             sameSideHit.SetDamageRoll(10);
             Check(sameSideHit.TargetId == 2, "Same-side combatants can be targeted and attacked");
             Check(
                 allied
-                    .BeginAttack(1, alliedRoster, gun, new CombatLoadout([]), 0, targetIndex: 1)
+                    .BeginAttack(1, alliedRoster, gun, new CombatLoadout([]), targetIndex: 1)
                     .TargetId == 3,
                 "Full Auto can attack another combatant on the same side"
             );
@@ -440,7 +439,6 @@ public static class AutoAttackChecks
                 alliedRoster,
                 gun,
                 new CombatLoadout([]),
-                0,
                 targetIndex: 1
             );
             secondaryHit.SetAttackRoll(10);

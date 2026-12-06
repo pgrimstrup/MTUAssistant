@@ -238,7 +238,7 @@ public static class WeaponOptionChecks
         {
             var roster = new[] { shooter, target };
             return Begun(roster, "Ranged Attack")
-                .BeginAttack(1, roster, new CombatLoadout([weapon]), null, 0);
+                .BeginAttack(1, roster, new CombatLoadout([weapon]), null);
         }
         // Two sixes to hit, then every damage die shows 1.
         static Func<int, int> SixesThenOnes()

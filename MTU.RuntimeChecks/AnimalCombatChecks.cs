@@ -202,7 +202,7 @@ public static class AnimalCombatChecks
             !AnimalCombat.InMeleeReach(beyond, hero) && !AnimalCombat.InMeleeReach(hero, first),
             "Reach is directional and limited"
         );
-        var natural = encounter.BeginAttack(first.Id, roster, loadout, new CombatLoadout([]), 0);
+        var natural = encounter.BeginAttack(first.Id, roster, loadout, new CombatLoadout([]));
         natural.SetAttackRoll(10);
         natural.SetDamageRoll(10);
         Check(natural.Weapon.Damage == "3D+1", "Attack resolution uses selected natural damage");
@@ -266,7 +266,7 @@ public static class AnimalCombatChecks
                 && incoming.Rows.Single(r => r.Name == "Target Small").Dm == -1,
             "Large and Small apply to incoming attacks"
         );
-        var hit = encounter.BeginAttack(hero.Id, roster, sword, loadout, 0, first.InjuryTolerances);
+        var hit = encounter.BeginAttack(hero.Id, roster, sword, loadout, first.InjuryTolerances);
         hit.SetAttackRoll(8);
         hit.SetDamageRoll(12);
         var raw = hit.Outcome!.InjuryAfterProtection;
