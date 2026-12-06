@@ -6,10 +6,13 @@ public sealed record AutomaticMoveContext(
     int Column,
     int Row,
     double Speed,
-    int Moves,
+    // Moves the GM chose by hand: dragging never takes these away.
+    int FixedMoves,
     string Colour,
     bool IsVisible,
-    int BurstMoves = 0
+    int BurstMoves = 0,
+    // The most Moves the turn can hold: the fixed ones plus every row dragging may fill.
+    int MaxMoves = 3
 );
 
 public sealed partial class Encounter
@@ -23,10 +26,7 @@ public sealed partial class Encounter
         )
             return null;
         var state = ActionFor(actor.Id);
-        if (
-            state.ActionsResolved
-            || (!state.AutomaticMove && (state.MinorCount != 0 || state.MajorAction is not null))
-        )
+        if (state.ActionsResolved)
             return null;
         var speed =
             SpeedFor(actor)
@@ -41,18 +41,43 @@ public sealed partial class Encounter
             || state.TurnOriginRow is not int row
         )
             return null;
+        var chosen = WithoutAutomaticMoves(state);
         return new(
             actor.Id,
             Round,
             column,
             row,
             speed,
-            state.MoveSelections,
+            chosen.MoveCount,
             state.RangeColour,
             actor.IsVisible,
-            state.SpeedBurst ? state.SpeedBurstsRemaining : 0
+            state.SpeedBurst ? state.SpeedBurstsRemaining : 0,
+            chosen.MoveCount + FreeMoveRows(chosen).Count
         );
     }
+
+    // The state with the Moves that dragging added taken out again.
+    private static CombatantActionState WithoutAutomaticMoves(CombatantActionState state)
+    {
+        var automatic = state.AutomaticMoveRows ?? [];
+        string? Keep(int row) => automatic.Contains(row) ? null : state.RowAction(row);
+        return automatic.Count == 0
+            ? state
+            : state.WithRows(Keep(1), Keep(2), Keep(3)) with
+            {
+                AutomaticMoveRows = [],
+                AutomaticMove = false,
+            };
+    }
+
+    // The rows dragging may set to Move, in turn order: every open row with nothing chosen.
+    // With a major action that is one minor row at most, and Minor Before is the one used.
+    private static IReadOnlyList<int> FreeMoveRows(CombatantActionState state) =>
+        state.MajorAction is not null
+            ? state.RowAction(1) is null && state.RowAction(3) is null
+                ? [1]
+                : []
+            : new[] { 1, 2, 3 }.Where(row => state.RowAction(row) is null).ToArray();
 
     public bool SetAutomaticMovement(
         int id,
@@ -77,20 +102,26 @@ public sealed partial class Encounter
             return false;
         var distance =
             Math.Sqrt(Math.Pow(column - originColumn, 2) + Math.Pow(row - originRow, 2)) * 1.5;
-        var moves = AutomaticMoveCount(distance, context.Speed, context.BurstMoves);
-        var state = WithSpeed(ActionFor(id), entries.First(e => e.Id == id)) with
+        var actor = entries.First(e => e.Id == id);
+        var chosen = WithoutAutomaticMoves(WithSpeed(ActionFor(id), actor));
+        // Moves chosen by hand count towards the distance; the rest go in the free rows. When
+        // there are too few rows the token is simply out of range (see MovementRanges).
+        var added = FreeMoveRows(chosen)
+            .Take(
+                Math.Max(
+                    0,
+                    AutomaticMoveCount(distance, context.Speed, context.BurstMoves)
+                        - chosen.MoveCount
+                )
+            )
+            .ToArray();
+        string? Row(int row) => added.Contains(row) ? "Move" : chosen.RowAction(row);
+        var state = chosen.WithRows(Row(1), Row(2), Row(3)) with
         {
-            AutomaticMove = true,
-            Action = "Move",
-            BeforeMajorActions = Enumerable.Repeat("Move", moves).ToArray(),
-            AfterMajorActions = [],
-            MinorActions = [],
-            AimSelections = 0,
-            MoveSelections = moves,
-            RangeColumn = originColumn,
-            RangeRow = originRow,
+            AutomaticMove = added.Length > 0,
+            AutomaticMoveRows = added,
         };
-        actions[id] = state with { MovementDiameter = MovementDiameterFor(state) };
+        actions[id] = ActionsChanged(state, actor, added.Length > 0 ? "Move" : state.Action);
         return true;
     }
 
@@ -98,7 +129,7 @@ public sealed partial class Encounter
     {
         var current = ActionFor(id);
         if (
-            current.AutomaticMove
+            (current.AutomaticMove || previous.AutomaticMove)
             && current.TurnOriginColumn == previous.TurnOriginColumn
             && current.TurnOriginRow == previous.TurnOriginRow
         )

@@ -300,7 +300,7 @@ public static class AttackModifierChecks
         );
         var aiming = new Encounter();
         aiming.Begin(roster, true, true, 0, new Dictionary<int, int> { [1] = 20 }, () => 7);
-        aiming.ChooseAction(1, "Aim", roster, 3);
+        aiming.ChooseAction(1, "Aim", roster, 2);
         aiming.ChooseAction(1, "Aim", roster, 3);
         aiming.SetTarget(1, 2, roster);
         var aimPreview = AttackModifierCalculator.Calculate(aiming, actor, farRoster, loadout)!;
@@ -345,9 +345,8 @@ public static class AttackModifierChecks
             Dm(carriedModifiers, "Aim (+3 carried over)") == 4,
             "Aim label distinguishes carried +3 from total +4"
         );
-        carriedAim.ChooseAction(1, "Ranged Attack", roster, 2);
         carriedAim.ChooseAction(1, "Move", roster);
-        carriedAim.ChooseAction(1, "Aim", roster, 3);
+        carriedAim.ChooseAction(1, "Aim", roster, 2);
         var interruptedModifiers = AttackModifierCalculator.Calculate(
             carriedAim,
             actor,

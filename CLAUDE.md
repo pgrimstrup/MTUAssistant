@@ -139,7 +139,7 @@ Each GM tab sends snapshots over a named **BroadcastChannel** and caches them in
 ## Battlemap interaction (current behaviour)
 
 - **Left-drag** moves a token or pans the map. **Wheel** zooms.
-- **Double-click** a token, or click its Combat Tracker row, to make it the current combatant. In an encounter, dragging the current combatant's token spends Move actions and leaves a trail.
+- **Double-click** a token, or click its Combat Tracker row, to make it the current combatant. In an encounter, dragging the current combatant's token sets Move in its free action rows and leaves a trail.
 - **Fog** is switched on or off per scene by the cloud toolbar button (`Scenes.FogEnabled`, off by default). When fog is off, the map gets `fog = null`.
 - **Fog display:** the GM sees hard-edged squares at 55%. Players see a 3-square fade across the fog edge: it starts 1 square inside the revealed area and is solid 2 squares into the fog.
 - **Fog editing:** Shift+drag clears fog and Ctrl+drag adds it. Shift/Ctrl+wheel changes the brush size (1, 3, 5 or 9).
@@ -153,9 +153,9 @@ Each GM tab sends snapshots over a named **BroadcastChannel** and caches them in
 
 `ARCHITECTURE.md` has the detail under Combat encounters, Attacks and damage, Cover Protection and Combat descriptions. The points that matter when changing it:
 
-- **The GM drives; the app records.** It draws ranges and works out modifiers but enforces very little: tokens can be dropped outside their Move circle, and the three-minor-action guide isn't a limit. Don't add enforcement without asking.
+- **The GM drives; the app records.** It draws ranges and works out modifiers but enforces very little: tokens can be dropped outside their Move circle, which only turns orange. Don't add enforcement without asking.
 - **Encounters:** Begin Encounter opens Pre-engagement (who is aware, Traveller Tactics and initiative). Initiative is the Effect of a DEX or INT check (2D + the higher DM − 8) for Travellers and NPCs alike, plus the side's Tactics Effect, and +6/−6 in round 1 when only one side is aware. A Traveller's Effect is typed into the dialog or auto-rolled. Order is initiative, DEX, INT, then Travellers first. Next turn skips the dead, not the unconscious.
-- **Actions:** three columns, Minor Before, Major Action and Minor After. Choices are a draft until **Resolve Actions**; **Reset** clears the draft and puts the token back. Aim adds +1 per Aim up to +6 and is reset by any other action.
+- **Actions:** three dropdown rows, Minor Before, Major Action and Minor After, one action each. The Major Action row also takes a minor action, for three minor actions; with a major action only one minor row is open. Quick selectors (Reset, Aim, Ranged Attack, Melee Attack) sit under the rows. Choices are a draft until **Resolve Actions**; **Reset** clears the draft and puts the token back. Aim adds +1 per Aim up to +6 and is reset by any other action.
 - **Attacks:** every DM is a named row from `AttackModifierCalculator`. The GM confirms the attack roll, damage roll and Actual Injury in the Attack Resolution dialog; a Traveller's dice are typed in and an NPC's or animal's are rolled. Health changes only on that confirmation.
 - **Health:** damage comes off END, then the higher of STR and DEX, then the other; animals have Hits. 0 is dead. Unconscious is a checkbox, never automatic.
 - **Movement:** a Move is Speed metres standing, half crouching and a quarter prone, up to three Moves a turn.

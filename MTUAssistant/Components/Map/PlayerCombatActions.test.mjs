@@ -10,7 +10,7 @@ class Element {
 const doc={baseURI:'https://example.test/',createElement:tag=>new Element(tag)};
 const host=new Element('aside');
 const summary={id:1,characterId:10,name:'Captain <script>',secondary:'Alex',isNpc:false,hasTokenImage:true,
-    columns:[{title:'Minor Before',buttons:[{text:'Aim x1',selected:true}]},{title:'Major Action',buttons:[{text:'Ranged Attack',selected:true}]},{title:'Minor After',buttons:[{text:'Move',selected:false}]}],
+    actions:[{label:'Minor Before',value:'Aim'},{label:'Major Action',value:'Ranged Attack'},{label:'Minor After',value:'None'}],
     rows:[{label:'Combatant',value:'Captain <script>'},{label:'Armour',value:'Suit (DR +12)'},{label:'Weapon',value:'Rifle (100m, 3D)'},{label:'Stance',value:'Prone (-1)'},{label:'Reactions Made',value:'2 Reactions (DM -2)'},{label:'Target',value:'Guard — Short Range (DM +1)'}]};
 summary.attackModifiers={rows:[{name:'Gun Combat (Slug)',dm:2},{name:'DEX',dm:1},{name:'Aim',dm:2},{name:'Target behind cover',dm:-2}],total:3,unavailableReason:null};
 const state={combatMode:true,round:1,actionSummary:summary,scene:{id:1,campaignId:4,gridSize:100,gridColour:'#000000',gridOpacity:50,gridlineWidth:2},tokens:[],tracker:[{id:1,characterId:10,name:'Captain',isNpc:false,isVisible:true,initiative:10,currentHp:21,healthWidth:100,healthColour:'green'}],view:{x:0,y:0,scale:1,width:800,height:600,imageWidth:1000,imageHeight:1000}};
@@ -22,8 +22,9 @@ assert.deepEqual(all(modifierTable).filter(e=>e.tag==='td').map(e=>e.textContent
 assert.ok(all(modifierTable).some(e=>e.textContent==='Total DM'));
 assert.equal(host.hidden,false);assert.ok(all(host).some(e=>e.textContent === '2 Reactions (DM -2)'));assert.ok(all(host).some(e=>e.textContent === 'Combatant Summary'));assert.ok(!all(host).some(e=>e.textContent === 'Target Reaction'));assert.ok(!all(host).some(e=>e.textContent === 'Target Reaction Stance'));
 assert.equal(all(host).find(e=>e.tag==='h3').textContent,summary.name,'names remain literal text');
-const buttons=all(host).filter(e=>e.tag==='button');
-assert.equal(buttons.length,3);assert.ok(!buttons.some(b=>b.textContent === "Reset"),"Reset is Admin only");assert.ok(buttons.every(e=>e.disabled));assert.equal(buttons[0].attributes['aria-pressed'],'true');
+assert.equal(all(host).filter(e=>['button','select','input'].includes(e.tag)).length,0,'Cast actions have no controls: no dropdowns, quick selectors or Reset');
+const actionRows=all(host).find(e=>e.className==='action-rows');
+assert.deepEqual(actionRows.children.map(e=>[e.tag,e.textContent]),[['dt','Minor Before'],['dd','Aim'],['dt','Major Action'],['dd','Ranged Attack'],['dt','Minor After'],['dd','None']],'Cast shows the three rows with the chosen action only');
 assert.ok(all(host).some(e=>e.textContent==='Rifle (100m, 3D)'));
 host.scrollTop=123;const oldHeading=host.children[0];renderPlayerActions(host,state,doc);assert.equal(host.children[0],oldHeading,'camera broadcasts do not rebuild panel');assert.equal(host.scrollTop,123);
 renderPlayerActions(host,{...state,actionSummary:{...summary,isNpc:true}},doc);
@@ -41,6 +42,10 @@ assert.equal(validBattlemapSnapshot({...state,actionSummary:{...summary,attackMo
 assert.equal(validBattlemapSnapshot({...state,actionSummary:{...summary,attackModifiers:{rows:[{name:'DEX',dm:'1'}],total:1}}}),false,'nonnumeric modifiers rejected');
 assert.equal(validBattlemapSnapshot({...state,actionSummary:{...summary,id:99}}),false,'hidden actors rejected');
 assert.equal(validBattlemapSnapshot({...state,actionSummary:{...summary,isNpc:true}}),false,'enemy gear rejected in public payload');
+const {actions:_,...withoutActions}=summary;
+assert.equal(validBattlemapSnapshot({...state,actionSummary:withoutActions}),false,'action rows are required');
+assert.equal(validBattlemapSnapshot({...state,actionSummary:{...summary,actions:[{label:'Minor Before',value:{weapon:'Rifle'}}]}}),false,'action rows carry text only');
+assert.equal(validBattlemapSnapshot({...state,actionSummary:{...summary,actions:[...summary.actions,{label:'GM note',value:'ambush'}]}}),false,'no more than the three action rows');
 const values=new Map(),ports=[];
 const createChannel=name=>{const port={name,postMessage(data){for(const p of ports)if(p!==port&&p.name===name)p.onmessage?.({data});},close(){}};ports.push(port);return port;};
 const storage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};

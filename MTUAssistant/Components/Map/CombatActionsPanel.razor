@@ -14,16 +14,45 @@
                 </span>
                 <div><h3>@actor.Name</h3><p>@(actor.IsNpc ? actor.Occupation : actor.PlayerName)</p><small>Stance: @state.Stance</small>@if (!actor.IsNpc) { <small class="visual-distance" title="This Traveller's own Light. Fog clears as far as the higher of this and the map's Ambient Light.">Light: @actor.VisualDistance m</small> }</div>
             </header>
-            <div class="action-columns">
-                @foreach (var group in Groups)
+            @* One action per row. Row 2 takes a major action, or a minor one when three minor actions are taken instead. *@
+            <table class="action-rows" aria-label="Actions">
+                <tbody>
+                    @for (var r = 1; r <= 3; r++)
+                    {
+                        var row = r;
+                        var chosen = state.RowAction(row);
+                        var copy = state.CopyableAction(row) is { } above && CanChoose(actor, above) ? above : null;
+                        <tr>
+                            <th scope="row"><label for="@($"action-row-{row}")">@CombatActionChoices.RowTitles[row - 1]</label></th>
+                            <td>
+                                <select id="@($"action-row-{row}")" class="form-select" value="@(chosen ?? "")" disabled="@(Disabled || !state.RowEnabled(row))" @onchange="e => ChangeAction(row, e)">
+                                    <option value="" selected="@(chosen is null)">@CombatActionChoices.EmptyLabel(row)</option>
+                                    @if (row == 2)
+                                    {
+                                        <optgroup label="Major actions">
+                                            @foreach (var action in CombatActionChoices.Major) { <option value="@action" selected="@(chosen == action)" disabled="@(chosen != action && !CanChoose(actor, action))">@action</option> }
+                                        </optgroup>
+                                        <optgroup label="Minor actions">
+                                            @foreach (var action in MinorChoices) { <option value="@action" selected="@(chosen == action)" disabled="@(chosen != action && !CanChoose(actor, action))">@action</option> }
+                                        </optgroup>
+                                    }
+                                    else
+                                    {
+                                        @foreach (var action in MinorChoices) { <option value="@action" selected="@(chosen == action)" disabled="@(chosen != action && !CanChoose(actor, action))">@action</option> }
+                                    }
+                                </select>
+                            </td>
+                            <td>@if (row > 1) { <button type="button" class="copy-action" title="Copy the action from the row above" aria-label="@($"Copy the action above into {CombatActionChoices.RowTitles[row - 1]}")" disabled="@(Disabled || copy is null)" @onclick="() => ActionSelected.InvokeAsync((row, copy))">+</button> }</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            <div class="quick-actions" role="group" aria-label="Quick selectors">
+                <button type="button" class="quick-action reset-actions" disabled="@Disabled" @onclick="() => ResetRequested.InvokeAsync()">Reset</button>
+                <button type="button" class="quick-action" title="Set every row with nothing chosen to Aim" disabled="@(Disabled || !CanChoose(actor, "Aim") || !new[] { 1, 2, 3 }.Any(row => state.RowAction(row) is null && state.RowEnabled(row)))" @onclick="() => AimRequested.InvokeAsync()">Aim</button>
+                @foreach (var attack in new[] { "Ranged Attack", "Melee Attack" })
                 {
-                    <section><h3>@group.Title <span>@(group.Column != 2 ? $"{state.MinorCount}/{(state.MajorAction is null ? 3 : 1)}" : $"{(state.MajorAction is null ? 0 : 1)}/{(state.MinorCount > 1 ? 0 : 1)}")</span></h3>
-                        @foreach (var action in group.Actions.Where(a => a != "Tag Target" || Loadout?.HasSmartTracker == true))
-                        {
-                            <button type="button" class="action-button @(state.IsSelected(action, group.Column) ? "chosen" : null)" disabled="@(Disabled || !Encounter.CanChooseAction(actor.Id, action, Loadout?.HasSmartTracker == true))" aria-pressed="@((state.IsSelected(action, group.Column)).ToString().ToLowerInvariant())" @onclick="() => ActionSelected.InvokeAsync((group.Column, action))">@state.ButtonText(action, group.Column)</button>
-                        }
-                        @if (group.Column == 2) { <button type="button" class="action-button reset-actions" disabled="@Disabled" @onclick="() => ResetRequested.InvokeAsync()">Reset</button> }
-                    </section>
+                    <button type="button" class="quick-action @(state.MajorAction == attack ? "chosen" : null)" disabled="@(Disabled || !CanChoose(actor, attack))" @onclick="() => ActionSelected.InvokeAsync((2, attack))">@attack</button>
                 }
             </div>
             @if (!Encounter.Active) { <p class="hint">Begin an encounter to choose an action.</p> }
@@ -33,8 +62,8 @@
                     <label><input type="checkbox" checked="@state.SelectedHiding" disabled="@(Disabled || state.ActionsResolved)" @onchange="e => HidingChanged.InvokeAsync(e.Value is true)" /> Hiding</label>
                     <label><input type="checkbox" checked="@state.SelectedElevated" disabled="@(Disabled || state.ActionsResolved)" @onchange="e => ElevatedChanged.InvokeAsync(e.Value is true)" /> Elevated</label>
                     <label><input type="checkbox" checked="@state.SelectedFlying" disabled="@(Disabled || state.ActionsResolved)" @onchange="e => FlyingChanged.InvokeAsync(e.Value is true)" /> Flying</label>
-                    @if (Encounter.Active && Encounter.IsAslan(actor)) { <label><input type="checkbox" checked="@state.SpeedBurst" disabled="@(Disabled || state.ActionsResolved || (!state.SpeedBurst && state.SpeedBurstsRemaining == 0))" @onchange="e => SpeedBurstChanged.InvokeAsync(e.Value is true)" /> Speed Burst (@state.SpeedBurstsAvailable)</label> }
                     <label><input type="checkbox" checked="@state.Unconscious" disabled="@Disabled" @onchange="e => UnconsciousChanged.InvokeAsync(e.Value is true)" /> Unconscious</label>
+                    @if (Encounter.Active && Encounter.IsAslan(actor)) { <label><input type="checkbox" checked="@state.SpeedBurst" disabled="@(Disabled || state.ActionsResolved || (!state.SpeedBurst && state.SpeedBurstsRemaining == 0))" @onchange="e => SpeedBurstChanged.InvokeAsync(e.Value is true)" /> Speed Burst (@state.SpeedBurstsAvailable)</label> }
                 </fieldset>
                 @if (state.SelectedHiding)
                 {
@@ -212,13 +241,18 @@
     [Parameter] public EventCallback ResolveRequested { get; set; }
     [Parameter] public EventCallback NextTurnRequested { get; set; }
     [Parameter] public bool NextTurnDisabled { get; set; }
-    [Parameter] public EventCallback<(int Column, string Action)> ActionSelected { get; set; }
+    /// <summary>An action chosen for a row (1 Minor Before, 2 Major Action, 3 Minor After); null clears the row.</summary>
+    [Parameter] public EventCallback<(int Row, string? Action)> ActionSelected { get; set; }
+    /// <summary>The Aim quick selector: every open row with nothing chosen becomes Aim.</summary>
+    [Parameter] public EventCallback AimRequested { get; set; }
+    private Task ChangeAction(int row, ChangeEventArgs e) => ActionSelected.InvokeAsync((row, e.Value?.ToString() is { Length: > 0 } action ? action : null));
+    private bool CanChoose(SceneCombatant actor, string action) => Encounter.CanChooseAction(actor.Id, action, Loadout?.HasSmartTracker == true);
+    private IEnumerable<string> MinorChoices => CombatActionChoices.Minor.Where(a => a != "Tag Target" || Loadout?.HasSmartTracker == true);
     [Parameter] public EventCallback<int?> TargetChanged { get; set; }
     [Parameter] public EventCallback<string> StanceChanged { get; set; }
     [Parameter] public EventCallback<string> TargetReactionChanged { get; set; }
     [Parameter] public EventCallback<string> TargetReactionStanceChanged { get; set; }
     [Parameter] public EventCallback<CombatCover?> TargetReactionCoverChanged { get; set; }
-    private static readonly (int Column, string Title, string[] Actions)[] Groups = [(1, "Minor Before", CombatActionChoices.Minor), (2, "Major Action", CombatActionChoices.Major), (3, "Minor After", CombatActionChoices.Minor)];
     private Task ChangeStance(ChangeEventArgs e) => StanceChanged.InvokeAsync(e.Value?.ToString() ?? "Standing");
     private Task ChangeReaction(ChangeEventArgs e) => TargetReactionChanged.InvokeAsync(e.Value?.ToString() ?? "None");
     private Task ChangeReactionStance(ChangeEventArgs e) => TargetReactionStanceChanged.InvokeAsync(e.Value?.ToString() ?? "Standing");

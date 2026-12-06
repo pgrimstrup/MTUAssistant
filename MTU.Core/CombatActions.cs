@@ -54,7 +54,11 @@ public sealed record CombatantActionState(
     int? NaturalAttackId = null,
     bool SpeedBurst = false,
     int SpeedBurstLimit = 0,
-    int SpeedBurstsUsed = 0
+    int SpeedBurstsUsed = 0,
+    // A minor action chosen in the Major Action row (three minor actions and no major).
+    string? MiddleMinorAction = null,
+    // The rows (1-3) that dragging the token set to Move, so dragging back clears them again.
+    IReadOnlyList<int>? AutomaticMoveRows = null
 )
 {
     [JsonIgnore]
@@ -88,14 +92,73 @@ public sealed record CombatantActionState(
             .Distinct()
             .ToArray();
 
-    public IReadOnlyList<string> ColumnActions(int column) =>
-        column == 3
-            ? AfterMajorActions ?? []
-            : BeforeMajorActions
-                ?? (MinorActions ?? [])
-                    .Concat(Enumerable.Repeat("Aim", AimSelections))
-                    .Concat(Enumerable.Repeat("Move", MoveSelections))
-                    .ToArray();
+    // The minor actions taken before the major action (column 1) or after it (column 3), in
+    // order. A minor action in the Major Action row counts as before: there is no major then.
+    public IReadOnlyList<string> ColumnActions(int column)
+    {
+        if (column == 3)
+            return AfterMajorActions ?? [];
+        var before =
+            BeforeMajorActions
+            ?? (MinorActions ?? [])
+                .Concat(Enumerable.Repeat("Aim", AimSelections))
+                .Concat(Enumerable.Repeat("Move", MoveSelections))
+                .ToArray();
+        return MiddleMinorAction is null ? before : [.. before, MiddleMinorAction];
+    }
+
+    /// <summary>The action chosen in a row of the panel: 1 Minor Before, 2 Major Action (a major
+    /// action, or a minor one taken in its place), 3 Minor After. Null when nothing is chosen.</summary>
+    public string? RowAction(int row) =>
+        row switch
+        {
+            1 => BeforeMajorActions?.FirstOrDefault(),
+            2 => MajorAction ?? MiddleMinorAction,
+            3 => AfterMajorActions?.FirstOrDefault(),
+            _ => null,
+        };
+
+    /// <summary>Whether a row can be changed. With a major action only one minor action is
+    /// taken, so choosing it in one minor row closes the other.</summary>
+    public bool RowEnabled(int row) =>
+        !ActionsResolved
+        && row is 1 or 2 or 3
+        && (row == 2 || MajorAction is null || RowAction(row == 1 ? 3 : 1) is null);
+
+    /// <summary>The action the "+" button of a row would copy from the row above, or null when
+    /// there is nothing to copy or the row is closed. Only minor actions are copied.</summary>
+    public string? CopyableAction(int row) =>
+        row is 2 or 3
+        && RowEnabled(row)
+        && RowAction(row - 1) is { } action
+        && CombatActionChoices.Minor.Contains(action)
+            ? action
+            : null;
+
+    public CombatantActionState WithRows(string? before, string? middle, string? after)
+    {
+        var major = CombatActionChoices.Major.Contains(middle) ? middle : null;
+        var minors = new[] { before, major is null ? middle : null, after }
+            .OfType<string>()
+            .ToArray();
+        return this with
+        {
+            BeforeMajorActions = before is null ? [] : [before],
+            MajorAction = major,
+            MiddleMinorAction = major is null ? middle : null,
+            AfterMajorActions = after is null ? [] : [after],
+            MinorActions = minors.Where(a => a is not ("Aim" or "Move")).ToArray(),
+            AimSelections = minors.Count(a => a == "Aim"),
+            MoveSelections = minors.Count(a => a == "Move"),
+        };
+    }
+
+    /// <summary>Clears every row whose action matches.</summary>
+    public CombatantActionState Without(Func<string, bool> remove)
+    {
+        string? Keep(int row) => RowAction(row) is { } action && !remove(action) ? action : null;
+        return WithRows(Keep(1), Keep(2), Keep(3));
+    }
 
     private static int AimAfter(int bonus, IEnumerable<string> sequence)
     {
@@ -125,18 +188,6 @@ public sealed record CombatantActionState(
         MajorAction == action
         || ColumnActions(1).Contains(action)
         || ColumnActions(3).Contains(action);
-
-    public bool IsSelected(string action, int column) =>
-        column == 2 ? MajorAction == action : ColumnActions(column).Contains(action);
-
-    public string ButtonText(string action, int column = 1) =>
-        action switch
-        {
-            "Aim" => $"Aim x{ColumnActions(column).Count(a => a == "Aim")}",
-            "Move" when ColumnActions(column).Count(a => a == "Move") > 0 =>
-                $"Move {ColumnActions(column).Count(a => a == "Move")}",
-            _ => action,
-        };
 
     [JsonIgnore]
     public bool NeedsTarget =>
@@ -248,6 +299,16 @@ public static class CombatActionChoices
         action is "Melee Attack" or "Ranged Attack" or "Aim" or "Tag Target";
 
     public static readonly string[] Stances = ["Standing", "Crouching", "Prone"];
+
+    /// <summary>The three rows of the panel, in turn order.</summary>
+    public static readonly string[] RowTitles = ["Minor Before", "Major Action", "Minor After"];
+
+    /// <summary>What a row shows when nothing is chosen in it.</summary>
+    public static string EmptyLabel(int row) => row == 2 ? "Do nothing" : "None";
+
+    /// <summary>The circle colour when the token is farther from where its turn started than
+    /// its selected Moves reach.</summary>
+    public const string OutOfRangeColour = "#ffa500";
 }
 
 public sealed partial class Encounter
@@ -294,21 +355,39 @@ public sealed partial class Encounter
                 AfterMajorActions = state.AfterMajorActions ?? [],
             };
         }
-        if (state.MajorAction is not null && state.MinorCount > 1)
+        // Each row holds one action. Older saves could stack several minor actions in a column:
+        // with a major action the first is kept, and without one they fill the rows in order.
+        var before = state.BeforeMajorActions ?? [];
+        var after = state.AfterMajorActions ?? [];
+        if (state.MajorAction is not null)
         {
-            var before = state.ColumnActions(1).Take(1).ToArray();
-            var after = before.Length == 0 ? state.ColumnActions(3).Take(1).ToArray() : [];
-            var single = before.Concat(after).ToArray();
-            state = state with
+            if (before.Count + after.Count > 1 || state.MiddleMinorAction is not null)
             {
-                BeforeMajorActions = before,
-                AfterMajorActions = after,
-                MinorActions = single.Where(a => a is not ("Aim" or "Move")).ToArray(),
-                AimSelections = single.Count(a => a == "Aim"),
-                MoveSelections = single.Count(a => a == "Move"),
-            };
-            if (!state.NeedsStance)
-                state = state with { PendingStance = null };
+                state = state.WithRows(
+                    before.FirstOrDefault(),
+                    state.MajorAction,
+                    before.Count == 0 ? after.FirstOrDefault() : null
+                );
+                if (!state.NeedsStance)
+                    state = state with { PendingStance = null };
+            }
+        }
+        else if (before.Count > 1 || after.Count > 1)
+        {
+            var sequence = state.ColumnActions(1).Concat(after).Take(3).ToArray();
+            state = state.WithRows(
+                sequence.ElementAtOrDefault(0),
+                sequence.ElementAtOrDefault(1),
+                sequence.ElementAtOrDefault(2)
+            );
+        }
+        if (
+            state.AutomaticMoveRows is { Count: > 0 } automatic
+            && automatic.Any(row => state.RowAction(row) != "Move")
+        )
+        {
+            var kept = automatic.Where(row => state.RowAction(row) == "Move").ToArray();
+            state = state with { AutomaticMoveRows = kept, AutomaticMove = kept.Length > 0 };
         }
         return state with { MovementDiameter = MovementDiameterFor(state) };
     }
@@ -374,6 +453,7 @@ public sealed partial class Encounter
         return actor;
     }
 
+    /// <summary>Whether an action can be chosen at all this turn, whatever the row.</summary>
     public bool CanChooseAction(int id, string action, bool smartTracker = false)
     {
         var state = ActionFor(id);
@@ -385,11 +465,13 @@ public sealed partial class Encounter
             return false;
         if (state.SelectedHiding && CombatActionChoices.UnavailableWhileHiding(action))
             return false;
-        if (CombatActionChoices.Major.Contains(action))
-            return state.MinorCount < 2;
-        return CombatActionChoices.Minor.Contains(action);
+        return CombatActionChoices.Major.Contains(action)
+            || CombatActionChoices.Minor.Contains(action);
     }
 
+    /// <summary>Puts an action in a row. A major action always goes in row 2, the Major Action
+    /// row; a minor action goes in the row given, which may be row 2 when no major action is
+    /// taken. Each row holds one action, so this replaces what was there.</summary>
     public void ChooseAction(
         int id,
         string action,
@@ -412,50 +494,71 @@ public sealed partial class Encounter
                 "Stop Hiding before attacking, aiming or tagging a target."
             );
         if (!CanChooseAction(id, action, smartTracker))
-            throw new ArgumentException(
-                "Major Actions are unavailable while two or more Minor Actions are selected."
-            );
+            throw new ArgumentException("That action is not available this turn.");
+        var row = CombatActionChoices.Major.Contains(action) ? 2 : column;
+        actions[id] = ActionsChanged(PlaceAction(ActionFor(id), row, action), actor, action);
+    }
+
+    /// <summary>Sets a row back to None (or Do nothing).</summary>
+    public void ClearAction(int id, int row, IReadOnlyList<SceneCombatant> entries)
+    {
+        var actor = RequireActor(id, entries);
+        RequireUnresolved(id);
         var state = ActionFor(id);
-        if (CombatActionChoices.Major.Contains(action))
-            state = state with { MajorAction = state.MajorAction == action ? null : action };
-        else
+        if (row is not (1 or 2 or 3))
+            throw new ArgumentException("Choose a row from 1 to 3.");
+        // Clearing is allowed in a closed row too; a closed row is already empty.
+        actions[id] = ActionsChanged(PlaceAction(state, row, null), actor, null);
+    }
+
+    /// <summary>The Aim quick selector: every open row with nothing chosen becomes Aim, so a
+    /// Move followed by the button gives Move, Aim, Aim.</summary>
+    public void AimUnsetActions(int id, IReadOnlyList<SceneCombatant> entries)
+    {
+        var actor = RequireActor(id, entries);
+        RequireUnresolved(id);
+        EnsureTurnOrigin(id, entries);
+        if (!CanChooseAction(id, "Aim"))
+            throw new ArgumentException("Aim is not available this turn.");
+        var state = ActionFor(id);
+        foreach (var row in new[] { 1, 2, 3 })
+            if (state.RowAction(row) is null && state.RowEnabled(row))
+                state = PlaceAction(state, row, "Aim");
+        actions[id] = ActionsChanged(state, actor, "Aim");
+    }
+
+    private static CombatantActionState PlaceAction(
+        CombatantActionState state,
+        int row,
+        string? action
+    )
+    {
+        if (row is not (1 or 2 or 3))
+            throw new ArgumentException("Choose a row from 1 to 3.");
+        if (action is not null && !state.RowEnabled(row))
+            throw new ArgumentException("Only one Minor Action can be taken with a Major Action.");
+        var rows = new[] { state.RowAction(1), state.RowAction(2), state.RowAction(3) };
+        rows[row - 1] = action;
+        // A major action leaves room for one minor action: Minor Before is the one kept.
+        if (CombatActionChoices.Major.Contains(rows[1]) && rows[0] is not null)
+            rows[2] = null;
+        var automatic = (state.AutomaticMoveRows ?? [])
+            .Where(r => r != row && rows[r - 1] == "Move")
+            .ToArray();
+        return state.WithRows(rows[0], rows[1], rows[2]) with
         {
-            if (column is not (1 or 3))
-                throw new ArgumentException("Choose a Minor Action in column 1 or 3.");
-            var selected = state.ColumnActions(column).ToList();
-            var count = selected.Count(a => a == action);
-            var index = selected.IndexOf(action);
-            if (index < 0)
-                index = selected.Count;
-            selected.RemoveAll(a => a == action);
-            var next = state.MajorAction is not null
-                ? count == 0
-                    ? 1
-                    : 0
-                : action is "Aim" or "Move"
-                    ? (count + 1) % 4
-                    : count == 0
-                        ? 1
-                        : 0;
-            if (state.MajorAction is not null)
-            {
-                selected.Clear();
-                index = 0;
-                state = state with { BeforeMajorActions = [], AfterMajorActions = [] };
-            }
-            selected.InsertRange(Math.Min(index, selected.Count), Enumerable.Repeat(action, next));
-            state =
-                column == 1
-                    ? state with
-                    {
-                        BeforeMajorActions = selected.ToArray(),
-                    }
-                    : state with
-                    {
-                        AfterMajorActions = selected.ToArray(),
-                    };
-        }
-        state = state with { AutomaticMove = false };
+            AutomaticMoveRows = automatic,
+            AutomaticMove = automatic.Length > 0,
+        };
+    }
+
+    // Brings everything that follows from the chosen actions back in step with them.
+    private CombatantActionState ActionsChanged(
+        CombatantActionState state,
+        SceneCombatant actor,
+        string? action
+    )
+    {
         if (state.MajorAction != "Ranged Attack")
             state = state with
             {
@@ -464,13 +567,9 @@ public sealed partial class Encounter
                 ExtraTargets = [],
                 AutoAttackResults = null,
             };
-        var sequence = state.ColumnActions(1).Concat(state.ColumnActions(3)).ToArray();
-        var moves = sequence.Count(a => a == "Move");
+        var moves = state.MoveCount;
         state = state with
         {
-            MinorActions = sequence.Where(a => a is not ("Aim" or "Move")).ToArray(),
-            AimSelections = sequence.Count(a => a == "Aim"),
-            MoveSelections = moves,
             MovementDiameter = MovementDiameterFor(state),
             RangeColumn =
                 moves == 0 ? null : state.TurnOriginColumn ?? state.RangeColumn ?? actor.Column,
@@ -485,7 +584,7 @@ public sealed partial class Encounter
                 PendingStance = null,
                 MovementDiameter = MovementDiameterFor(state with { PendingStance = null }),
             };
-        actions[id] = state;
+        return state;
     }
 
     public void SetTarget(int id, int? targetId, IReadOnlyList<SceneCombatant> entries)
@@ -582,6 +681,8 @@ public sealed partial class Encounter
             BeforeMajorActions = [],
             AfterMajorActions = [],
             MajorAction = null,
+            MiddleMinorAction = null,
+            AutomaticMoveRows = null,
             AimSelections = 0,
             MoveSelections = 0,
             CarriedAimBonus = carryAim ? state.ResolvedAimBonus ?? state.CarriedAimBonus : 0,
@@ -656,12 +757,23 @@ public sealed partial class Encounter
                 .Select(e =>
                 {
                     var state = ActionFor(e.Id);
+                    // The circle turns orange when the token stands farther from where the turn
+                    // started than the selected Moves reach, with the same 0.8 m to spare that
+                    // drag-to-move allows. Nothing stops the token being there.
+                    var distance =
+                        Math.Sqrt(
+                            Math.Pow(e.Column!.Value - state.RangeColumn!.Value, 2)
+                                + Math.Pow(e.Row!.Value - state.RangeRow!.Value, 2)
+                        ) * 1.5;
+                    var reach = (state.MovementDiameter!.Value - 1.5) / 2;
                     return new CombatMovementRange(
                         e.Id,
                         state.RangeColumn!.Value,
                         state.RangeRow!.Value,
                         state.MovementDiameter!.Value,
-                        state.RangeColour,
+                        distance - .8 > reach + 1e-9
+                            ? CombatActionChoices.OutOfRangeColour
+                            : state.RangeColour,
                         e.IsVisible
                     );
                 })

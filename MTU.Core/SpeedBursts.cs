@@ -29,9 +29,12 @@ public sealed partial class Encounter
     }
 
     // Fewest Move actions (1–3) whose reach covers the distance; the first
-    // burstMoves Moves cover double the per-Move distance.
+    // burstMoves Moves cover double the per-Move distance. Back on the starting square
+    // (no distance) needs none.
     public static int AutomaticMoveCount(double distance, double speed, int burstMoves)
     {
+        if (distance <= 0)
+            return 0;
         var needed = Math.Max(0, distance - .8) / speed - 1e-9;
         for (var moves = 1; moves < 3; moves++)
             if (moves + Math.Min(moves, Math.Max(0, burstMoves)) >= needed)

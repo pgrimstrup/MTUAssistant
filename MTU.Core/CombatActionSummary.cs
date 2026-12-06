@@ -2,10 +2,6 @@ namespace MTU.Core;
 
 public sealed record CombatSummaryRow(string Label, string Value);
 
-public sealed record CombatActionButton(string Text, bool Selected);
-
-public sealed record CombatActionColumn(string Title, IReadOnlyList<CombatActionButton> Buttons);
-
 public sealed record CombatAttackModifiers(
     IReadOnlyList<AttackModifier> Rows,
     int Total,
@@ -25,7 +21,8 @@ public sealed record CombatActionSummary(
     string Secondary,
     bool IsNpc,
     bool HasTokenImage,
-    IReadOnlyList<CombatActionColumn> Columns,
+    // The three action rows in turn order, each with the action chosen in it.
+    IReadOnlyList<CombatSummaryRow> Actions,
     IReadOnlyList<CombatSummaryRow> Rows,
     CombatAttackModifiers? AttackModifiers = null,
     IReadOnlyList<CombatTargetAttackModifiers>? TargetAttackModifiers = null
@@ -181,7 +178,8 @@ public sealed record CombatActionSummary(
                                 : "Place the token to display its movement range."
                         : state.MajorAction is not null ? "Action selected; resolution pending."
                         : state.MinorCount > 0 ? "Minor actions selected."
-                        : "Aim bonus carried from the previous turn."
+                        : state.CarriedAimBonus > 0 ? $"Aim +{state.CarriedAimBonus} carried over"
+                        : ""
                 )
             );
             if (previewOutcome is { Hit: true } hit)
@@ -191,21 +189,14 @@ public sealed record CombatActionSummary(
                 rows.Add(new("Damage Result" + resultSuffix, visibleDamage.DamageSummary!));
             }
         }
-        var columns = new[]
-        {
-            (1, "Minor Before", CombatActionChoices.Minor),
-            (2, "Major Action", CombatActionChoices.Major),
-            (3, "Minor After", CombatActionChoices.Minor),
-        }
-            .Select(g => new CombatActionColumn(
-                g.Item2,
-                g.Item3.Where(a => a != "Tag Target" || loadout?.HasSmartTracker == true)
-                    .Select(a => new CombatActionButton(
-                        state.ButtonText(a, g.Item1),
-                        state.IsSelected(a, g.Item1)
-                    ))
-                    .ToArray()
-            ))
+        var chosenActions = CombatActionChoices
+            .RowTitles.Select(
+                (title, index) =>
+                    new CombatSummaryRow(
+                        title,
+                        state.RowAction(index + 1) ?? CombatActionChoices.EmptyLabel(index + 1)
+                    )
+            )
             .ToArray();
         var modifiers =
             player && (actor.IsNpc || (state.TargetId.HasValue && target is null))
@@ -249,7 +240,7 @@ public sealed record CombatActionSummary(
             actor.IsNpc ? actor.Occupation : actor.PlayerName,
             actor.IsNpc,
             actor.HasTokenImage,
-            columns,
+            chosenActions,
             rows,
             state.FullAuto || modifiers is null
                 ? null

@@ -14,6 +14,7 @@ public sealed partial class Encounter
                 MoveSelections: state.MoveSelections,
                 BeforeMajorActions: state.BeforeMajorActions,
                 AfterMajorActions: state.AfterMajorActions,
+                MiddleMinorAction: state.MiddleMinorAction,
                 ActionsResolved: state.ActionsResolved,
                 RangeColour: state.RangeColour,
                 Speed: state.Speed,

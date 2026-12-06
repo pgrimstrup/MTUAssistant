@@ -25,14 +25,9 @@ export function renderPlayerActions(host,state,doc = globalThis.document) {
         image.onerror=()=>{frame.replaceChildren();fallback();};
     } else fallback();
     const identity=add(header,'div'); add(identity,'h3',summary.name); add(identity,'p',summary.secondary);
-    const columns=add(host,'div',null,'action-columns');
-    for (const column of summary.columns) {
-        const group=add(columns,'section'); add(group,'h3',column.title);
-        for (const button of column.buttons) {
-            const item=add(group,'button',button.text,`action-button${button.selected ? ' chosen' : ''}`);
-            item.type='button'; item.disabled=true; item.setAttribute('aria-pressed',String(button.selected));
-        }
-    }
+    // The three action rows, each with the action chosen in it. Nothing here can be changed.
+    const actions=add(host,'dl',null,'action-rows');
+    for (const action of summary.actions) { add(actions,'dt',action.label); add(actions,'dd',action.value); }
     const attacks=summary.isNpc ? [] : summary.targetAttackModifiers ?? (summary.attackModifiers ? [{modifiers:summary.attackModifiers}] : []);
     if (attacks.length) {
         const names=[...new Set(attacks.flatMap(a=>a.modifiers.rows.map(r=>r.name)))];

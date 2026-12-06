@@ -390,7 +390,8 @@ export class Battlemap {
         const session=drag.automaticMove;
         const preview=automaticMoveRange(session.context,column,row);
         if (!preview) return;
-        this.automaticMovePreview=preview.range;
+        // With no Move selected the preview hides this token's circle instead of drawing one.
+        this.automaticMovePreview=preview.range ?? {id:session.context.id,hidden:true};
         this.drawMovementRanges();
         if (session.moves === preview.moves) return;
         session.moves=preview.moves;
@@ -1001,7 +1002,7 @@ export class Battlemap {
     setMovementRanges(ranges) { this.movementRanges = ranges; this.drawMovementRanges(); }
     displayMovementRanges() {
         return this.automaticMovePreview
-            ? [...(this.movementRanges ?? []).filter(r=>r.id!==this.automaticMovePreview.id),this.automaticMovePreview]
+            ? [...(this.movementRanges ?? []).filter(r=>r.id!==this.automaticMovePreview.id),...(this.automaticMovePreview.hidden ? [] : [this.automaticMovePreview])]
             : this.movementRanges ?? [];
     }
     drawMovementRanges() {

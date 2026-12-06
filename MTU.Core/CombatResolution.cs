@@ -83,6 +83,7 @@ public sealed partial class Encounter
             ActionsResolved = true,
             SpeedBurstsUsed = state.SpeedBurstsUsed + state.PendingSpeedBursts,
             AutomaticMove = false,
+            AutomaticMoveRows = null,
             RangeColumn = null,
             RangeRow = null,
             TurnOriginColumn = actor.Column,

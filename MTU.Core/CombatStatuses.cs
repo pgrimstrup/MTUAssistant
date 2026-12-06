@@ -17,21 +17,7 @@ public sealed partial class Encounter
         if (hiding && state.MajorAction is "Melee Attack" or "Ranged Attack")
             state = ReleaseTargetReaction(state with { MajorAction = null });
         if (hiding)
-            state = state with
-            {
-                BeforeMajorActions = state
-                    .ColumnActions(1)
-                    .Where(a => a is not ("Aim" or "Tag Target"))
-                    .ToArray(),
-                AfterMajorActions = state
-                    .ColumnActions(3)
-                    .Where(a => a is not ("Aim" or "Tag Target"))
-                    .ToArray(),
-                MinorActions = (state.MinorActions ?? [])
-                    .Where(a => a is not ("Aim" or "Tag Target"))
-                    .ToArray(),
-                AimSelections = 0,
-            };
+            state = state.Without(a => a is "Aim" or "Tag Target");
         actions[id] = hiding ? ClearTargets(state) : state;
     }
 

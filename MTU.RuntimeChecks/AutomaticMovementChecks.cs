@@ -86,16 +86,80 @@ public static class AutomaticMovementChecks
                 && restored.AutomaticMoveFor(repositioned)!.Column == 0,
             "Automatic movement and origin survive reload"
         );
-        e.ChooseAction(1, "Aim", roster);
         Check(
-            e.AutomaticMoveFor(roster) is null,
-            "Manual action selection ends automatic movement control"
+            Move(e, 0, 0)
+                && e.ActionFor(1).MinorCount == 0
+                && !e.ActionFor(1).AutomaticMove
+                && e.ActionFor(1).MovementDiameter is null,
+            "Dragging back to where the turn started clears the Moves"
+        );
+        string Colour(Encounter encounter, int column, int row) =>
+            encounter
+                .MovementRanges(new[] { actor with { Column = column, Row = row }, foe })
+                .Single(r => r.Id == 1)
+                .Colour;
+        var mixed = Fresh();
+        mixed.ChooseAction(1, "Reload (fast)", roster, 2);
+        Check(
+            mixed.AutomaticMoveFor(roster) is { FixedMoves: 0, MaxMoves: 2 },
+            "Dragging can fill every row with nothing chosen"
+        );
+        Check(
+            Move(mixed, 5, 7)
+                && mixed.ActionFor(1).SequenceSummary == "Move → Reload (fast) → Move"
+                && mixed.ActionFor(1).AutomaticMoveRows!.SequenceEqual(new[] { 1, 3 }),
+            "Dragging sets Move in the rows around a chosen action"
+        );
+        Check(
+            Colour(mixed, 5, 7) == CombatActionChoices.OutOfRangeColour
+                && Colour(mixed, 4, 7) == mixed.ActionFor(1).RangeColour,
+            "The circle is orange only when the token is beyond the Moves the rows can hold"
+        );
+        Check(
+            Move(mixed, 2, 4)
+                && mixed.ActionFor(1).SequenceSummary == "Move → Reload (fast)"
+                && Move(mixed, 0, 0)
+                && mixed.ActionFor(1).SequenceSummary == "Reload (fast)"
+                && mixed.ActionFor(1).MovementDiameter is null,
+            "Dragging back takes the Moves away again, last one first, and keeps the chosen action"
+        );
+        var chosenMove = Fresh();
+        chosenMove.ChooseAction(1, "Move", roster, 3);
+        Check(
+            chosenMove.AutomaticMoveFor(roster) is { FixedMoves: 1, MaxMoves: 3 }
+                && Move(chosenMove, 4, 7)
+                && chosenMove.ActionFor(1).AutomaticMoveRows!.SequenceEqual(new[] { 1 })
+                && chosenMove.ActionFor(1).MoveCount == 2
+                && Move(chosenMove, 0, 0)
+                && chosenMove.ActionFor(1).RowAction(3) == "Move"
+                && chosenMove.ActionFor(1).MoveCount == 1,
+            "A Move chosen by hand counts towards the distance and is never taken away"
+        );
+        Move(chosenMove, 4, 7);
+        chosenMove.ChooseAction(1, "Aim", roster, 1);
+        Check(
+            chosenMove.ActionFor(1).AutomaticMoveRows!.Count == 0
+                && !chosenMove.ActionFor(1).AutomaticMove,
+            "Choosing another action in a dragged row makes the row the GM's own"
         );
         var manual = Fresh();
         manual.ChooseAction(1, "Leadership", roster, 2);
         Check(
-            manual.AutomaticMoveFor(roster) is null,
-            "Other selected actions prevent automatic Move"
+            manual.AutomaticMoveFor(roster)!.MaxMoves == 1
+                && Move(manual, 5, 7)
+                && manual.ActionFor(1).SequenceSummary == "Move → Leadership"
+                && Colour(manual, 5, 7) == CombatActionChoices.OutOfRangeColour,
+            "With a major action dragging selects one Move, before it"
+        );
+        manual.ResetActions(1, roster);
+        manual.ChooseAction(1, "Leadership", roster);
+        manual.ChooseAction(1, "Other", roster, 3);
+        Check(
+            manual.AutomaticMoveFor(roster)!.MaxMoves == 0
+                && Move(manual, 5, 7)
+                && manual.ActionFor(1).MoveCount == 0
+                && manual.MovementRanges(roster).Count == 0,
+            "With every row taken dragging selects no Move"
         );
         var other = Fresh();
         var c = other.AutomaticMoveFor(roster)!;

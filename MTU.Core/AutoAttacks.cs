@@ -157,12 +157,8 @@ public sealed partial class Encounter
             PreviewTargetIndex = 0,
         };
         if (state.AutomaticFire)
-            state = state with
+            state = state.Without(a => a == "Aim") with
             {
-                BeforeMajorActions = state.ColumnActions(1).Where(a => a != "Aim").ToArray(),
-                AfterMajorActions = state.ColumnActions(3).Where(a => a != "Aim").ToArray(),
-                MinorActions = (state.MinorActions ?? []).Where(a => a != "Aim").ToArray(),
-                AimSelections = 0,
                 CarriedAimBonus = 0,
                 ResolvedAimBonus = null,
             };

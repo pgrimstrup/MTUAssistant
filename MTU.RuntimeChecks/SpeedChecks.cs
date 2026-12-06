@@ -41,7 +41,7 @@ public static class SpeedChecks
             var e = Fresh();
             e.ChooseAction(1, "Change Stance", roster);
             e.SetStance(1, sample.Item1, roster);
-            e.ChooseAction(1, "Move", roster);
+            e.ChooseAction(1, "Move", roster, 2);
             Check(
                 e.ActionFor(1).MovementDiameter == sample.Item2,
                 "Speed 9 Move diameter in " + sample.Item1
@@ -49,12 +49,12 @@ public static class SpeedChecks
         }
         var moves = Fresh();
         moves.ChooseAction(1, "Move", roster);
-        moves.ChooseAction(1, "Move", roster);
+        moves.ChooseAction(1, "Move", roster, 2);
         Check(
             moves.ActionFor(1).MovementDiameter == 37.5,
             "Two Move actions use twice the character Speed"
         );
-        moves.ChooseAction(1, "Move", roster);
+        moves.ChooseAction(1, "Move", roster, 3);
         Check(
             moves.ActionFor(1).MovementDiameter == 55.5,
             "Three Move actions use three times Speed"

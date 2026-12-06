@@ -89,8 +89,8 @@ public static class SpeedBurstChecks
             e.ActionFor(1).MovementDiameter == 25.5 && e.ActionFor(1).SpeedBurstsAvailable == 1,
             "Speed Burst doubles Speed for the Move and counts it against the remaining bursts"
         );
-        e.ChooseAction(1, "Move", roster);
-        e.ChooseAction(1, "Move", roster);
+        e.ChooseAction(1, "Move", roster, 2);
+        e.ChooseAction(1, "Move", roster, 3);
         Check(
             e.ActionFor(1).MovementDiameter == 61.5 && e.ActionFor(1).SpeedBurstsAvailable == 0,
             "Two bursts and three Moves cover 12 + 12 + 6 m"
@@ -140,7 +140,7 @@ public static class SpeedBurstChecks
         crouched.ChooseAction(1, "Change Stance", roster);
         crouched.SetStance(1, "Crouching", roster);
         crouched.SetSpeedBurst(1, true, roster);
-        crouched.ChooseAction(1, "Move", roster);
+        crouched.ChooseAction(1, "Move", roster, 2);
         Check(crouched.ActionFor(1).MovementDiameter == 13.5, "Stance scales the doubled Speed");
 
         var auto = Fresh();

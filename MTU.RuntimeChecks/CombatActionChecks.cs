@@ -156,7 +156,7 @@ public static class CombatActionChecks
         Check(aimShoot.ActionFor(1).AimBonus == 0, "Ranged Attack consumes its Aim bonus");
         var aimAimMove = Fresh();
         aimAimMove.ChooseAction(1, "Aim", roster, 1);
-        aimAimMove.ChooseAction(1, "Aim", roster, 1);
+        aimAimMove.ChooseAction(1, "Aim", roster, 2);
         aimAimMove.ChooseAction(1, "Move", roster, 3);
         Check(
             aimAimMove.ActionFor(1).SequenceSummary == "Aim → Aim → Move"
@@ -164,8 +164,8 @@ public static class CombatActionChecks
             "Aim-Aim-Move clears the Aim bonus"
         );
         var carriedShot = Fresh();
-        for (var count = 0; count < 3; count++)
-            carriedShot.ChooseAction(1, "Aim", roster, 1);
+        for (var row = 1; row <= 3; row++)
+            carriedShot.ChooseAction(1, "Aim", roster, row);
         carriedShot.ResolveActions(1, roster);
         carriedShot.Next(roster);
         carriedShot.Next(roster);
@@ -196,7 +196,7 @@ public static class CombatActionChecks
         );
         var reloadAim = Fresh();
         reloadAim.ChooseAction(1, "Reload (fast)", roster, 1);
-        reloadAim.ChooseAction(1, "Aim", roster, 3);
+        reloadAim.ChooseAction(1, "Aim", roster, 2);
         reloadAim.ChooseAction(1, "Aim", roster, 3);
         Check(
             reloadAim.ActionFor(1).MinorCount == 3
@@ -206,7 +206,7 @@ public static class CombatActionChecks
         );
         var moveReloadAim = Fresh();
         moveReloadAim.ChooseAction(1, "Move", roster, 1);
-        moveReloadAim.ChooseAction(1, "Reload (fast)", roster, 1);
+        moveReloadAim.ChooseAction(1, "Reload (fast)", roster, 2);
         moveReloadAim.ChooseAction(1, "Aim", roster, 3);
         Check(
             moveReloadAim.ActionFor(1).SequenceSummary == "Move → Reload (fast) → Aim"
@@ -227,30 +227,35 @@ public static class CombatActionChecks
             e.ActionFor(1).MinorCount == 2
                 && e.ActionFor(1).ColumnActions(1).Count == 1
                 && e.ActionFor(1).ColumnActions(3).Count == 1,
-            "Duplicated minor columns have independent selections"
+            "The two minor rows have independent selections"
         );
         Check(
-            CombatActionChoices.Major.All(a => !e.CanChooseAction(1, a)),
-            "Two minors leave no available major action"
+            CombatActionChoices.Major.All(a => e.CanChooseAction(1, a)),
+            "A major action can still be chosen over two minor actions"
         );
-        e.ChooseAction(1, "Reload (fast)", roster, 3);
         e.ChooseAction(1, "Leadership", roster, 2);
         e.ChooseAction(1, "Skill Check", roster, 2);
-        Check(e.ActionFor(1).MajorAction == "Skill Check", "Major selections remain exclusive");
+        Check(
+            e.ActionFor(1).MajorAction == "Skill Check"
+                && e.ActionFor(1).RowAction(1) == "Reload (fast)"
+                && e.ActionFor(1).RowAction(3) is null,
+            "Major selections remain exclusive and keep Minor Before"
+        );
+        e.ClearAction(1, 1, roster);
         e.ChooseAction(1, "Aim", roster, 3);
         Check(
             e.ActionFor(1).MajorAction == "Skill Check"
                 && e.ActionFor(1).MinorCount == 1
                 && e.ActionFor(1).ColumnActions(1).Count == 0,
-            "Minor selection replaces the earlier minor and preserves major"
+            "The one minor action can move to Minor After once Minor Before is None"
         );
         e = Fresh();
         for (var i = 1; i <= 3; i++)
         {
-            e.ChooseAction(1, "Aim", roster, 3);
+            e.ChooseAction(1, "Aim", roster, i);
             Check(
                 e.ActionFor(1).AimSelections == i && e.ActionFor(1).AimBonus == i,
-                "Aim cycles within its own column"
+                "Each row of Aim adds one"
             );
         }
         e.ResolveActions(1, roster);
@@ -258,25 +263,27 @@ public static class CombatActionChecks
         e.Next(roster);
         Check(
             e.ActionFor(1).MinorCount == 0 && e.ActionFor(1).AimBonus == 3,
-            "Aim carries while both minor columns reset"
+            "Aim carries while every row resets"
         );
         for (var i = 1; i <= 3; i++)
-            e.ChooseAction(1, "Aim", roster, 1);
+            e.ChooseAction(1, "Aim", roster, i);
         Check(e.ActionFor(1).AimBonus == 6, "Aim remains capped at six");
-        e.ChooseAction(1, "Aim", roster, 1);
-        Check(e.ActionFor(1).AimBonus == 3, "Cycling off retains carried Aim");
+        for (var i = 1; i <= 3; i++)
+            e.ClearAction(1, i, roster);
+        Check(e.ActionFor(1).AimBonus == 3, "Clearing the rows retains carried Aim");
         e = Fresh();
         foreach (var count in new[] { 1, 2, 3 })
         {
-            e.ChooseAction(1, "Move", roster, 3);
+            e.ChooseAction(1, "Move", roster, count);
             Check(
                 e.ActionFor(1).MoveSelections == count
                     && e.MovementRanges(roster).Single().Diameter == 1.5 + 12 * count,
-                "Move cycles in either minor column"
+                "Each row of Move adds a Move to the circle"
             );
         }
-        e.ChooseAction(1, "Move", roster, 3);
-        Check(e.MovementRanges(roster).Count == 0, "Fourth Move click clears the circle");
+        foreach (var row in new[] { 1, 2, 3 })
+            e.ClearAction(1, row, roster);
+        Check(e.MovementRanges(roster).Count == 0, "Clearing every Move clears the circle");
         var restored = new Encounter();
         restored.Restore(
             JsonSerializer.Deserialize<EncounterSnapshot>(
@@ -385,15 +392,14 @@ public static class CombatActionChecks
         );
         e = Fresh();
         e.ChooseAction(1, "Draw/Holster", roster, 1);
-        e.ChooseAction(1, "Other", roster, 1);
-        e.ChooseAction(1, "Move", roster, 3);
+        e.ChooseAction(1, "Other", roster, 2);
         e.ChooseAction(1, "Move", roster, 3);
         Check(
-            e.ActionFor(1).MinorCount == 4
+            e.ActionFor(1).MinorCount == 3
                 && CombatActionChoices
                     .Minor.Where(a => a != "Tag Target")
                     .All(a => e.CanChooseAction(1, a)),
-            "GM can manage the overall minor allowance without blocked cycles or errors"
+            "Three minor actions fill the three rows, and any of them can still be changed"
         );
         var originCheck = Fresh();
         var movedRoster = new[] { hero with { Column = 8, Row = 9 }, enemy };
@@ -402,13 +408,11 @@ public static class CombatActionChecks
             originCheck.MovementRanges(movedRoster).Single() is { Column: 2, Row: 3 },
             "Selecting Move after moving still uses the turn-start cell"
         );
-        originCheck.ChooseAction(1, "Move", movedRoster, 1);
-        originCheck.ChooseAction(1, "Move", movedRoster, 1);
-        originCheck.ChooseAction(1, "Move", movedRoster, 1);
+        originCheck.ClearAction(1, 1, movedRoster);
         originCheck.ChooseAction(1, "Move", movedRoster, 3);
         Check(
             originCheck.MovementRanges(movedRoster).Single() is { Column: 2, Row: 3 },
-            "Cycling Move off and on never shifts the turn origin"
+            "Taking Move off and choosing it again never shifts the turn origin"
         );
         var restoredOrigin = new Encounter();
         restoredOrigin.Restore(
@@ -462,6 +466,29 @@ public static class CombatActionChecks
             0,
             new Dictionary<int, int> { [hero.Id] = 20 },
             () => 7
+        );
+        Check(
+            CombatActionSummary.Create(summaryEncounter, hero, [hero, enemy], loadout)!.Rows.Last()
+                is { Label: "Result", Value: "" },
+            "Result is empty before any action is chosen"
+        );
+        var carriedSummary = new Encounter();
+        carriedSummary.Restore(
+            summaryEncounter.Snapshot() with
+            {
+                Actions = new Dictionary<int, CombatantActionState>
+                {
+                    [hero.Id] = summaryEncounter.ActionFor(hero.Id) with { CarriedAimBonus = 2 },
+                },
+            },
+            [hero, enemy]
+        );
+        Check(
+            CombatActionSummary
+                .Create(carriedSummary, hero, [hero, enemy], loadout)!
+                .Rows.Last()
+                .Value == "Aim +2 carried over",
+            "Result names a carried Aim bonus only when there is one"
         );
         summaryEncounter.ChooseAction(hero.Id, "Ranged Attack", [hero, enemy]);
         summaryEncounter.SetTarget(hero.Id, enemy.Id, [hero, enemy]);
@@ -640,7 +667,7 @@ public static class CombatActionChecks
         );
         var movement = Fresh();
         movement.ChooseAction(hero.Id, "Change Stance", roster);
-        movement.ChooseAction(hero.Id, "Move", roster);
+        movement.ChooseAction(hero.Id, "Move", roster, 2);
         Check(
             movement.ActionFor(hero.Id).MovementDiameter == 13.5,
             "Standing movement remains unchanged"
@@ -650,19 +677,17 @@ public static class CombatActionChecks
             movement.ActionFor(hero.Id).MovementDiameter == 7.5,
             "Crouching halves movement allowance"
         );
-        movement.ChooseAction(hero.Id, "Move", roster);
+        movement.ChooseAction(hero.Id, "Move", roster, 3);
         Check(movement.ActionFor(hero.Id).MovementDiameter == 13.5, "Two crouching moves");
         movement.SetStance(hero.Id, "Prone", roster);
         Check(
             movement.ActionFor(hero.Id).MovementDiameter == 7.5,
             "Prone quarters movement allowance"
         );
-        movement.ChooseAction(hero.Id, "Move", roster);
-        Check(movement.ActionFor(hero.Id).MovementDiameter == 10.5, "Three prone moves");
         var restoredMovement = new Encounter();
         restoredMovement.Restore(movement.Snapshot(), roster);
         Check(
-            restoredMovement.MovementRanges(roster).Single().Diameter == 10.5,
+            restoredMovement.MovementRanges(roster).Single().Diameter == 7.5,
             "Stance movement survives reload"
         );
         var origin = movement.ActionFor(hero.Id).TurnOriginColumn;
@@ -709,7 +734,7 @@ public static class CombatActionChecks
         );
         var combinedAim = Fresh();
         combinedAim.ChooseAction(hero.Id, "Aim", roster);
-        combinedAim.ChooseAction(hero.Id, "Aim", roster);
+        combinedAim.ChooseAction(hero.Id, "Aim", roster, 2);
         combinedAim.ResolveActions(1, roster);
         combinedAim.Next(roster);
         combinedAim.Next(roster);
@@ -724,9 +749,8 @@ public static class CombatActionChecks
         );
         combinedAim.ResetActions(hero.Id, roster);
         Check(
-            combinedAim.ActionFor(1).AimBonus == 2
-                && combinedAim.ActionFor(1).ButtonText("Aim") == "Aim x0",
-            "Carried Aim stays separate from this turn button count"
+            combinedAim.ActionFor(1).AimBonus == 2 && combinedAim.ActionFor(1).RowAction(1) is null,
+            "Carried Aim stays separate from this turn's rows"
         );
         Check(!summary.Rows.Any(r => r.Label == "Aim"), "No Aim row for zero bonuses");
         var attackerA = new SceneCombatant(
@@ -1080,8 +1104,16 @@ public static class CombatActionChecks
         Check(
             CombatActionSummary
                 .Create(tagged, hero, roster, trackerLoadout, true)!
-                .Columns.Sum(c => c.Buttons.Count(b => b.Text == "Tag Target")) == 2,
-            "Cast action columns show Tag Target only with Smart Tracker"
+                .Actions.Select(a => (a.Label, a.Value))
+                .SequenceEqual(
+                    new[]
+                    {
+                        ("Minor Before", "Tag Target"),
+                        ("Major Action", "Do nothing"),
+                        ("Minor After", "None"),
+                    }
+                ),
+            "Cast action rows show each row's chosen action"
         );
         tagged.ResolveActions(1, roster, true);
         Check(
@@ -1113,8 +1145,8 @@ public static class CombatActionChecks
         Check(
             !CombatActionSummary
                 .Create(tagged, hero, roster, trackerLoadout, true)!
-                .Columns.Any(c => c.Buttons.Any(b => b.Text == "Tag Target")),
-            "Cast hides Tag Target without equipped Smart Tracker"
+                .Actions.Any(a => a.Value == "Tag Target"),
+            "Cast shows no Tag Target once it is no longer chosen"
         );
         tagged.ChooseAction(1, "Ranged Attack", roster);
         tagged.SetTarget(1, 2, roster);
@@ -1194,58 +1226,185 @@ public static class CombatActionChecks
                 && !hiddenMinor.CanChooseAction(1, "Tag Target", true),
             "Unchecking Hiding restores Aim but cleared targets must be hit again before tagging"
         );
+        static bool Refused(Action change)
+        {
+            try
+            {
+                change();
+                return false;
+            }
+            catch (ArgumentException)
+            {
+                return true;
+            }
+        }
         var priority = Fresh();
         priority.ChooseAction(1, "Ranged Attack", roster);
         priority.ChooseAction(1, "Move", roster);
         Check(
             priority.ActionFor(1).MajorAction == "Ranged Attack"
-                && priority.ActionFor(1).MoveSelections == 1,
-            "Move starts at one with a major"
+                && priority.ActionFor(1).MoveSelections == 1
+                && priority.ActionFor(1).RowEnabled(1)
+                && !priority.ActionFor(1).RowEnabled(3),
+            "A minor action before a major action closes Minor After"
+        );
+        Check(
+            Refused(() => priority.ChooseAction(1, "Aim", roster, 3))
+                && priority.ActionFor(1).RowAction(3) is null,
+            "A closed row refuses an action"
         );
         priority.ChooseAction(1, "Move", roster);
+        Check(
+            priority.ActionFor(1).MoveSelections == 1,
+            "Choosing the same action again keeps it: nothing stacks or toggles"
+        );
+        priority.ClearAction(1, 1, roster);
         Check(
             priority.ActionFor(1).MajorAction == "Ranged Attack"
                 && priority.ActionFor(1).MinorCount == 0
-                && priority.MovementRanges(roster).Count == 0,
-            "Second Move click toggles off and keeps major"
+                && priority.MovementRanges(roster).Count == 0
+                && priority.ActionFor(1).RowEnabled(1)
+                && priority.ActionFor(1).RowEnabled(3),
+            "None reopens both minor rows and keeps the major action"
         );
-        priority.ChooseAction(1, "Move", roster);
         priority.ChooseAction(1, "Aim", roster, 3);
         Check(
-            priority.ActionFor(1).MajorAction == "Ranged Attack"
+            priority.ActionFor(1).RowAction(3) == "Aim"
                 && priority.ActionFor(1).MinorCount == 1
-                && priority.ActionFor(1).MoveSelections == 0
-                && priority.ActionFor(1).ButtonText("Aim", 3) == "Aim x1",
-            "Aim replaces Move across columns while major stays selected"
+                && !priority.ActionFor(1).RowEnabled(1),
+            "A minor action after a major action closes Minor Before"
         );
-        priority.ChooseAction(1, "Aim", roster, 3);
-        Check(
-            priority.ActionFor(1).MinorCount == 0
-                && priority.ActionFor(1).MajorAction == "Ranged Attack",
-            "Aim toggles one to zero with major"
-        );
-        priority.ChooseAction(1, "Reload (fast)", roster);
         priority.ChooseAction(1, "Other", roster, 3);
         Check(
             priority.ActionFor(1).MinorCount == 1
-                && priority.ActionFor(1).IsSelected("Other", 3)
-                && !priority.ActionFor(1).IsSelected("Reload (fast)")
+                && priority.ActionFor(1).RowAction(3) == "Other"
+                && !priority.ActionFor(1).IsSelected("Aim")
                 && priority.ActionFor(1).MajorAction == "Ranged Attack",
-            "Any minor replaces all other minors with a major selected"
+            "A row holds one action, so a new choice replaces the old one"
         );
-        var clickCounts = new CombatantActionState(
-            CarriedAimBonus: 3,
-            BeforeMajorActions: ["Aim"],
-            AfterMajorActions: ["Aim", "Aim"]
+        priority.ClearAction(1, 2, roster);
+        Check(
+            priority.ActionFor(1).MajorAction is null
+                && priority.ActionFor(1).RowEnabled(1)
+                && priority.ActionFor(1).RowEnabled(3),
+            "Do nothing opens both minor rows"
+        );
+        priority.ChooseAction(1, "Aim", roster, 1);
+        priority.ChooseAction(1, "Aim", roster, 2);
+        Check(
+            priority.ActionFor(1).MajorAction is null
+                && priority.ActionFor(1).RowAction(2) == "Aim"
+                && priority.ActionFor(1).MinorCount == 3
+                && priority.ActionFor(1).RowEnabled(1)
+                && priority.ActionFor(1).RowEnabled(3)
+                && priority.ActionFor(1).SequenceSummary == "Aim → Aim → Other"
+                && priority.ActionFor(1).AimBonus == 0,
+            "A minor action in the Major Action row makes three minor actions, in row order"
+        );
+        var threeMinors = new Encounter();
+        threeMinors.Restore(
+            JsonSerializer.Deserialize<EncounterSnapshot>(
+                JsonSerializer.Serialize(priority.Snapshot())
+            )!,
+            roster
         );
         Check(
-            clickCounts.ButtonText("Aim", 1) == "Aim x1"
-                && clickCounts.ButtonText("Aim", 3) == "Aim x2"
-                && clickCounts.AimBonus == 6,
-            "Aim buttons show only current per-column selections, excluding carry"
+            new[] { 1, 2, 3 }
+                .Select(threeMinors.ActionFor(1).RowAction)
+                .SequenceEqual(new[] { "Aim", "Aim", "Other" }),
+            "Three minor actions keep their rows across a reload"
+        );
+        priority.ChooseAction(1, "Melee Attack", roster);
+        Check(
+            priority.ActionFor(1).MajorAction == "Melee Attack"
+                && priority.ActionFor(1).RowAction(1) == "Aim"
+                && priority.ActionFor(1).RowAction(3) is null
+                && !priority.ActionFor(1).RowEnabled(3),
+            "A major action chosen over two minor actions keeps Minor Before and clears Minor After"
+        );
+        var copied = Fresh();
+        Check(
+            copied.ActionFor(1).CopyableAction(2) is null
+                && copied.ActionFor(1).CopyableAction(3) is null,
+            "Nothing to copy from an empty row"
+        );
+        copied.ChooseAction(1, "Move", roster);
+        Check(
+            copied.ActionFor(1).CopyableAction(2) == "Move"
+                && copied.ActionFor(1).CopyableAction(3) is null,
+            "A row copies the minor action from the row above"
+        );
+        copied.ChooseAction(1, copied.ActionFor(1).CopyableAction(2)!, roster, 2);
+        copied.ChooseAction(1, copied.ActionFor(1).CopyableAction(3)!, roster, 3);
+        Check(
+            copied.ActionFor(1).MoveCount == 3 && copied.ActionFor(1).MovementDiameter == 37.5,
+            "Three Moves are three rows of Move"
+        );
+        copied.ChooseAction(1, "Ranged Attack", roster);
+        Check(
+            copied.ActionFor(1).CopyableAction(3) is null,
+            "A major action is never copied into Minor After"
+        );
+        var quickAim = Fresh();
+        quickAim.ChooseAction(1, "Move", roster);
+        quickAim.AimUnsetActions(1, roster);
+        Check(
+            quickAim.ActionFor(1).SequenceSummary == "Move → Aim → Aim"
+                && quickAim.ActionFor(1).AimBonus == 2,
+            "The Aim quickAim selector fills every row with nothing chosen"
+        );
+        quickAim.ChooseAction(1, "Ranged Attack", roster);
+        Check(
+            quickAim.ActionFor(1).SequenceSummary == "Move → Ranged Attack"
+                && !quickAim.ActionFor(1).RowEnabled(3),
+            "The attack quickAim selector keeps Minor Before and clears Minor After"
+        );
+        quickAim.ResetActions(1, roster);
+        quickAim.ChooseAction(1, "Ranged Attack", roster);
+        quickAim.AimUnsetActions(1, roster);
+        Check(
+            quickAim.ActionFor(1).SequenceSummary == "Aim → Ranged Attack"
+                && quickAim.ActionFor(1).RangedAimBonus == 1,
+            "With a major action the Aim quickAim selector aims once, before it"
+        );
+        quickAim.SetCoverStatus(1, false, true, roster);
+        Check(
+            Refused(() => quickAim.AimUnsetActions(1, roster)),
+            "No Aim quickAim selector while Hiding"
+        );
+        var stacked = Fresh();
+        var stackedSnapshot = stacked.Snapshot();
+        stacked.Restore(
+            stackedSnapshot with
+            {
+                Actions = new Dictionary<int, CombatantActionState>(stackedSnapshot.Actions!)
+                {
+                    [1] = stacked.ActionFor(1) with
+                    {
+                        CarriedAimBonus = 3,
+                        BeforeMajorActions = ["Aim"],
+                        AfterMajorActions = ["Aim", "Aim"],
+                    },
+                    [2] = stacked.ActionFor(2) with
+                    {
+                        MajorAction = "Ranged Attack",
+                        BeforeMajorActions = ["Move", "Move"],
+                        AfterMajorActions = ["Aim"],
+                    },
+                },
+            },
+            roster
+        );
+        Check(
+            new[] { 1, 2, 3 }
+                .Select(stacked.ActionFor(1).RowAction)
+                .SequenceEqual(new[] { "Aim", "Aim", "Aim" })
+                && stacked.ActionFor(1).AimBonus == 6
+                && stacked.ActionFor(2).SequenceSummary == "Move → Ranged Attack",
+            "An older save with stacked minor actions loads as one action per row"
         );
         Console.WriteLine(
-            "Ordered minor/major columns, Aim-Shoot/Shoot-Aim, sequence persistence, shared counts, cycles, generic Tactics and initiative Effects passed."
+            "One action per row, open and closed rows, copying, quick selectors, Aim-Shoot/Shoot-Aim, sequence persistence, older stacked saves, generic Tactics and initiative Effects passed."
         );
     }
 }

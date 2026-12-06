@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import {automaticMoveCount,automaticMoveRange} from '../../wwwroot/js/AutomaticMovement.js';
+import {automaticMoveCount,automaticMoveRange,outOfRangeColour} from '../../wwwroot/js/AutomaticMovement.js';
 import {Battlemap} from '../../wwwroot/js/Battlemap.js';
-for(const [distance,moves] of [[0,1],[6,1],[6.8,1],[6.8001,2],[12.8,2],[12.8001,3],[99,3]]) assert.equal(automaticMoveCount(distance,6),moves);
+for(const [distance,moves] of [[0,0],[1.5,1],[6,1],[6.8,1],[6.8001,2],[12.8,2],[12.8001,3],[99,3]]) assert.equal(automaticMoveCount(distance,6),moves);
 assert.equal(automaticMoveCount(9.8,9),1); assert.equal(automaticMoveCount(9.8001,9),2);
 assert.equal(automaticMoveCount(0,0),null);
 for(const [distance,burst,moves] of [[12.8,2,1],[12.8001,2,2],[24.8,2,2],[24.8001,2,3],[18.8,1,2],[18.8001,1,3],[6.8001,0,2]]) assert.equal(automaticMoveCount(distance,6,burst),moves,`speed bursts ${distance} m with ${burst}`);
@@ -9,6 +9,16 @@ assert.equal(automaticMoveRange({id:1,round:1,column:0,row:0,speed:6,burstMoves:
 const context={id:1,round:1,column:0,row:0,speed:6,colour:'#87cefa',isVisible:true};
 assert.equal(automaticMoveRange(context,2,4).moves,1);
 assert.equal(automaticMoveRange(context,5,7).moves,3);
+assert.deepEqual(automaticMoveRange(context,0,0),{moves:0,range:null},'back on the starting square no Move is selected and no circle is shown');
+// Rows already taken leave fewer Moves: beyond them the circle is orange, and a Move chosen by hand always stays.
+const twoFree={...context,fixedMoves:0,maxMoves:2};
+assert.equal(automaticMoveRange(twoFree,4,7).range.colour,'#87cefa','within two Moves keeps the combatant colour');
+const beyond=automaticMoveRange(twoFree,5,7);
+assert.deepEqual([beyond.moves,beyond.range.diameter,beyond.range.colour],[2,25.5,outOfRangeColour],'past the free rows the circle stays at two Moves and turns orange');
+assert.deepEqual(automaticMoveRange({...context,fixedMoves:0,maxMoves:0},5,7),{moves:0,range:null},'no free row selects no Move');
+const fixed=automaticMoveRange({...context,fixedMoves:1,maxMoves:3},0,0);
+assert.deepEqual([fixed.moves,fixed.range.diameter,fixed.range.colour],[1,13.5,'#87cefa'],'a Move chosen by hand stays when dragged back');
+assert.equal(automaticMoveRange(context,20,0).range.colour,outOfRangeColour,'beyond three Moves is out of range');
 const map=new Battlemap({style:{}},{gridSize:100},'auto-move-test');
 map.combatMode=true;map.selectedId=1;map.automaticMoveContext=context;
 map.drawMovementRanges=()=>{};
@@ -24,6 +34,10 @@ assert.deepEqual([map.automaticMovePreview.column,map.automaticMovePreview.row],
 assert.equal(calls.length,3,'outward and inward drag crossings update action counts');
 map.movementRanges=[{id:1,diameter:25.5},{id:2,diameter:9.5}];
 assert.equal(map.displayMovementRanges().find(r=>r.id===1).diameter,13.5,'local and Cast circle use live drag preview');
+map.previewAutomaticMovement(drag,0,0);await map.automaticMoveQueue;
+assert.deepEqual(map.displayMovementRanges().map(r=>r.id),[2],'dragging back to the start hides the circle for GM and Cast');
+assert.equal(calls.length,4,'returning to the start clears the Moves on the server');
+map.previewAutomaticMovement(drag,1,0);await map.automaticMoveQueue;
 const other={token:{id:2},movementEpoch:map.movementEpoch};map.previewAutomaticMovement(other,2,4);assert.equal(other.automaticMove,undefined);
 map.readOnly=true;const readOnly={token:{id:1},movementEpoch:map.movementEpoch};map.previewAutomaticMovement(readOnly,2,4);assert.equal(readOnly.automaticMove,undefined);
 map.readOnly=false;map.automaticMoveContext=null;const manual={token:{id:1},movementEpoch:map.movementEpoch};map.previewAutomaticMovement(manual,2,4);assert.equal(manual.automaticMove,undefined);

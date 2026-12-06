@@ -109,7 +109,7 @@ const combatTokens=[
 const revealedFog=new Set(); for(let column=1;column<=5;column++) for(let row=1;row<=4;row++) revealedFog.add(fogKey(column,row));
 const describe={id:4,campaignId:1,characterId:104,name:'Combatant 4',hasTokenImage:false,isAnimal:false,description:'A guard.',skills:'Gun Combat 1',overview:[{label:'Species',value:'Human'}],attributes:[],rows:[]};
 const turnSummary={id:1,characterId:101,name:'Combatant 1',secondary:'Sam',isNpc:false,hasTokenImage:false,
-    columns:[{title:'Major Action',buttons:[{text:'Ranged Attack',selected:true}]}],rows:[{label:'Target',value:'Combatant 4'}],
+    actions:[{label:'Major Action',value:'Ranged Attack'}],rows:[{label:'Target',value:'Combatant 4'}],
     attackModifiers:{rows:[{name:'DEX',dm:1},{name:'Medium Range',dm:0}],total:1,unavailableReason:null}};
 function gmSnapshot({tracker,view,measure,description=describe,summary=turnSummary}) {
     const map={characterTokens:new Map(combatTokens.map(t=>[t.id,t])),revealedFog,movementTrails:new Map([[1,{id:1,fromColumn:1,fromRow:1,toColumn:2,toRow:2,isNpc:false}]]),
