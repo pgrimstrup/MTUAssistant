@@ -30,7 +30,7 @@
                         <td>@CareerRules.AgeAtStart(term.Number)</td>
                         <td>@term.Service</td>
                         <td>@Outcome(term.Survival)</td>
-                        @* Blank unless the term brought a commission or a promotion. *@
+                        @* Blank unless the term brought a graduation, a commission or a promotion. *@
                         <td>@promotions.GetValueOrDefault(term.Id)</td>
                         <td>@(hasRank ? progress[term.Id].Label : null)</td>
                         <td class="row-actions" rowspan="@(hasNotes ? 2 : 1)"><button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => Edit(term)" disabled="@busy">Edit</button> <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => ConfirmDelete(term)" disabled="@busy">Delete</button></td>
@@ -54,8 +54,18 @@
                 </div>
                 <div class="term-checks">
                     <label class="check"><input type="checkbox" class="form-check-input" @bind="survival" disabled="@busy" /> Survival Check</label>
-                    <label class="check @(CanCommission ? null : "unavailable")" title="@(CanCommission ? null : Military ? "Already commissioned in another term" : "Only military services have a Commission Check")"><input type="checkbox" class="form-check-input" checked="@Commissioned" @onchange="e => commission = e.Value is true" disabled="@(busy || !CanCommission)" /> Commission Check</label>
-                    <label class="check @(CanAdvance ? null : "unavailable")" title="@(CanAdvance ? null : Commissioned ? "Commissioned this term, so there is no Advancement Check" : $"{ServiceName} has no Advancement Check")"><input type="checkbox" class="form-check-input" checked="@(advancement && CanAdvance)" @onchange="e => advancement = e.Value is true" disabled="@(busy || !CanAdvance)" /> Advancement Check</label>
+                    @if (Education)
+                    {
+                        @* Study terms have no Commission or Advancement Check: they end in a graduation or not. *@
+                        <label class="check"><input type="checkbox" class="form-check-input" checked="@graduated" @onchange="SetGraduated" disabled="@busy" /> Graduated</label>
+                        <label class="check @(graduated ? null : "unavailable")" title="@(graduated ? null : "Only a graduate can have honors")"><input type="checkbox" class="form-check-input" checked="@(graduated && honors)" @onchange="e => honors = e.Value is true" disabled="@(busy || !graduated)" /> With Honors</label>
+                    }
+                    else
+                    {
+                        @if (CanDirectEntry) { <label class="check" title="Begins this term commissioned at O-1, and can still be promoted in it"><input type="checkbox" class="form-check-input" checked="@directEntry" @onchange="e => directEntry = e.Value is true" disabled="@busy" /> Direct Entry Officer</label> }
+                        <label class="check @(CanCommission ? null : "unavailable")" title="@(CanCommission ? null : DirectEntered ? "A Direct Entry Officer is already commissioned" : Military ? "Already commissioned in another term" : "Only military services have a Commission Check")"><input type="checkbox" class="form-check-input" checked="@Commissioned" @onchange="e => commission = e.Value is true" disabled="@(busy || !CanCommission)" /> Commission Check</label>
+                        <label class="check @(CanAdvance ? null : "unavailable")" title="@(CanAdvance ? null : "Commissioned this term, so there is no Advancement Check")"><input type="checkbox" class="form-check-input" checked="@(advancement && CanAdvance)" @onchange="e => advancement = e.Value is true" disabled="@(busy || !CanAdvance)" /> Advancement Check</label>
+                    }
                 </div>
                 <label class="notes-field">Notes <textarea class="form-control" rows="3" maxlength="4000" placeholder="Events during this term" @bind="notes" disabled="@busy"></textarea></label>
                 <div class="term-actions">
@@ -77,15 +87,21 @@
     private IReadOnlyList<CareerTerm> terms = [];
     private CareerTerm? pendingDelete;
     private string service = CareerServices.All[0], otherService = "", notes = "";
-    private bool survival = true, advancement, commission, busy, loading = true;
+    private bool survival = true, advancement, commission, graduated, honors, directEntry, busy, loading = true;
     // The term editor is a dialog over the career table, opened by Add term or a row's Edit.
     private bool editorOpen;
     private int editingId;
     private string? error;
     private string ServiceName => service == CareerServices.Other ? otherService.Trim() : service;
     private bool Military => CareerServices.IsMilitary(ServiceName);
+    // University and Military Academy: Graduated and With Honors replace the Commission and Advancement Checks.
+    private bool Education => CareerServices.IsEducation(ServiceName);
+    // Offered on the first military term straight after a term the character graduated from.
+    private bool CanDirectEntry => CareerRules.DirectEntryAvailable(terms, editingId, ServiceName);
+    private bool DirectEntered => directEntry && CanDirectEntry;
     // A character is commissioned once: the box is only live on a military term while no other term holds the commission.
-    private bool CanCommission => CareerRules.CommissionAvailable(terms, editingId, ServiceName);
+    // A Direct Entry Officer starts commissioned, so has no Commission Check but can still advance.
+    private bool CanCommission => !DirectEntered && CareerRules.CommissionAvailable(terms, editingId, ServiceName);
     private bool Commissioned => commission && CanCommission;
     // The commission comes first. If it passes, the character cannot also advance that term.
     private bool CanAdvance => CareerServices.HasAdvancement(ServiceName) && !Commissioned;
@@ -99,7 +115,15 @@
         catch (Exception) { error = "Unable to load career terms."; }
         finally { loading = false; }
     }
-    private void ChangeService(ChangeEventArgs args) { service = args.Value?.ToString() ?? CareerServices.All[0]; if (!CanCommission) commission = false; if (!CanAdvance) advancement = false; }
+    private void ChangeService(ChangeEventArgs args)
+    {
+        service = args.Value?.ToString() ?? CareerServices.All[0];
+        if (!Education) graduated = honors = false;
+        if (!CanDirectEntry) directEntry = false;
+        if (!CanCommission) commission = false;
+        if (!CanAdvance) advancement = false;
+    }
+    private void SetGraduated(ChangeEventArgs args) { graduated = args.Value is true; if (!graduated) honors = false; }
     private void SetService(string name)
     {
         var listed = CareerServices.All.FirstOrDefault(s => s.Equals(name, StringComparison.OrdinalIgnoreCase));
@@ -109,12 +133,12 @@
     // A new term starts in the service of the last one, since most careers continue.
     private void Reset()
     {
-        editingId = 0; survival = true; advancement = false; commission = false; notes = "";
+        editingId = 0; survival = true; advancement = false; commission = false; graduated = false; honors = false; directEntry = false; notes = "";
         SetService(terms.Count > 0 ? terms[^1].Service : CareerServices.All[0]);
     }
     private void Edit(CareerTerm term)
     {
-        editingId = term.Id; survival = term.Survival; advancement = term.Advancement; commission = term.Commission; notes = term.Notes; error = null; editorOpen = true;
+        editingId = term.Id; survival = term.Survival; advancement = term.Advancement; commission = term.Commission; graduated = term.Graduated; honors = term.Honors; directEntry = term.DirectEntry; notes = term.Notes; error = null; editorOpen = true;
         SetService(term.Service);
     }
     private void Add() { Reset(); error = null; editorOpen = true; }
@@ -128,7 +152,7 @@
         try
         {
             if (service == CareerServices.Other && ServiceName.Length == 0) throw new ArgumentException("Enter the name of the other service.");
-            await Careers.SaveAsync(Character.CampaignId, new CareerTerm(editingId, Character.Id, 0, ServiceName, survival, advancement && CanAdvance, Commissioned, notes));
+            await Careers.SaveAsync(Character.CampaignId, new CareerTerm(editingId, Character.Id, 0, ServiceName, survival, advancement && CanAdvance, Commissioned, notes, Education && graduated, Education && graduated && honors, DirectEntered));
             terms = await Careers.ListAsync(Character.CampaignId, Character.Id);
             Reset();
             editorOpen = false;

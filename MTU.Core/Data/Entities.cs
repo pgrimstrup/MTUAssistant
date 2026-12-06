@@ -213,6 +213,13 @@ public class CareerTermEntity
     public bool SurvivalCheck { get; set; }
     public bool AdvancementCheck { get; set; }
     public bool CommissionCheck { get; set; }
+
+    /// <summary>University and Military Academy terms only.</summary>
+    public bool Graduated { get; set; }
+    public bool Honors { get; set; }
+
+    /// <summary>The first military term of a graduate who entered commissioned at O-1.</summary>
+    public bool DirectEntryOfficer { get; set; }
     public string Notes { get; set; } = "";
 }
 

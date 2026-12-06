@@ -23,7 +23,10 @@ public sealed class CareerService(CampaignDatabases files)
                         t.SurvivalCheck,
                         t.AdvancementCheck,
                         t.CommissionCheck,
-                        t.Notes
+                        t.Notes,
+                        t.Graduated,
+                        t.Honors,
+                        t.DirectEntryOfficer
                     )
             )
             .ToArray();
@@ -46,9 +49,11 @@ public sealed class CareerService(CampaignDatabases files)
     }
 
     /// <summary>Adds a term at the end of the career (Id 0) or updates an existing one in place.
+    /// Graduated and Honors are only kept for University and Military Academy. Direct Entry is
+    /// only kept for the first military term straight after a term the character graduated from.
     /// A Commission Check is only kept for a military term while no other term holds the
     /// commission. An Advancement Check is only kept for services that have one, and never in the
-    /// term that holds the commission.</summary>
+    /// term that holds a passed Commission Check.</summary>
     public async Task<CareerTerm> SaveAsync(int campaignId, CareerTerm term)
     {
         var service = CareerServices.Normalize(term.Service);
@@ -89,8 +94,15 @@ public sealed class CareerService(CampaignDatabases files)
         entity.Service = service;
         entity.SurvivalCheck = term.Survival;
         // Checks a service or career stage does not have are stored as not passed.
+        entity.Graduated = term.Graduated && CareerServices.IsEducation(service);
+        entity.Honors = term.Honors && entity.Graduated;
+        entity.DirectEntryOfficer =
+            term.DirectEntry
+            && CareerRules.DirectEntryAvailable(Numbered(existing), entity.Id, service);
+        // A Direct Entry Officer is already commissioned, so there is no Commission Check.
         entity.CommissionCheck =
             term.Commission
+            && !entity.DirectEntryOfficer
             && CareerRules.CommissionAvailable(Numbered(existing), entity.Id, service);
         // A passed commission is the term's one promotion, so it rules out an advancement.
         entity.AdvancementCheck =

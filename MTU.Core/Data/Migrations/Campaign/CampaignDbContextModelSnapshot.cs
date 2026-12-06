@@ -65,6 +65,15 @@ namespace MTU.Core.Data.Migrations.Campaign
                     b.Property<bool>("CommissionCheck")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("DirectEntryOfficer")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("Graduated")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("Honors")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Notes")
                         .IsRequired()
                         .HasColumnType("TEXT");

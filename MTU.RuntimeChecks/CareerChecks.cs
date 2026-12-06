@@ -7,6 +7,116 @@ using MTU.Core.Data;
 
 public static class CareerChecks
 {
+    /// <summary>Migrates an older campaign file, whose Military Academy terms could hold the
+    /// commission, to the Graduated, Honors and Direct Entry Officer columns and back. The older
+    /// rows are written with SQL, so later changes to the entities don't break this.</summary>
+    private static void GraduationMigration(string path)
+    {
+        static void Check(bool value, string message)
+        {
+            if (!value)
+                throw new Exception(message);
+        }
+        long Scalar(string sql)
+        {
+            SqliteConnection.ClearAllPools();
+            using var connection = new SqliteConnection($"Data Source={path};Pooling=False");
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = sql;
+            return Convert.ToInt64(command.ExecuteScalar());
+        }
+        const string columns =
+            "SELECT COUNT(*) FROM pragma_table_info('CareerTerms') WHERE name IN ('Graduated', 'Honors', 'DirectEntryOfficer')";
+        const string before = "20261206040000_NaturalDrToProtectionAugments";
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using (var db = new CampaignDbContext(CampaignDbContext.Options(path)))
+        using (db.Write())
+        {
+            db.GetService<IMigrator>().Migrate(before);
+            db.Database.ExecuteSqlRaw("PRAGMA journal_mode = DELETE;");
+        }
+        Check(Scalar(columns) == 0, "The older schema has no graduation columns");
+        // 1: Academy commission, then the Navy. 2: Academy commission, a Scout term, then the Army.
+        // 3: Academy without a commission, then the Marines. 4: University, then a Navy commission.
+        Scalar(
+            """
+            INSERT INTO Campaigns (Id, Name, Day, Year, IsActive) VALUES (1, 'Old', 1, 1105, 1);
+            INSERT INTO Characters (Id, Description, IsNpc, CampaignId, PlayerName, Name, Race,
+                Upp, VisualDistance, Inactive)
+            VALUES (1, '', 0, 1, '', 'Cadet', '', '777777', 0, 0),
+                   (2, '', 0, 1, '', 'Wanderer', '', '777777', 0, 0),
+                   (3, '', 0, 1, '', 'Dropout', '', '777777', 0, 0),
+                   (4, '', 0, 1, '', 'Scholar', '', '777777', 0, 0);
+            INSERT INTO CareerTerms (Id, CharacterId, Sequence, Service, SurvivalCheck,
+                AdvancementCheck, CommissionCheck, Notes)
+            VALUES (1, 1, 1, 'Military Academy', 1, 0, 1, ''),
+                   (2, 1, 2, 'Navy', 1, 1, 0, 'First cruise'),
+                   (3, 1, 3, 'Navy', 1, 1, 0, ''),
+                   (4, 2, 1, 'Military Academy', 1, 0, 1, ''),
+                   (5, 2, 2, 'Scout', 1, 0, 0, ''),
+                   (6, 2, 3, 'Army', 1, 1, 0, ''),
+                   (7, 3, 1, 'Military Academy', 1, 0, 0, ''),
+                   (8, 3, 2, 'Marine', 1, 0, 0, ''),
+                   (9, 4, 1, 'University', 1, 0, 0, ''),
+                   (10, 4, 2, 'Navy', 1, 0, 1, '');
+            SELECT 0;
+            """
+        );
+        using (var db = new CampaignDbContext(CampaignDbContext.Options(path)))
+        using (db.Write())
+            db.GetService<IMigrator>().Migrate();
+        Check(
+            Scalar(columns) == 3
+                && Scalar("SELECT COUNT(*) FROM CareerTerms") == 10
+                && Scalar("SELECT COUNT(*) FROM CareerTerms WHERE Notes = 'First cruise'") == 1,
+            "The graduation columns are added and the terms are kept"
+        );
+        Check(
+            Scalar(
+                "SELECT COUNT(*) FROM CareerTerms WHERE Id IN (1, 4) AND Graduated = 1 AND Honors = 0 AND CommissionCheck = 0"
+            ) == 2
+                && Scalar("SELECT COUNT(*) FROM CareerTerms WHERE Graduated = 1") == 2
+                && Scalar(
+                    "SELECT COUNT(*) FROM CareerTerms WHERE Service = 'Military Academy' AND CommissionCheck = 1"
+                ) == 0,
+            "A Military Academy commission becomes a graduation"
+        );
+        Check(
+            Scalar(
+                "SELECT COUNT(*) FROM CareerTerms WHERE Id = 2 AND DirectEntryOfficer = 1 AND AdvancementCheck = 1"
+            ) == 1
+                && Scalar("SELECT COUNT(*) FROM CareerTerms WHERE DirectEntryOfficer = 1") == 1
+                && Scalar("SELECT CommissionCheck FROM CareerTerms WHERE Id = 10") == 1,
+            "Only the military term straight after a commissioned Academy term becomes a Direct Entry Officer's"
+        );
+        using (var db = new CampaignDbContext(CampaignDbContext.Options(path)))
+        {
+            var cadet = CareerService.Numbered(
+                db.CareerTerms.AsNoTracking().Where(t => t.CharacterId == 1).ToArray()
+            );
+            Check(
+                CareerRules.Rank(cadet, "Navy") is { Terms: 2, Officer: 3, Label: "O-3" },
+                "A migrated Academy graduate keeps the rank they held"
+            );
+        }
+        Scalar(
+            "UPDATE CareerTerms SET Graduated = 1, Honors = 1 WHERE Id = 9; UPDATE CareerTerms SET DirectEntryOfficer = 1, CommissionCheck = 0 WHERE Id = 10; SELECT 0;"
+        );
+        using (var db = new CampaignDbContext(CampaignDbContext.Options(path)))
+        using (db.Write())
+            db.GetService<IMigrator>().Migrate(before);
+        Check(
+            Scalar(columns) == 0
+                && Scalar("SELECT COUNT(*) FROM CareerTerms") == 10
+                && Scalar("SELECT COUNT(*) FROM CareerTerms WHERE CommissionCheck = 1") == 2
+                && Scalar(
+                    "SELECT COUNT(*) FROM CareerTerms WHERE Id IN (1, 10) AND CommissionCheck = 1"
+                ) == 2,
+            "Rolling back returns a Direct Entry Officer's commission to the Academy term, or to the term itself after University"
+        );
+    }
+
     public static async Task RunAsync()
     {
         static void Check(bool condition, string message)
@@ -31,8 +141,24 @@ public static class CareerChecks
             int number,
             string service,
             bool advancement = false,
-            bool commission = false
-        ) => new(++nextId, 1, number, service, true, advancement, commission);
+            bool commission = false,
+            bool graduated = false,
+            bool honors = false,
+            bool directEntry = false
+        ) =>
+            new(
+                ++nextId,
+                1,
+                number,
+                service,
+                true,
+                advancement,
+                commission,
+                "",
+                graduated,
+                honors,
+                directEntry
+            );
 
         // Rank rules.
         Check(
@@ -99,27 +225,127 @@ public static class CareerChecks
                 && CareerRules.HighestRank(mixed, "Scout") == 1
                 && CareerRules.HighestRank(mixed, "Army") == 0
                 && CareerRules.HighestRank(null, "Navy") == 0
-                && CareerRules.Rank(mixed, "Military Academy") is { Officer: 1, Military: true },
+                && CareerRules.Rank(mixed, "Military Academy")
+                    is { Terms: 1, Officer: null, Highest: 0, Military: false },
             "Rank is counted within each service, including non-consecutive terms"
         );
-        // Military rank transfers between the military services.
+        // Graduation and Direct Entry Officers.
         var graduate = new[]
         {
-            Term(1, "Military Academy", commission: true),
-            Term(2, "Navy", true),
+            Term(1, "Military Academy", graduated: true),
+            Term(2, "Navy", true, directEntry: true),
+            Term(3, "Navy", true),
         };
         Check(
             CareerRules.Rank(graduate.Take(1), "Navy") is { Terms: 0, Highest: 0 }
-                && CareerRules.Rank(graduate, "Navy") is { Terms: 1, Officer: 2, Label: "O-2" }
-                && CareerRules.HighestRank(graduate, "Navy") == 2,
-            "A commissioned Academy graduate starts the Navy at O-1 and advances to O-2 in the first term"
+                && CareerRules.Rank(graduate.Take(2), "Navy")
+                    is { Terms: 1, Enlisted: 0, Officer: 2, Label: "O-2" }
+                && CareerRules.Rank(graduate, "Navy") is { Terms: 2, Officer: 3, Label: "O-3" }
+                && CareerRules.HighestRank(graduate, "Navy") == 3,
+            "A Direct Entry Officer starts the first term at O-1, so its Advancement Check gives O-2"
         );
         Check(
-            CareerRules.RankLabels(graduate).SequenceEqual(["Military Academy O-1", "Navy O-2"])
-                && CareerRules.RankLabels(graduate.Take(1)).SequenceEqual(["Military Academy O-1"])
-                && CareerRules.RankLabels([Term(1, "Military Academy")]).Count == 0
+            CareerRules.RankLabels(graduate).SequenceEqual(["Navy O-3"])
+                && CareerRules.RankLabels(graduate.Take(1)).Count == 0
                 && CareerRules.RankLabels(null).Count == 0,
-            "Military Academy rank is displayed, so a graduate who never serves keeps O-1"
+            "Military Academy gives no rank of its own"
+        );
+        var graduatePromotions = CareerRules.PromotionInEachTerm(graduate);
+        Check(
+            graduate
+                .Select(t => graduatePromotions.GetValueOrDefault(t.Id))
+                .SequenceEqual([
+                    "Graduated",
+                    "Direct Entry Officer O-1, Promoted to O-2",
+                    "Promoted to O-3",
+                ]),
+            "A graduation and a promoted Direct Entry Officer are described in the Promotion column"
+        );
+        var honored = new[]
+        {
+            Term(1, "University", true, true, graduated: true, honors: true),
+            Term(2, "Army", directEntry: true),
+            Term(3, "Army", commission: true),
+            Term(4, "Scout", graduated: true, honors: true),
+            Term(5, "University", honors: true),
+        };
+        var honoredPromotions = CareerRules.PromotionInEachTerm(honored);
+        Check(
+            honored
+                .Select(t => honoredPromotions.GetValueOrDefault(t.Id))
+                .SequenceEqual([
+                    "Graduated with Honors",
+                    "Direct Entry Officer O-1",
+                    null,
+                    null,
+                    null,
+                ])
+                && CareerRules.Rank(honored, "Army") is { Enlisted: 0, Officer: 1, Label: "O-1" },
+            "University graduates can enter directly too, a later commission adds nothing, and only study terms graduate"
+        );
+        var plain = new[]
+        {
+            Term(1, "Military Academy", graduated: true),
+            Term(2, "Marine", true),
+            Term(3, "Marine", true, true),
+        };
+        var plainPromotions = CareerRules.PromotionInEachTerm(plain);
+        Check(
+            CareerRules.Rank(plain.Take(2), "Marine")
+                is { Enlisted: 1, Officer: null, Label: "E-1" }
+                && plain
+                    .Select(t => plainPromotions.GetValueOrDefault(t.Id))
+                    .SequenceEqual(["Graduated", "Promoted to E-1", "Commissioned to O-1"]),
+            "A graduate who does not enter directly starts at E-0 with the normal checks"
+        );
+        var dropout = new[]
+        {
+            Term(1, "Military Academy"),
+            Term(2, "Navy", true, directEntry: true),
+        };
+        var gap = new[]
+        {
+            Term(1, "University", graduated: true),
+            Term(2, "Drifter"),
+            Term(3, "Navy", true, directEntry: true),
+        };
+        var veteran = new[]
+        {
+            Term(1, "Army", true),
+            Term(2, "Military Academy", graduated: true),
+            Term(3, "Navy", true, directEntry: true),
+        };
+        Check(
+            CareerRules.Rank(dropout, "Navy") is { Enlisted: 1, Officer: null }
+                && CareerRules.Rank(gap, "Navy") is { Enlisted: 1, Officer: null }
+                && CareerRules.Rank(veteran, "Navy") is { Enlisted: 2, Officer: null }
+                && CareerRules
+                    .PromotionInEachTerm(dropout)
+                    .Values.SequenceEqual(["Promoted to E-1"]),
+            "A Direct Entry mark is ignored without a graduation in the term before, or after earlier military service"
+        );
+        Check(
+            CareerRules.DirectEntryAvailable(graduate.Take(1), 0, "Navy")
+                && CareerRules.DirectEntryAvailable(graduate.Take(1), 0, " marine ")
+                && CareerRules.DirectEntryAvailable(honored.Take(1), 0, "Army")
+                && CareerRules.DirectEntryAvailable(graduate, graduate[1].Id, "Navy")
+                && !CareerRules.DirectEntryAvailable(graduate, graduate[2].Id, "Navy")
+                && !CareerRules.DirectEntryAvailable(graduate, 0, "Navy")
+                && !CareerRules.DirectEntryAvailable(graduate.Take(1), 0, "Scout")
+                && !CareerRules.DirectEntryAvailable(graduate.Take(1), 0, "University")
+                && !CareerRules.DirectEntryAvailable(graduate, graduate[0].Id, "Navy")
+                && !CareerRules.DirectEntryAvailable([], 0, "Navy")
+                && !CareerRules.DirectEntryAvailable(dropout.Take(1), 0, "Navy")
+                && !CareerRules.DirectEntryAvailable(gap.Take(2), 0, "Navy")
+                && !CareerRules.DirectEntryAvailable(veteran.Take(2), 0, "Navy"),
+            "Direct Entry is only offered on the first military term straight after a graduation"
+        );
+        Check(
+            !CareerRules.CommissionAvailable(graduate, graduate[2].Id, "Navy")
+                && !CareerRules.CommissionAvailable(graduate, 0, "Army")
+                && CareerRules.CommissionAvailable(plain, plain[2].Id, "Marine")
+                && CareerRules.CommissionAvailable(dropout, 0, "Navy"),
+            "A Direct Entry Officer holds the commission, so no other term can take the check"
         );
         Check(
             !CareerServices.HasAdvancement(" university ")
@@ -129,8 +355,8 @@ public static class CareerChecks
                 && CareerRules.Rank([Term(1, "University", true, true)], "University")
                     is { Enlisted: 0, Officer: null, Highest: 0 }
                 && CareerRules.Rank([Term(1, "Military Academy", true, true)], "Military Academy")
-                    is { Enlisted: 0, Officer: 1 },
-            "University and Military Academy have no Advancement Check, and University no commission"
+                    is { Enlisted: 0, Officer: null, Highest: 0 },
+            "University and Military Academy have no Advancement Check and no commission"
         );
         var career = new[]
         {
@@ -145,7 +371,7 @@ public static class CareerChecks
                 && !CareerRules.CommissionAvailable(career, career[2].Id, "Navy")
                 && !CareerRules.CommissionAvailable(career, 0, "Marine")
                 && !CareerRules.CommissionAvailable(career, career[3].Id, "Scout")
-                && CareerRules.CommissionAvailable(career.Take(1), 0, "Military Academy")
+                && !CareerRules.CommissionAvailable(career.Take(1), 0, "Military Academy")
                 && !CareerRules.CommissionAvailable([], 0, "University"),
             "A commission is only available on a military term while no other term holds it"
         );
@@ -264,12 +490,11 @@ public static class CareerChecks
             CareerServices.All.Count == 15
                 && CareerServices.All.Contains("Military Academy")
                 && !CareerServices.All.Contains(CareerServices.Other)
-                && CareerServices.Military.SequenceEqual([
-                    "Army",
-                    "Marine",
-                    "Navy",
-                    "Military Academy",
-                ])
+                && CareerServices.Military.SequenceEqual(["Army", "Marine", "Navy"])
+                && CareerServices.Education.SequenceEqual(["University", "Military Academy"])
+                && CareerServices.IsEducation(" military academy ")
+                && !CareerServices.IsEducation("Navy")
+                && !CareerServices.IsMilitary("Military Academy")
                 && CareerServices.IsMilitary(" navy ")
                 && !CareerServices.IsMilitary("Scout")
                 && CareerServices.Normalize(" MARINE ") == "Marine"
@@ -376,30 +601,82 @@ public static class CareerChecks
             // Checks a term does not have are stored as not passed.
             var study = await careers.SaveAsync(
                 2,
-                new CareerTerm(0, otherId, 0, "University", true, true, true)
+                new CareerTerm(0, otherId, 0, "University", true, true, true, Honors: true)
             );
             var academy = await careers.SaveAsync(
                 2,
-                new CareerTerm(0, otherId, 0, "Military Academy", true, true, true)
+                new CareerTerm(
+                    0,
+                    otherId,
+                    0,
+                    "Military Academy",
+                    true,
+                    true,
+                    true,
+                    Graduated: true,
+                    Honors: true,
+                    DirectEntry: true
+                )
             );
             var service = await careers.SaveAsync(
                 2,
-                new CareerTerm(0, otherId, 0, "Navy", true, true, true)
+                new CareerTerm(
+                    0,
+                    otherId,
+                    0,
+                    "Navy",
+                    true,
+                    true,
+                    true,
+                    Graduated: true,
+                    DirectEntry: true
+                )
+            );
+            var second2 = await careers.SaveAsync(
+                2,
+                new CareerTerm(0, otherId, 0, "Navy", true, true, true, DirectEntry: true)
             );
             Check(
-                study is { Advancement: false, Commission: false }
-                    && academy is { Advancement: false, Commission: true }
-                    && service is { Advancement: true, Commission: false }
+                study is { Advancement: false, Commission: false, Graduated: false, Honors: false }
+                    && academy
+                        is {
+                            Advancement: false,
+                            Commission: false,
+                            Graduated: true,
+                            Honors: true,
+                            DirectEntry: false
+                        }
+                    && service
+                        is {
+                            Advancement: true,
+                            Commission: false,
+                            Graduated: false,
+                            DirectEntry: true
+                        }
+                    && second2 is { Advancement: true, Commission: false, DirectEntry: false }
                     && CareerRules
                         .RankLabels(await careers.ListAsync(2, otherId))
-                        .SequenceEqual(["Military Academy O-1", "Navy O-2"]),
-                "University and Academy drop Advancement, and a second commission is not stored"
+                        .SequenceEqual(["Navy O-3"]),
+                "Study terms keep only a graduation, honors need one, and a Direct Entry Officer has no Commission Check"
             );
             Check(
-                await careers.SaveAsync(2, academy with { Notes = "Graduated" })
-                    is { Commission: true, Notes: "Graduated" },
-                "Re-saving the commissioned term keeps its commission"
+                await careers.SaveAsync(2, service with { Notes = "Ensign" })
+                    is { DirectEntry: true, Advancement: true, Notes: "Ensign" }
+                    && (await careers.ListAsync(2, otherId))[1]
+                        is { Graduated: true, Honors: true },
+                "Re-saving the Direct Entry term keeps it, and the graduation is stored"
             );
+            Check(
+                await careers.SaveAsync(2, academy with { Graduated = false })
+                    is { Graduated: false, Honors: false }
+                    && await careers.SaveAsync(2, service with { Notes = "" })
+                        is { DirectEntry: false, Advancement: true }
+                    && CareerRules
+                        .RankLabels(await careers.ListAsync(2, otherId))
+                        .SequenceEqual(["Navy E-2"]),
+                "Without the graduation the term is no longer a Direct Entry Officer's"
+            );
+            await careers.DeleteAsync(2, otherId, second2.Id);
             foreach (var term in new[] { study, academy, service })
                 await careers.DeleteAsync(2, otherId, term.Id);
             var traveller = (await characters.ListAsync(1)).Single();
@@ -501,10 +778,13 @@ public static class CareerChecks
                     == 1,
                 "Deleting a Traveller deletes its career terms"
             );
+            GraduationMigration(
+                Path.Combine(data.DataDirectory, "elsewhere", "career-graduation.dat")
+            );
         }
 
         Console.WriteLine(
-            "Career ranks, commissions, age and birthdays, term storage and campaign isolation checks passed."
+            "Career ranks, commissions, graduation and Direct Entry Officers, age and birthdays, term storage, campaign isolation and the graduation migration checks passed."
         );
     }
 }
