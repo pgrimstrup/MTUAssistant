@@ -33,17 +33,12 @@
                     <label for="Input.Password" class="form-label">Password</label>
                     <ValidationMessage For="() => Input.Password" class="text-danger" />
                 </div>
-                <div class="checkbox mb-3">
-                    <label class="form-label">
-                        <InputCheckbox @bind-Value="Input.RememberMe" class="darker-border-checkbox form-check-input" />
-                        Remember me
-                    </label>
-                </div>
                 <div>
                     <button type="submit" class="w-100 btn btn-lg btn-primary">Sign in</button>
                 </div>
                 <hr />
                 <div>
+                    <p class="text-secondary">This browser stays signed in until the app has gone unused for @((int)IdentitySettings.SessionLifetime.TotalHours) hours.</p>
                     <p><a href="Account/ForgotPassword">Forgot your password?</a></p>
                     <p><a href="@(NavigationManager.GetUriWithQueryParameters("Account/Register", new Dictionary<string, object?> { ["ReturnUrl"] = ReturnUrl }))">Create an account</a></p>
                     <p><a href="Account/ResendEmailConfirmation">Resend the confirmation email</a></p>
@@ -89,7 +84,7 @@
     public async Task LoginUser()
     {
         // Failed passwords count towards the account lockout (Identity options in Program.cs).
-        var result = await SignInManager.PasswordSignInAsync(Input.Email, Input.Password, Input.RememberMe, lockoutOnFailure: true);
+        var result = await SignInManager.PasswordSignInAsync(Input.Email, Input.Password, IdentitySettings.StaySignedIn, lockoutOnFailure: true);
 
         if (result.Succeeded)
         {
@@ -100,7 +95,7 @@
         {
             RedirectManager.RedirectTo(
                 "Account/LoginWith2fa",
-                new() { ["returnUrl"] = ReturnUrl, ["rememberMe"] = Input.RememberMe });
+                new() { ["returnUrl"] = ReturnUrl, ["rememberMe"] = IdentitySettings.StaySignedIn });
         }
         else if (result.IsLockedOut)
         {
@@ -126,8 +121,5 @@
         [Required]
         [DataType(DataType.Password)]
         public string Password { get; set; } = "";
-
-        [Display(Name = "Remember me?")]
-        public bool RememberMe { get; set; }
     }
 }

@@ -9,6 +9,14 @@ public static class IdentitySettings
     public const int MaxFailedSignIns = 5;
     public static readonly TimeSpan LockoutTime = TimeSpan.FromMinutes(15);
 
+    /// <summary>Every sign-in is remembered by the browser (a persistent cookie), so closing the
+    /// browser or restarting the app doesn't ask for it again.</summary>
+    public const bool StaySignedIn = true;
+
+    /// <summary>How long a sign-in lasts without the app being used. It is sliding: using the app
+    /// in the second half of this time starts it again.</summary>
+    public static readonly TimeSpan SessionLifetime = TimeSpan.FromHours(24);
+
     public static void Apply(IdentityOptions options)
     {
         options.User.RequireUniqueEmail = true;

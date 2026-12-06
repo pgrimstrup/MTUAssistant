@@ -141,7 +141,7 @@
         var result = await SignInManager.ExternalLoginSignInAsync(
             externalLoginInfo.LoginProvider,
             externalLoginInfo.ProviderKey,
-            isPersistent: false,
+            isPersistent: IdentitySettings.StaySignedIn,
             bypassTwoFactor: false);
 
         if (result.Succeeded)
@@ -151,7 +151,7 @@
         }
         else if (result.RequiresTwoFactor)
         {
-            RedirectManager.RedirectTo("Account/LoginWith2fa", new() { ["returnUrl"] = ReturnUrl, ["rememberMe"] = false });
+            RedirectManager.RedirectTo("Account/LoginWith2fa", new() { ["returnUrl"] = ReturnUrl, ["rememberMe"] = IdentitySettings.StaySignedIn });
         }
         else if (result.IsLockedOut)
         {

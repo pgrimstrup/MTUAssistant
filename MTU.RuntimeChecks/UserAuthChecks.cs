@@ -58,6 +58,13 @@ public static class UserAuthChecks
             "An email outside the admin list never grants Admin"
         );
 
+        // Sessions: remembered across browser and app restarts, for about a day.
+        Check(
+            IdentitySettings.StaySignedIn
+                && IdentitySettings.SessionLifetime == TimeSpan.FromHours(24),
+            "A sign-in is remembered by the browser and lasts 24 hours"
+        );
+
         // Verified emails.
         Check(
             ExternalEmail.IsVerified("Google", Principal("a@example.com", "true"))

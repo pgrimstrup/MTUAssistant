@@ -101,7 +101,9 @@ public static class AuthSetup
             o.Cookie.SecurePolicy = development
                 ? CookieSecurePolicy.SameAsRequest
                 : CookieSecurePolicy.Always;
-            o.ExpireTimeSpan = TimeSpan.FromDays(14);
+            // Sign-ins are persistent (IdentitySettings.StaySignedIn), so this is also how long the
+            // browser keeps the cookie. Sliding: a request in the second half of the time renews it.
+            o.ExpireTimeSpan = IdentitySettings.SessionLifetime;
             o.SlidingExpiration = true;
             // API calls get a status code rather than a redirect to an HTML page.
             o.Events.OnRedirectToLogin = context => ApiOrRedirect(context, 401);
