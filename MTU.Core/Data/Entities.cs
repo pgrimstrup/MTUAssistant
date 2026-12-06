@@ -180,6 +180,9 @@ public class CharacterEntity
     public string Race { get; set; } = "";
     public string Upp { get; set; } = "";
 
+    /// <summary>Psionic Strength, 0 to 33, or null for a character with none. Not part of Upp.</summary>
+    public int? Psi { get; set; }
+
     /// <summary>Day of the year the character was born on, 1 to 365.</summary>
     public int Birthday { get; set; } = 1;
     public int Speed { get; set; } = 6;

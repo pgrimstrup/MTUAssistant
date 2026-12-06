@@ -159,7 +159,41 @@ public static class AugmentChecks
             "Initiative and Combat DM Augments have no target"
         );
         RejectRule(Attribute(" ", "STR", 1), "An Augment needs a name");
-        RejectRule(Attribute("Graft", "PSI", 1), "An Attribute Augment needs one of the six");
+        RejectRule(Attribute("Graft", "LUCK", 1), "An Attribute Augment needs a characteristic");
+        // PSI is a target too, though it is not in the UPP.
+        Augment[] psionic = [Attribute("Amplifier", "psi", 2), Attribute("Damper", "PSI", -5)];
+        Check(
+            AugmentRules.Validate(psionic[0]).Target == "PSI"
+                && AugmentRules.AttributeTargets.SequenceEqual([
+                    "STR",
+                    "DEX",
+                    "END",
+                    "INT",
+                    "EDU",
+                    "SOC",
+                    "PSI",
+                ]),
+            "PSI can be the attribute of an Attribute Augment"
+        );
+        Check(
+            AugmentRules.PsiBonus(psionic) == -3
+                && AugmentRules.PsiBonus([Attribute("Graft", "STR", 2)]) == 0
+                && AugmentRules.PsiBonus(null) == 0
+                && AugmentRules.EffectivePsi(7, psionic) == 4
+                && AugmentRules.EffectivePsi(1, psionic) == 0
+                && AugmentRules.EffectivePsi(32, [psionic[0]]) == 33
+                && AugmentRules.EffectivePsi(null, psionic) is null,
+            "PSI Augments add to a recorded PSI within 0 to 33, and do not give PSI to a character with none"
+        );
+        Check(
+            AugmentRules.AttributeBonus(psionic).SequenceEqual([0, 0, 0, 0, 0, 0])
+                && AugmentRules.EffectiveUpp("777777", psionic) == "777777"
+                && AugmentRules.EffectiveUpp("7777779", psionic) == "7777779"
+                && AugmentRules.MaximumHealth("777777", psionic) == new CombatHealth(7, 7, 7)
+                && new Character(0, 1, "", "Psion", "", "777777", Augments: psionic, Psi: 9)
+                    is { EffectivePsi: 6, EffectiveUpp: "777777", Psi: 9 },
+            "A PSI Augment leaves the UPP, digits after SOC and hit points alone"
+        );
         RejectRule(Skill("Link", "", 1), "A Skill Augment needs a skill");
         RejectRule(Attribute("Graft", "STR", AugmentRules.MaximumDm + 1), "The DM has a limit");
         RejectRule(

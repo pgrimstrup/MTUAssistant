@@ -650,6 +650,35 @@ Check(
     "Core skill catalogue coverage"
 );
 Check(
+    CharacterSkillCatalogue
+        .PsionicTalents.Select(s => s.Name)
+        .SequenceEqual(["Telepathy", "Clairvoyance", "Telekinesis", "Awareness", "Teleportation"])
+        && CharacterSkillCatalogue.PsionicTalents.All(s => s.Specialities.Count == 0)
+        && CharacterSkillCatalogue.All.All(s =>
+            CharacterSkillCatalogue.PsionicTalents.All(t => t.Name != s.Name)
+        ),
+    "The psionic talents are listed apart from the core skills"
+);
+Check(
+    CharacterSkillCatalogue.HasPsionicTalents(1)
+        && CharacterSkillCatalogue.HasPsionicTalents(33)
+        && !CharacterSkillCatalogue.HasPsionicTalents(0)
+        && !CharacterSkillCatalogue.HasPsionicTalents(null)
+        && CharacterSkillCatalogue.PsionicTalentsFor(7).Count == 5
+        && CharacterSkillCatalogue.PsionicTalentsFor(0).Count == 0
+        && CharacterSkillCatalogue.PsionicTalentsFor(null).Count == 0,
+    "Only a character with a PSI above 0 is offered the psionic talents"
+);
+Check(
+    CharacterSkillCatalogue.PsionicTalentsFor(0, "telepathy").Single().Name == "Telepathy"
+        && CharacterSkillCatalogue.PsionicTalentsFor(null, "Broker").Count == 0
+        && CharacterSkillCatalogue.Find("teleportation")?.Name == "Teleportation"
+        && CharacterSkillCatalogue.Parse("Awareness")
+            is { Skill.Name: "Awareness", Speciality: null }
+        && SkillRules.Validate("clairvoyance", 2) == "Clairvoyance",
+    "A recorded psionic talent stays editable when the character's PSI no longer offers it"
+);
+Check(
     CharacterSkillCatalogue.Find("pilot")!.Specialities.Contains("Spacecraft")
         && CharacterSkillCatalogue.Find("Electronics")!.Specialities.Contains("Computers"),
     "Core skill specialities"

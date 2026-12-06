@@ -2,6 +2,9 @@
 .augments-table { max-width:56rem; font-size:.86rem; }
 .augments-table th, .augments-table td { vertical-align:middle; }
 .row-actions { text-align:right; white-space:nowrap; }
-.augment-controls { display:flex; flex-wrap:wrap; align-items:end; gap:.7rem; margin-top:1rem; }
-.empty-message { color:var(--app-muted); }
+.augment-controls { display:flex; flex-wrap:wrap; align-items:center; gap:.3rem 1.4rem; margin:.2rem 0 .8rem; }
+.add-record { margin-left:auto; }
+.augment-controls h3 { margin:0; font-family:var(--sheet-display, inherit); font-size:1.75rem; font-weight:600; letter-spacing:.01em; }
+.augment-controls .tab-summary { color:var(--sheet-label, var(--app-muted)); font-family:var(--sheet-mono, inherit); font-size:.75rem; letter-spacing:.06em; }
+.empty-message { color:var(--app-muted); margin:0; }
 .error { color:#ffaaaa; }

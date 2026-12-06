@@ -160,6 +160,9 @@ namespace MTU.Core.Data.Migrations.Campaign
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("Psi")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Race")
                         .IsRequired()
                         .HasColumnType("TEXT");

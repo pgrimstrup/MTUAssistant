@@ -3,7 +3,8 @@ namespace MTU.Core;
 /// <summary>What an Augment's DM applies to.</summary>
 public enum AugmentType
 {
-    /// <summary>Added to a characteristic score (Target is STR, DEX, END, INT, EDU or SOC).</summary>
+    /// <summary>Added to a characteristic score (Target is STR, DEX, END, INT, EDU, SOC or
+    /// PSI).</summary>
     Attribute,
 
     /// <summary>Added to checks made with a skill (Target is the skill, with or without a
@@ -50,6 +51,11 @@ public static class AugmentRules
     /// <summary>The largest DM an Augment may give, either way.</summary>
     public const int MaximumDm = 20;
 
+    /// <summary>What an Attribute Augment can be for: the six characteristics of the UPP, then
+    /// PSI, which is stored apart from it.</summary>
+    public static IReadOnlyList<string> AttributeTargets { get; } =
+    [.. CharacteristicProfile.Labels, CharacteristicProfile.PsiLabel];
+
     public static string TypeLabel(AugmentType type) =>
         type switch
         {
@@ -95,7 +101,7 @@ public static class AugmentRules
         {
             case AugmentType.Attribute:
                 target =
-                    CharacteristicProfile.Labels.FirstOrDefault(label =>
+                    AttributeTargets.FirstOrDefault(label =>
                         label.Equals(target, StringComparison.OrdinalIgnoreCase)
                     ) ?? throw new ArgumentException("Choose the attribute this Augment affects.");
                 break;
@@ -180,6 +186,24 @@ public static class AugmentRules
         }
         return bonus;
     }
+
+    /// <summary>What the Attribute Augments for PSI add to it. PSI is not part of the UPP, so it
+    /// is not in AttributeBonus.</summary>
+    public static int PsiBonus(IEnumerable<Augment>? augments) =>
+        (augments ?? [])
+            .Where(a =>
+                a.Type == AugmentType.Attribute
+                && a.Target.Equals(
+                    CharacteristicProfile.PsiLabel,
+                    StringComparison.OrdinalIgnoreCase
+                )
+            )
+            .Sum(a => a.Dm);
+
+    /// <summary>PSI with its Augments, kept within 0 to 33. A character with no PSI still has
+    /// none: an Augment adds to PSI, it does not grant it.</summary>
+    public static int? EffectivePsi(int? psi, IEnumerable<Augment>? augments) =>
+        psi is int score ? EffectiveScore(score, PsiBonus(augments)) : null;
 
     /// <summary>A score with its Augments, kept within what a profile can hold.</summary>
     public static int EffectiveScore(int score, int bonus) =>

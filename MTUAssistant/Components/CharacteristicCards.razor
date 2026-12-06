@@ -35,6 +35,23 @@
                 }
             </div>
         }
+        @* PSI is optional and is not part of the UPP. Nothing in the Combat Tracker changes it, so Now is the score with its Augments. *@
+        @{ var effectivePsi = Psi is int stored && stored >= 0 && stored <= CharacteristicProfile.MaxScore ? AugmentRules.EffectiveScore(stored, PsiBonus) : (int?)null; }
+        <div class="stat-card">
+            <label class="stat-code" for="@($"{IdPrefix}-stat-psi")">@CharacteristicProfile.PsiLabel</label>
+            <input id="@($"{IdPrefix}-stat-psi")" class="stat-value" type="number" min="0" max="@CharacteristicProfile.MaxScore" step="1" placeholder="–" value="@Psi" @onchange="ChangePsi" disabled="@Disabled" aria-label="Psionics (optional)" title="Optional and not part of the UPP. Leave blank for a character with no PSI." />
+            @if (effectivePsi is int psi)
+            {
+                <span class="stat-box stat-current" title="@(PsiBonus != 0 ? "Current Psionics, with Augments" : "Current Psionics")"><strong>@psi</strong><small>Now</small></span>
+            }
+            <span class="stat-box stat-dm" title="@(PsiBonus != 0 ? "Characteristic DM, with Augments" : "Characteristic DM")"><strong>@(effectivePsi is int p ? Encounter.Dm(p).ToString("+0;-0;+0") : "–")</strong><small>DM</small></span>
+            <span class="stat-name">Psionics</span>
+            @if (PsiBonus != 0 && effectivePsi is int augmentedPsi)
+            {
+                var psiText = $"Augmented Psionics: {augmentedPsi} ({PsiBonus.ToString("+0;-0")} from Augments)";
+                <span class="stat-augment @(PsiBonus < 0 ? "negative" : null)" title="@psiText" aria-label="@psiText">@PsiBonus.ToString("+0;-0")</span>
+            }
+        </div>
     </div>
 </section>
 
@@ -43,7 +60,7 @@
 
     /// <summary>The six scores, edited in place.</summary>
     [Parameter, EditorRequired] public int?[] Scores { get; set; } = [];
-    /// <summary>Digits after SOC, such as PSI, shown at the end of the profile.</summary>
+    /// <summary>Digits a stored UPP has after SOC, shown at the end of the profile.</summary>
     [Parameter] public string Extra { get; set; } = "";
     [Parameter] public CurrentCharacteristics Current { get; set; } = CurrentCharacteristics.None;
     [Parameter] public bool Disabled { get; set; }
@@ -53,6 +70,16 @@
 
     /// <summary>What the character's Attribute Augments add to each score, in the order of Scores.</summary>
     [Parameter] public IReadOnlyList<int> Bonus { get; set; } = [];
+
+    /// <summary>Psionic Strength, or null for none. Kept apart from the UPP.</summary>
+    [Parameter] public int? Psi { get; set; }
+    [Parameter] public EventCallback<int?> PsiChanged { get; set; }
+    /// <summary>What the character's Attribute Augments add to PSI.</summary>
+    [Parameter] public int PsiBonus { get; set; }
+
+    // A cleared box means no PSI. A value outside 0 to 33 is passed on, and saving rejects it with a message.
+    private Task ChangePsi(ChangeEventArgs args) =>
+        PsiChanged.InvokeAsync(int.TryParse(args.Value?.ToString(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var value) ? value : null);
 
     private int BonusFor(int index) => index < Bonus.Count ? Bonus[index] : 0;
     private int? Effective(int index) => Scores[index] is int score ? AugmentRules.EffectiveScore(score, BonusFor(index)) : null;

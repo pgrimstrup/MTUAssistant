@@ -319,7 +319,7 @@ h1:focus {
 /* Characteristics: one card per score. */
 .sheet-upp { display: flex; align-items: baseline; gap: 1.2rem; color: var(--sheet-label); font-weight: 500; }
 .sheet-upp strong { color: var(--sheet-red-text); font-family: var(--sheet-display); font-size: 1.5rem; letter-spacing: .08em; }
-.stat-cards { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: .6rem; }
+.stat-cards { display: grid; grid-template-columns: repeat(7, minmax(0,1fr)); gap: .6rem; }
 .stat-card { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); grid-template-areas: "code code code" "value now dm" "name name name"; align-items: center; gap: .1rem .45rem; padding: .7rem .8rem .65rem; border: 1px solid var(--sheet-line); border-top: 2px solid #4a5058; border-radius: 2px; background: var(--sheet-panel); position: relative; }
 .stat-code { grid-area: code; margin: 0; font-family: var(--sheet-mono); font-size: .78rem; font-weight: 700; letter-spacing: .08em; }
 .sheet .stat-value { grid-area: value; width: 100%; min-width: 0; padding: 0; border: 0; border-bottom: 1px solid transparent; color: var(--app-text); background: transparent; font-family: var(--sheet-display); font-size: 2.5rem; font-weight: 600; line-height: 1.05; outline: none; }
@@ -360,6 +360,6 @@ h1:focus {
 .sheet .sheet-records label { color: var(--sheet-label); }
 .sheet .empty-message { color: var(--sheet-label); }
 
-@media (max-width: 1000px) { .stat-cards { grid-template-columns: repeat(3, minmax(0,1fr)); } }
+@media (max-width: 1000px) { .stat-cards { grid-template-columns: repeat(4, minmax(0,1fr)); } }
 @media (max-width: 760px) { .sheet-personal { grid-template-columns: minmax(0,1fr); } .sheet-personal-token { margin: 0 1rem 1rem; padding: 1rem 0 0; border-left: 0; border-top: 1px solid var(--sheet-line); } .sheet-fields { grid-template-columns: repeat(2, minmax(0,1fr)) !important; } }
 @media (max-width: 480px) { .stat-cards { grid-template-columns: repeat(2, minmax(0,1fr)); } }

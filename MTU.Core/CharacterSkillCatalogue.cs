@@ -81,8 +81,38 @@ public static class CharacterSkillCatalogue
             new("Vacc Suit", []),
         ]);
 
+    /// <summary>The psionic talents, recorded as skills. They are offered only to a character
+    /// with psionic ability (see <see cref="HasPsionicTalents"/>), after the core skills.</summary>
+    public static IReadOnlyList<SkillDefinition> PsionicTalents { get; } =
+        Array.AsReadOnly<SkillDefinition>([
+            new("Telepathy", []),
+            new("Clairvoyance", []),
+            new("Telekinesis", []),
+            new("Awareness", []),
+            new("Teleportation", []),
+        ]);
+
+    /// <summary>True for a PSI above 0. PSI 0 is a character tested and found to have no psionic
+    /// ability, and no PSI (null) is one who is untested, so neither is offered the talents.</summary>
+    public static bool HasPsionicTalents(int? psi) => psi > 0;
+
+    /// <summary>The psionic talents to offer in a skill list: all of them for a character with
+    /// psionic ability, and otherwise only the one already chosen (a talent recorded before the
+    /// character's PSI was changed), so it can still be edited.</summary>
+    public static IReadOnlyList<SkillDefinition> PsionicTalentsFor(
+        int? psi,
+        string? selected = null
+    ) =>
+        HasPsionicTalents(psi)
+            ? PsionicTalents
+            : PsionicTalents
+                .Where(s => s.Name.Equals(selected, StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+
+    /// <summary>A core skill or a psionic talent by name.</summary>
     public static SkillDefinition? Find(string? name) =>
-        All.FirstOrDefault(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        All.Concat(PsionicTalents)
+            .FirstOrDefault(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
     public static (SkillDefinition? Skill, string? Speciality) Parse(string name)
     {

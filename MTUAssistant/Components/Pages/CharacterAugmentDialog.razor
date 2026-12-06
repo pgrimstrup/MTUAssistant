@@ -18,7 +18,7 @@
             @if (type == AugmentType.Attribute)
             {
                 <label class="wide">Attribute <select class="form-select" @bind="attribute" disabled="@busy">
-                    @for (var i = 0; i < CharacteristicProfile.Labels.Count; i++) { <option value="@CharacteristicProfile.Labels[i]">@CharacteristicProfile.Labels[i] — @AttributeNames[i]</option> }
+                    @for (var i = 0; i < AugmentRules.AttributeTargets.Count; i++) { <option value="@AugmentRules.AttributeTargets[i]">@AugmentRules.AttributeTargets[i] — @AttributeNames[i]</option> }
                 </select></label>
             }
             else if (type == AugmentType.Skill)
@@ -26,6 +26,10 @@
                 <label>Skill <select class="form-select" value="@selectedSkill" @onchange="ChangeSkill" disabled="@busy">
                     <option value="">Select a skill</option>
                     @foreach (var definition in CharacterSkillCatalogue.All) { <option value="@definition.Name">@definition.Name</option> }
+                    @if (CharacterSkillCatalogue.PsionicTalentsFor(Character.Psi, selectedSkill) is { Count: > 0 } talents)
+                    {
+                        <optgroup label="Psionic talents">@foreach (var talent in talents) { <option value="@talent.Name">@talent.Name</option> }</optgroup>
+                    }
                     <option value="@Custom">Custom skill</option>
                 </select></label>
                 @if (selectedSkill == Custom) { <label>Custom Skill Name <input class="form-control" maxlength="120" @bind="customSkill" disabled="@busy" /></label> }
@@ -57,7 +61,7 @@
 </dialog>
 
 @code {
-    private static readonly string[] AttributeNames = ["Strength", "Dexterity", "Endurance", "Intellect", "Education", "Social standing"];
+    private static readonly string[] AttributeNames = ["Strength", "Dexterity", "Endurance", "Intellect", "Education", "Social standing", "Psionics"];
 
     [Parameter, EditorRequired] public Character Character { get; set; } = default!;
     /// <summary>The Augment to change, or a new one (Id 0) to add.</summary>
@@ -77,7 +81,7 @@
     private string? error;
     private string TypeHint => type switch
     {
-        AugmentType.Attribute => "Added to the attribute's score. Its DM and, for STR, DEX and END, the character's hit points follow.",
+        AugmentType.Attribute => "Added to the attribute's score. Its DM and, for STR, DEX and END, the character's hit points follow. A PSI Augment adds to a PSI the character has; it does not give PSI to one with none.",
         AugmentType.Skill => "A DM on checks made with the skill, such as attack rolls. With no specialty chosen, it covers every specialty of the skill.",
         AugmentType.Initiative => "Added to the character's Initiative when an encounter begins.",
         AugmentType.Protection => "Armour that is always on: added to the character's Overall Protection against every attack. Protection Augments stack with each other and with worn armour.",
@@ -86,7 +90,7 @@
     protected override void OnInitialized()
     {
         name = Item.Name; type = Item.Type; dm = Item.Dm; exceptions = Item.Exceptions;
-        if (Item.Type == AugmentType.Attribute && CharacteristicProfile.Labels.Contains(Item.Target)) attribute = Item.Target;
+        if (Item.Type == AugmentType.Attribute && AugmentRules.AttributeTargets.Contains(Item.Target)) attribute = Item.Target;
         if (Item.Type != AugmentType.Skill || Item.Target.Length == 0) return;
         var (definition, savedSpeciality) = CharacterSkillCatalogue.Parse(Item.Target);
         if (definition is null) { selectedSkill = Custom; customSkill = Item.Target; return; }

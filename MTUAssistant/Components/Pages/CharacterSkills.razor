@@ -9,19 +9,15 @@
         <h2 id="skills-heading">@Name · Skills</h2></div><button type="button" class="btn btn-sm btn-outline-secondary" @onclick="OnClose">Close</button></div>
     }
     @if (error is not null) { <p class="error" role="alert">@error</p> }
-    @if (skills.Count == 0 && !loading) { <p class="empty-message">No skills recorded.</p> }
-    else if (skills.Count > 0)
-    {
-        <div class="skills-list"><table class="table skills-table"><thead><tr><th>Skill</th><th>Level</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
-        <tbody>@foreach (var skill in skills)
-        {
-            <tr><td>@skill.Name</td><td>@skill.Level</td><td class="skill-actions"><button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => Edit(skill)" disabled="@busy">Edit</button> <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => Remove(skill)" disabled="@busy">Remove</button></td></tr>
-        }</tbody></table></div>
-    }
+    @* The editor is above the list, so adding skills never means chasing the bottom of a growing table. *@
     <div class="skill-editor">
         <label>Skill <select class="form-select skill-select" value="@selectedSkill" @onchange="ChangeSkill" disabled="@busy">
             <option value="">Select a skill</option>
             @foreach (var definition in CharacterSkillCatalogue.All) { <option value="@definition.Name">@definition.Name</option> }
+            @if (CharacterSkillCatalogue.PsionicTalentsFor(Psi, selectedSkill) is { Count: > 0 } talents)
+            {
+                <optgroup label="Psionic talents">@foreach (var talent in talents) { <option value="@talent.Name">@talent.Name</option> }</optgroup>
+            }
             <option value="@Custom">Custom skill</option>
         </select></label>
         @if (selectedSkill == Custom) { <label>Custom Skill Name <input class="form-control" maxlength="120" @bind="customSkill" disabled="@busy" /></label> }
@@ -35,9 +31,18 @@
             @if (speciality == Custom) { <label>Custom Specialty <input class="form-control" maxlength="120" @bind="customSpeciality" disabled="@busy" /></label> }
         }
         <label>Level <input class="form-control skill-level" type="number" min="0" max="@(SkillRules.MaximumRank(selectedSkill == Custom ? customSkill : selectedSkill))" @bind="level" disabled="@busy" /></label>
-        <button type="button" class="btn btn-primary" @onclick="Save" disabled="@busy">@(editingId == 0 ? "Add Skill" : "Save Skill")</button>
-        @if (editingId != 0) { <button type="button" class="btn btn-outline-secondary" @onclick="CancelEdit" disabled="@busy">Cancel</button> }
+        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="Save" disabled="@busy">@(editingId == 0 ? "+ Add Skill" : "Save Skill")</button>
+        @if (editingId != 0) { <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CancelEdit" disabled="@busy">Cancel</button> }
     </div>
+    @if (skills.Count == 0 && !loading) { <p class="empty-message">No skills recorded.</p> }
+    else if (skills.Count > 0)
+    {
+        <div class="skills-list"><table class="table skills-table"><thead><tr><th>Skill</th><th>Level</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>@foreach (var skill in skills)
+        {
+            <tr><td>@skill.Name</td><td>@skill.Level</td><td class="skill-actions"><button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => Edit(skill)" disabled="@busy">Edit</button> <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => Remove(skill)" disabled="@busy">Remove</button></td></tr>
+        }</tbody></table></div>
+    }
 </section>
 
 @code {
@@ -49,6 +54,8 @@
     [Parameter] public EventCallback OnChanged { get; set; }
     /// <summary>Shown inside another panel (a Traveller dialog tab): no heading, Close button or frame.</summary>
     [Parameter] public bool Embedded { get; set; }
+    /// <summary>The character's PSI as the sheet shows it. Above 0, the psionic talents join the skill list.</summary>
+    [Parameter] public int? Psi { get; set; }
     private IReadOnlyList<CharacterSkill> skills = [];
     private const string Custom = "__custom__";
     private string selectedSkill = "", speciality = "", customSkill = "", customSpeciality = "";

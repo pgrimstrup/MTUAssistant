@@ -24,12 +24,17 @@ public sealed record Character(
     // Metres the character can see by its own means when clearing fog by line of sight.
     int VisualDistance = 0,
     // Filled in by ListAsync. Saving a character ignores them: AugmentService stores Augments.
-    IReadOnlyList<Augment>? Augments = null
+    IReadOnlyList<Augment>? Augments = null,
+    // Psionic Strength, 0 to 33, or null for none. It is not part of the UPP.
+    int? Psi = null
 )
 {
     /// <summary>The UPP with the character's Attribute Augments added to its scores. Upp stays the
     /// stored profile, which is what the sheet edits.</summary>
     public string EffectiveUpp => AugmentRules.EffectiveUpp(Upp, Augments);
+
+    /// <summary>PSI with the character's Attribute Augments for it, or null for no PSI.</summary>
+    public int? EffectivePsi => AugmentRules.EffectivePsi(Psi, Augments);
 }
 
 /// <summary>How many entries each tab of a character sheet holds.</summary>
@@ -81,7 +86,9 @@ public sealed class CharacterService(CampaignDatabases files, CoreDataDbContext 
                 t.Description,
                 t.Birthday,
                 null,
-                t.VisualDistance
+                t.VisualDistance,
+                null,
+                t.Psi
             ))
             .ToArrayAsync();
         var career = (
@@ -261,6 +268,7 @@ public sealed class CharacterService(CampaignDatabases files, CoreDataDbContext 
         if (character.Speed < 0)
             throw new ArgumentException("Speed must be zero or greater.");
         LineOfSight.Validate(character.VisualDistance, "Light");
+        CharacteristicProfile.ValidatePsi(character.Psi);
         var name = character.Name?.Trim() ?? "";
         var player = character.PlayerName?.Trim() ?? "";
         var race = character.Race?.Trim() ?? "";
@@ -292,6 +300,7 @@ public sealed class CharacterService(CampaignDatabases files, CoreDataDbContext 
         entity.Description = character.Description;
         entity.Race = race;
         entity.Upp = upp;
+        entity.Psi = character.Psi;
         entity.Birthday = character.Birthday;
         await InjuryToleranceStore.ReplaceAsync(db, entity, character.InjuryTolerances);
         entity.Speed = character.Speed;

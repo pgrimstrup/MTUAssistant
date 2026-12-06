@@ -60,7 +60,7 @@
                 </div>
             </div>
         </section>
-        <CharacteristicCards Scores="scores" Extra="@extraDigits" Current="currentStats" Bonus="augmentBonus" Disabled="busy" IdPrefix="npc" />
+        <CharacteristicCards Scores="scores" Extra="@extraDigits" @bind-Psi="psi" PsiBonus="psiBonus" Current="currentStats" Bonus="augmentBonus" Disabled="busy" IdPrefix="npc" />
         <section class="sheet-panel sheet-records" aria-label="Character records">
             <TabBar TValue="NpcTab" Tabs="Tabs" @bind-Active="activeTab" IdPrefix="npc" AriaLabel="Character records" TabBadge="Badge">
                 <Extras>03 / Service record</Extras>
@@ -76,7 +76,7 @@
                         @if (IsNew) { <p class="empty-message">Add the character first, then record augments here.</p> }
                         else { <CharacterAugments @key="activeTab" Character="current.Character" OnChanged="RecordsChanged" /> }
                     }
-                    else if (!IsNew && activeTab == NpcTab.Skills) { <CharacterSkills @key="activeTab" Character="current.Character" Embedded="true" OnChanged="RecordsChanged" /> }
+                    else if (!IsNew && activeTab == NpcTab.Skills) { <CharacterSkills @key="activeTab" Character="current.Character" Psi="psi" Embedded="true" OnChanged="RecordsChanged" /> }
                     else if (!IsNew) { <CharacterEquipment @key="activeTab" Character="current.Character" Kind="@TabKind" OnChanged="RecordsChanged" /> }
                     else if (activeTab == NpcTab.Skills)
                     {
@@ -128,8 +128,9 @@
     private bool skillsRerolled;
     private string? automaticName;
     private string name = "", occupation = "", race = "", gender = "", quirks1 = "", quirks2 = "", description = "";
-    // The UPP is stored as text. The scores are edited apart and joined on save; digits after SOC (such as PSI) are kept.
+    // The UPP is stored as text. The scores are edited apart and joined on save; digits after SOC are kept. PSI is stored on its own.
     private string upp = "";
+    private int? psi;
     private int?[] scores = [], savedScores = [];
     private string extraDigits = "";
     private NpcType npcType;
@@ -142,6 +143,7 @@
     private CurrentCharacteristics currentStats = CurrentCharacteristics.None;
     // What the Attribute Augments add to each score, for the characteristic cards.
     private int[] augmentBonus = [];
+    private int psiBonus;
     private string? Badge(NpcTab tab) => IsNew || counts is not { } c ? null : (tab switch { NpcTab.Career => c.Career, NpcTab.Skills => c.Skills, NpcTab.Augments => c.Augments, NpcTab.Armour => c.Armour, _ => c.Weapons }).ToString();
     private IReadOnlyList<InjuryTolerance> injuryTolerances = [];
     private byte[]? tokenImage;
@@ -177,7 +179,9 @@
     // A tab saved something: refresh its badge, then let the page reload its list.
     private async Task LoadAugments()
     {
-        augmentBonus = AugmentRules.AttributeBonus(await AugmentStore.ListAsync(current.Character.CampaignId, current.Character.Id));
+        var augments = await AugmentStore.ListAsync(current.Character.CampaignId, current.Character.Id);
+        augmentBonus = AugmentRules.AttributeBonus(augments);
+        psiBonus = AugmentRules.PsiBonus(augments);
         currentStats = await Scenes.CurrentCharacteristicsAsync(current.Character.CampaignId, current.Character.Id);
     }
     private async Task RecordsChanged()
@@ -197,6 +201,7 @@
         injuryTolerances = item.Character.InjuryTolerances ?? []; description = item.Character.Description; speed = item.Character.Speed; birthday = item.Character.Birthday;
         tokenImage = item.Character.TokenImage; tokenInputKey++;
         SetUpp(item.Character.Upp);
+        psi = item.Character.Psi;
     }
     private void SetUpp(string value)
     {
@@ -307,7 +312,7 @@
         {
             var isNew = IsNew;
             var campaignId = current.Character.CampaignId;
-            var id = await Characters.SaveAsync(current with { Character = current.Character with { Name = name, Race = race, Upp = Upp(), Speed = speed, Birthday = birthday, InjuryTolerances = injuryTolerances, TokenImage = tokenImage, Description = description }, Occupation = occupation, Gender = gender, Quirks1 = quirks1, Quirks2 = quirks2, SkillLevel = skillLevel, Age = age, Type = npcType }, replaceSkills: skillsRerolled);
+            var id = await Characters.SaveAsync(current with { Character = current.Character with { Name = name, Race = race, Upp = Upp(), Psi = psi, Speed = speed, Birthday = birthday, InjuryTolerances = injuryTolerances, TokenImage = tokenImage, Description = description }, Occupation = occupation, Gender = gender, Quirks1 = quirks1, Quirks2 = quirks2, SkillLevel = skillLevel, Age = age, Type = npcType }, replaceSkills: skillsRerolled);
             error = null;
             if (!isNew) { await OnSaved.InvokeAsync(); return; }
             // A new NPC stays open so its generated skills and equipment can be adjusted straight away.

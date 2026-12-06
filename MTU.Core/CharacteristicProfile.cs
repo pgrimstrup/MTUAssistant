@@ -2,12 +2,25 @@ namespace MTU.Core;
 
 /// <summary>Splits a UPP into its six characteristic scores and joins them back.
 /// The UPP stays the stored format: one eHex digit per characteristic, in the order
-/// STR, DEX, END, INT, EDU, SOC, optionally followed by more digits such as PSI.</summary>
+/// STR, DEX, END, INT, EDU, SOC, optionally followed by more digits, which are kept as they
+/// are. PSI is not one of them: it is stored on its own (Characters.Psi).</summary>
 public static class CharacteristicProfile
 {
     public const string EHex = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ";
     public const int MaxScore = 33;
     public const char Unknown = '?';
+
+    /// <summary>Psionic Strength: an optional characteristic kept apart from the UPP. A character
+    /// with no PSI has none recorded (null), which is not the same as PSI 0.</summary>
+    public const string PsiLabel = "PSI";
+
+    public static void ValidatePsi(int? psi)
+    {
+        if (psi is < 0 or > MaxScore)
+            throw new ArgumentException(
+                $"{PsiLabel} must be between 0 and {MaxScore}, or left blank."
+            );
+    }
 
     public static IReadOnlyList<string> Labels { get; } =
     ["STR", "DEX", "END", "INT", "EDU", "SOC"];

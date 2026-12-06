@@ -3,9 +3,18 @@
 @* The Augments tab of a Traveller or NPC sheet: the character's Augments and the Add/Edit dialog. *@
 <section class="augments-panel" aria-label="@($"{Character.Name} augments")">
     @if (error is not null) { <p class="error" role="alert">@error</p> }
-    @if (loading) { <p>Loading augments…</p> }
-    else if (augments.Count == 0) { <p class="empty-message">No augments recorded.</p> }
-    else
+    <div class="augment-controls">
+        @if (loading) { <p class="empty-message">Loading augments…</p> }
+        else if (augments.Count == 0) { <p class="empty-message">No augments recorded.</p> }
+        else
+        {
+            @* A title and what the Augments add up to, as the Career tab does for the career. *@
+            <h3>Augments</h3>
+            <span class="tab-summary">@CharacterSheetSummary.Augments(augments)</span>
+        }
+        <button type="button" class="btn btn-sm btn-outline-secondary add-record" @onclick="Add" disabled="@(busy || loading)">+ Add Augment</button>
+    </div>
+    @if (!loading && augments.Count > 0)
     {
         <div class="augments-list"><table class="table augments-table" aria-label="Character augments">
             <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Applies to</th><th scope="col">DM / Protection</th><th scope="col">Exceptions</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
@@ -17,7 +26,6 @@
             }</tbody>
         </table></div>
     }
-    <div class="augment-controls"><button type="button" class="btn btn-primary" @onclick="Add" disabled="@(busy || loading)">+ Add Augment</button></div>
     @if (editing is not null) { <CharacterAugmentDialog @key="editing" Character="Character" Item="editing" OnSaved="Saved" OnClose="() => editing = null" /> }
 </section>
 

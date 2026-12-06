@@ -6,7 +6,7 @@ h2 { font-size:1.15rem; margin:0; }
 .skills-table { max-width:40rem; font-size:.86rem; }
 .skills-table td, .skills-table th { vertical-align:middle; }
 .skill-actions { text-align:right; white-space:nowrap; }
-.skill-editor { display:flex; flex-wrap:wrap; align-items:end; gap:.7rem; margin-top:1rem; }
+.skill-editor { display:flex; flex-wrap:wrap; align-items:end; gap:.7rem; margin:.2rem 0 1rem; }
 .skill-editor label { display:grid; gap:.3rem; color:var(--app-muted); font-size:.8rem; }
 .skill-level { width:6rem; }
 .empty-message { color:var(--app-muted); }

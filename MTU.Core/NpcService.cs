@@ -95,6 +95,7 @@ public sealed class NpcService(
         InjuryToleranceRules.Validate(actor.InjuryTolerances);
         if (actor.Speed < 0)
             throw new ArgumentException("Speed must be zero or greater.");
+        CharacteristicProfile.ValidatePsi(actor.Psi);
         var name = actor.Name.Trim();
         var race = actor.Race.Trim();
         var upp = string.IsNullOrWhiteSpace(actor.Upp)
@@ -240,6 +241,7 @@ public sealed class NpcService(
         entity.TokenImage = actor.TokenImage;
         await InjuryToleranceStore.ReplaceAsync(db, entity, actor.InjuryTolerances);
         entity.Speed = actor.Speed;
+        entity.Psi = actor.Psi;
         entity.Birthday = actor.Birthday;
         details.Occupation = occupation;
         details.Gender = gender;
