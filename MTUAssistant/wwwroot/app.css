@@ -320,7 +320,7 @@ h1:focus {
 .sheet-upp { display: flex; align-items: baseline; gap: 1.2rem; color: var(--sheet-label); font-weight: 500; }
 .sheet-upp strong { color: var(--sheet-red-text); font-family: var(--sheet-display); font-size: 1.5rem; letter-spacing: .08em; }
 .stat-cards { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: .6rem; }
-.stat-card { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); grid-template-areas: "code code code" "value now dm" "name name name"; align-items: center; gap: .1rem .45rem; padding: .7rem .8rem .65rem; border: 1px solid var(--sheet-line); border-top: 2px solid #4a5058; border-radius: 2px; background: var(--sheet-panel); }
+.stat-card { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); grid-template-areas: "code code code" "value now dm" "name name name"; align-items: center; gap: .1rem .45rem; padding: .7rem .8rem .65rem; border: 1px solid var(--sheet-line); border-top: 2px solid #4a5058; border-radius: 2px; background: var(--sheet-panel); position: relative; }
 .stat-code { grid-area: code; margin: 0; font-family: var(--sheet-mono); font-size: .78rem; font-weight: 700; letter-spacing: .08em; }
 .sheet .stat-value { grid-area: value; width: 100%; min-width: 0; padding: 0; border: 0; border-bottom: 1px solid transparent; color: var(--app-text); background: transparent; font-family: var(--sheet-display); font-size: 2.5rem; font-weight: 600; line-height: 1.05; outline: none; }
 .sheet .stat-value:hover:not(:disabled) { border-bottom-color: var(--sheet-line); }
@@ -335,7 +335,8 @@ h1:focus {
 .stat-current.reduced strong { color: var(--sheet-reduced); background: rgba(242,163,58,.16); }
 .stat-current.unknown strong { color: var(--sheet-label); }
 .stat-name { grid-area: name; color: var(--sheet-label); font-size: .78rem; }
-.stat-augment { display: block; color: var(--sheet-current); white-space: nowrap; }
+.stat-augment { position: absolute; top: .45rem; left: 50%; transform: translateX(-50%); padding: .05rem .4rem; border-radius: 999px; color: #b9f0c4; background: rgba(88,196,112,.2); font-family: var(--sheet-mono); font-size: .72rem; font-weight: 700; line-height: 1.4; cursor: default; }
+.stat-augment.negative { color: var(--sheet-reduced); background: rgba(242,163,58,.16); }
 
 /* Records: the tabs and their tables. */
 .sheet-records { padding: 0 1.2rem 1.1rem; }

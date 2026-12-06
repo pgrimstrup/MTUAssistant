@@ -1,5 +1,6 @@
-@* The characteristics of a character sheet: one card per score with its DM, and for STR, DEX and END
-   the current value left by damage in the Combat Tracker. The scores are edited in place in Scores. *@
+@* The characteristics of a character sheet: one card per score with its DM and its current value:
+   for STR, DEX and END what damage in the Combat Tracker left, and for the others the score with its
+   Augments. The scores are edited in place in Scores. *@
 <section class="sheet-characteristics" aria-label="Characteristics">
     <div class="sheet-section-title">
         <span>@Number / Characteristics</span>
@@ -12,20 +13,26 @@
             var bonus = BonusFor(index);
             // The input holds the stored score. Everything derived from it uses the score with its Augments.
             var score = Effective(index);
-            var now = Current.Value(index, score);
+            // Damage only comes off STR, DEX and END, so the Now of INT, EDU and SOC is the score with its Augments.
+            var now = index < 3 ? Current.Value(index, score) : score;
             <div class="stat-card">
                 <label class="stat-code" for="@($"{IdPrefix}-stat-{index}")">@CharacteristicProfile.Labels[index]</label>
                 <input id="@($"{IdPrefix}-stat-{index}")" class="stat-value" type="number" min="0" max="@CharacteristicProfile.MaxScore" step="1" @bind="Scores[index]" disabled="@Disabled" aria-label="@Names[index]" />
                 @if (now is int value)
                 {
-                    <span class="stat-box stat-current @(value < score ? "reduced" : null)" title="@(value < score ? $"Current {Names[index]} after damage in the Combat Tracker" : $"Current {Names[index]}: no damage recorded")"><strong>@value</strong><small>Now</small></span>
+                    <span class="stat-box stat-current @(value < score ? "reduced" : null)" title="@(index >= 3 ? $"Current {Names[index]}{(bonus != 0 ? ", with Augments" : "")}" : value < score ? $"Current {Names[index]} after damage in the Combat Tracker" : $"Current {Names[index]}: no damage recorded")"><strong>@value</strong><small>Now</small></span>
                 }
                 else if (index < 3 && Current.Instances > 1)
                 {
                     <span class="stat-box stat-current unknown" title="On the map more than once. Each instance's damage is in the Combat Tracker."><strong>–</strong><small>Now</small></span>
                 }
                 <span class="stat-box stat-dm" title="@(bonus != 0 ? "Characteristic DM, with Augments" : "Characteristic DM")"><strong>@(score is int s ? Encounter.Dm(s).ToString("+0;-0;+0") : "–")</strong><small>DM</small></span>
-                <span class="stat-name">@Names[index]@if (bonus != 0 && score is int augmented) { <span class="stat-augment" title="@($"{Names[index]} with Augments ({bonus.ToString("+0;-0")})")">Augmented @augmented (@bonus.ToString("+0;-0"))</span> }</span>
+                <span class="stat-name">@Names[index]</span>
+                @if (bonus != 0 && score is int augmented)
+                {
+                    var augmentText = $"Augmented {Names[index]}: {augmented} ({bonus.ToString("+0;-0")} from Augments)";
+                    <span class="stat-augment @(bonus < 0 ? "negative" : null)" title="@augmentText" aria-label="@augmentText">@bonus.ToString("+0;-0")</span>
+                }
             </div>
         }
     </div>
