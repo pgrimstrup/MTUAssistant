@@ -191,15 +191,15 @@ public static class CharacterSheetChecks
                     w.Damage = "3D";
                 }
             ),
-            Carried(true, EquipmentKind.Weapon, "Blade", w => w.Damage = "2D"),
+            Carried(true, EquipmentKind.Weapon, "Broadsword", w => w.Damage = "4D"),
             Carried(
                 true,
                 EquipmentKind.Weapon,
-                "Snub Pistol",
+                "Gauss Rifle",
                 w =>
                 {
-                    w.Range = 7.5;
-                    w.Damage = "3D-3";
+                    w.Range = 600;
+                    w.Damage = "4D";
                 }
             ),
         ];
@@ -210,11 +210,16 @@ public static class CharacterSheetChecks
         );
         Check(
             CharacterSheetSummary.Weapons(carried)
-                == "Gauss Pistol / 30m 3D / Stunstick / Melee 2D",
-            "The Weapons summary gives the first equipped ranged weapon, then the first equipped melee weapon"
+                == "Gauss Rifle / 600m 4D / Broadsword / Melee 4D"
+                && CharacterSheetSummary.Weapons(carried.Take(6))
+                    == "Gauss Pistol / 30m 3D / Stunstick / Melee 2D"
+                && new CombatLoadout(carried) is { } loadout
+                && loadout.RangedWeapon!.Equipment.Name == "Gauss Rifle"
+                && loadout.MeleeWeapon.Equipment.Name == "Broadsword",
+            "The Weapons summary gives the strongest equipped ranged weapon, then the strongest equipped melee weapon, as the Combat Tracker picks them"
         );
         Check(
-            CharacterSheetSummary.Weapons(carried.Skip(7)) == "Snub Pistol / 7.5m 3D-3"
+            CharacterSheetSummary.Weapons(carried.Skip(7)) == "Gauss Rifle / 600m 4D"
                 && CharacterSheetSummary.Weapons([carried[4]]) == "Stunstick / Melee 2D",
             "The Weapons summary shows one weapon when only one kind is equipped"
         );

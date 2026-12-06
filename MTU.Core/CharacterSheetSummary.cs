@@ -87,18 +87,19 @@ public static class CharacterSheetSummary
         return string.Join(" / ", parts);
     }
 
-    /// <summary>The first equipped ranged weapon and the first equipped melee weapon, in the order
-    /// they are listed, as in "Gauss Pistol / 30m 3D / Stunstick / Melee 2D". Empty with no
-    /// weapon equipped.</summary>
+    /// <summary>The equipped ranged weapon and the equipped melee weapon the Combat Tracker
+    /// would attack with (the strongest of each, as CombatLoadout picks them), as in
+    /// "Gauss Pistol / 30m 3D / Stunstick / Melee 2D". Empty with no weapon equipped: fighting
+    /// unarmed is not listed.</summary>
     public static string Weapons(IEnumerable<CharacterEquipmentDetails>? equipment)
     {
-        var equipped = Worn(equipment, EquipmentKind.Weapon);
+        var loadout = new CombatLoadout((equipment ?? []).ToArray());
         var parts = new List<string>();
         foreach (
             var weapon in new[]
             {
-                equipped.FirstOrDefault(weapon => weapon.Range > 0),
-                equipped.FirstOrDefault(weapon => weapon.Range <= 0),
+                loadout.RangedWeapon?.Equipment,
+                loadout.EquippedMeleeWeapon?.Equipment,
             }
         )
         {

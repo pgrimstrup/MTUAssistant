@@ -45,7 +45,11 @@ public sealed class CombatLoadout(
         naturalWeapons
             ? Equipped.Where(e => e.Equipment.Kind == EquipmentKind.Weapon).ToArray()
             : [];
-    public CharacterEquipmentDetails MeleeWeapon => StrongestWeapon(false) ?? UnarmedWeapon;
+    public CharacterEquipmentDetails MeleeWeapon => EquippedMeleeWeapon ?? UnarmedWeapon;
+
+    /// <summary>The strongest equipped melee weapon, or null when the character would fight
+    /// unarmed.</summary>
+    public CharacterEquipmentDetails? EquippedMeleeWeapon => StrongestWeapon(false);
     public static CharacterEquipmentDetails UnarmedWeapon =>
         new()
         {
