@@ -575,6 +575,16 @@ For example: `dotnet user-secrets set "Authentication:Google:ClientId" "<id>" --
 
 Checks: `MTU.RuntimeChecks/UserAuthChecks.cs` covers `user-auth.dat` (created at the baseline, the model as the app configures it has no unmigrated changes, an up-to-date file left byte-for-byte unchanged with no WAL), who gets Admin (verified Google only, listed email only, the account's own email, case-insensitive, once), revoking it at startup with a new stamp, which providers count as verified, merging external logins (create, find again, merge into a confirmed account keeping its password, take over an unconfirmed one, no merge for Microsoft), the rate-limit buckets, the session settings (remembered, 24 hours), and the account emails and transport choice. The web wiring (cookies, the fallback policy, endpoint opt-outs, page layouts and the circuit check) has no automated check; verify it in the browser.
 
+## Seeded random numbers
+
+`SeededRandom` (`MTU.Core`) is the repeatable generator for procedural generation: the same seed gives the same sequence on every machine and every .NET version. Nothing uses it yet; it is groundwork for the Orrery. It hashes seed text with FNV-1a (64-bit, over UTF-8 bytes) and generates with SplitMix64. Both are written out in the class instead of taken from the framework, because `string.GetHashCode()` differs on every run and a seeded `System.Random` is not promised to stay the same between .NET versions.
+
+`SeededRandom.ForSystem(sectorAbbreviation, hex, label)` gives the generator for one purpose in one system. The seed is the sector abbreviation (trimmed, upper-cased), the hex and the label, joined by a separator character so the parts cannot run together. It follows the charted-space key (sector abbreviation + hex) and deliberately leaves out the UWP, so a sector refresh that changes a world's data does not change what is generated for it. The label names what is being generated ("stars", "orbits") and is case-sensitive; each label has its own sequence, so adding a roll to one generator never shifts another's results.
+
+It offers `NextUInt64`, `Next(maximum)`, `Next(minimum, maximum)` (both exclude the maximum and are free of modulo bias), `NextDouble` (0 up to 1), `D6` and `Roll(dice)`. `D6` fits the `Func<int>` d6 parameter the existing generators take. It is not thread-safe: create one per piece of generation. The table-side generators (NPCs, animals, trade) keep using `Random.Shared`; `SeededRandom` is only for results that must come out the same every time.
+
+Changing the hash, the generator, the separator or the normalisation changes everything generated from a seed. `SeededRandomChecks` pins the published FNV-1a and SplitMix64 test values and one system's seed, sequence and dice (worked out separately in Node), and those expected values must not be edited to make a change pass. The checks also cover repeatability, case and spacing of the sector, different hexes, sectors and labels, ranges, the spread of die faces, and rejected arguments.
+
 ## Checks
 
 ```powershell

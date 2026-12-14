@@ -41,6 +41,7 @@ await DataFileTransferChecks.RunAsync();
 await SectorKeyChecks.RunAsync();
 await ChartedSpaceKeyChecks.RunAsync();
 await UserAuthChecks.RunAsync();
+SeededRandomChecks.Run();
 
 static void Check(bool condition, string message)
 {
