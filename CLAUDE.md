@@ -11,6 +11,13 @@ The app is well advanced. Extend and refine what's here; don't redesign it. If a
 - **When a change is ready**, list the changed files and suggest a one-line commit message.
 - **Don't touch Paul's real data**: the SQLite files in `%ProgramData%\mtu` (`charted-space.dat`, `core-data.dat`, `campaigns\*.dat`, `user-auth.dat` and the `keys` folder). The app applies EF migrations to them automatically at startup, so **don't launch or restart the app after adding a migration** without asking first. The RuntimeChecks use in-memory databases or their own temporary data folders (`TestData`), so they're safe.
 - **Restart the app only to rebuild it.** A running copy locks the build output, so when changing code you may stop a running instance of this app to rebuild. Afterwards restart it the same way (launch profile or command, environment and URL) and leave it running, so Paul's open browser window reconnects. If it wasn't running, don't start it: Paul starts it himself. Don't start a separate copy, preview or dev server to verify a change. With a new migration, ask before stopping the app (see the real-data rule).
+- **Start the server in a visible console.** Whenever you start or restart it, give it its own console window, so Paul can see the logs at a glance and stop it with Ctrl+C or by closing the window. Never start it hidden, minimised, as a background task or in a terminal panel, and don't redirect its output. From the repository root in PowerShell (substitute the launch profile it was running with):
+
+  ```powershell
+  Start-Process powershell -WorkingDirectory (Get-Location).Path -ArgumentList '-NoExit','-Command',"`$Host.UI.RawUI.WindowTitle='MTU Assistant server'; dotnet run --project MTUAssistant/MTUAssistant.csproj --launch-profile http"
+  ```
+
+  `-NoExit` keeps a startup error or crash on screen. When restarting, close the window you opened last time so they don't pile up, but leave Paul's own windows open. Afterwards confirm the server is listening, and tell Paul which window it's in.
 - **Ask before:** migrations or other changes that could lose campaign data, deleting files or data, swapping frameworks or libraries, changing a rules interpretation, or building anything out of scope.
 - **Otherwise, decide.** For routine or easily reversible choices, go with sensible defaults and list the choices you made at the end.
 - **One feature or fix at a time,** so each makes a clean commit. Explain what changed, why, and how to test it.
