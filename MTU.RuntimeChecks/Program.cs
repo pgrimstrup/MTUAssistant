@@ -44,6 +44,8 @@ await UserAuthChecks.RunAsync();
 SeededRandomChecks.Run();
 StarOrbitChecks.Run();
 WorldPlacementChecks.Run();
+OrbitalPeriodChecks.Run();
+WorldRotationChecks.Run();
 
 static void Check(bool condition, string message)
 {

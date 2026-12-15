@@ -85,6 +85,24 @@ public sealed record PlacedWorld(WorldType Type, int Orbit, double DistanceAu)
     /// <summary>The kind a satellite rolled, when fitting it to its world changed it to
     /// <see cref="Type"/>. Null when it is still what it rolled.</summary>
     public WorldType? RolledType { get; init; }
+
+    /// <summary>The mass in Earth masses, set by <see cref="OrbitalPeriods"/>. Null for a belt
+    /// and for a main world whose UWP doesn't give its Size.</summary>
+    public double? EarthMasses { get; init; }
+
+    /// <summary>How long one orbit takes, in days, set by <see cref="OrbitalPeriods"/>: a
+    /// world's year around its star, or a satellite's orbit around its world. Null for a
+    /// satellite with no distance or around a world with no mass.</summary>
+    public double? PeriodDays { get; init; }
+
+    /// <summary>What it is tidally locked to, set by <see cref="WorldRotation"/>.</summary>
+    public TidalLock Lock { get; init; }
+
+    /// <summary>The length of its day, in hours, set by <see cref="WorldRotation"/>: 0 for a
+    /// world locked to its star, and the orbit period for a satellite locked to its world or a
+    /// world locked to its satellite. Null for a belt, and for a locked satellite with no
+    /// period.</summary>
+    public double? DayHours { get; init; }
 }
 
 /// <summary>
@@ -107,6 +125,7 @@ public static class WorldPlacement
     public const string SatelliteSeedLabel = "satellites";
     public const string SizeSeedLabel = "world-sizes";
     public const string ProfileSeedLabel = "world-profiles";
+    public const string RotationSeedLabel = "rotation";
 
     private const string SizeCodes = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
@@ -312,7 +331,8 @@ public static class WorldPlacement
         var sized = FitSatellites(
             AddSatellites(AddWorldSizes(worlds, sizes.D6), Dice(SatelliteSeedLabel).D6, sizes.D6)
         );
-        return AddProfiles(sized, Dice(ProfileSeedLabel).D6);
+        var periods = OrbitalPeriods.AddPeriods(AddProfiles(sized, Dice(ProfileSeedLabel).D6));
+        return WorldRotation.AddDays(periods, Dice(RotationSeedLabel).D6);
     }
 
     /// <summary>

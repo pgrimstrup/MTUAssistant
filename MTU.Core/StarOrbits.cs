@@ -14,7 +14,11 @@ public enum StarSlot
 }
 
 /// <summary>A star and the slot it was given.</summary>
-public sealed record PlacedStar(SystemStar Star, StarSlot Slot);
+public sealed record PlacedStar(SystemStar Star, StarSlot Slot)
+{
+    /// <summary>The star's mass in solar masses, set by <see cref="OrbitalPeriods"/>.</summary>
+    public double SolarMasses { get; init; }
+}
 
 /// <summary>
 /// The star in the Primary, Close, Near or Far slot, with its companion when it has one. The name
@@ -35,6 +39,14 @@ public sealed record StarGroup(
     /// <summary>The worlds that orbit this group, innermost first. Empty until
     /// <see cref="WorldPlacement"/> places them.</summary>
     public IReadOnlyList<PlacedWorld> Worlds { get; init; } = [];
+
+    /// <summary>The mass of the group's stars together, in solar masses, set by
+    /// <see cref="OrbitalPeriods"/>.</summary>
+    public double SolarMasses { get; init; }
+
+    /// <summary>How long the group takes to orbit the Primary group, in days, set by
+    /// <see cref="OrbitalPeriods"/>. Null for the Primary group.</summary>
+    public double? PeriodDays { get; init; }
 }
 
 /// <summary>

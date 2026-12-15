@@ -1,8 +1,8 @@
 @using System.Globalization
 
 @* Non-modal: it floats at the top left of the app window and leaves the map and the rest of the
-   page usable. Where the stars go is worked out by StarOrbits and the worlds by WorldPlacement
-   (MTU.Core). *@
+   page usable. Where the stars go is worked out by StarOrbits, the worlds by WorldPlacement and
+   the masses and periods by OrbitalPeriods (MTU.Core). *@
 @if (World is { } world && !closed && data is not null)
 {
     <section class="star-orbits" role="dialog" aria-modal="false" aria-labelledby="star-orbits-title">
@@ -27,13 +27,16 @@
                         <th scope="col">Detail</th>
                         <th scope="col" class="number" title="A star's orbit around the Primary; a world's orbit around its star; a satellite's orbit around its world, 1 to 26">Orbit</th>
                         <th scope="col" class="number" title="A star's distance from the Primary and a world's from its star, in AU. A satellite's distance from the centre of its world: MM is thousands of km and GM millions of km">Distance</th>
+                        <th scope="col" class="number" title="A star's mass in solar masses (M☉); a world's or satellite's in Earth masses (M⊕). Rough estimates">Mass</th>
+                        <th scope="col" class="number" title="How long one orbit takes: a star's around the Primary, a world's year around its star, a satellite's orbit around its world">Period</th>
+                        <th scope="col" class="number" title="How long it takes to turn once. Locked: tidally locked, to its star (a day of 0), its world, or its close binary satellite (a day as long as their orbit)">Day</th>
                     </tr>
                 </thead>
                 @foreach (var group in data.Groups)
                 {
                     <tbody>
                         <tr class="star-group">
-                            <th scope="rowgroup" colspan="5">
+                            <th scope="rowgroup" colspan="8">
                                 <span class="star-group-name">@group.Name</span>
                                 <span class="star-group-kind">@(group.Stars.Count > 1 ? "Binary pair" : "Star")</span>
                             </th>
@@ -47,6 +50,9 @@
                                 <td><code>@star.Code</code> <span class="star-description">@star.Description</span></td>
                                 <td class="number">@(group.Orbit?.ToString(CultureInfo.InvariantCulture) ?? "—")</td>
                                 <td class="number">@(group.DistanceAu is { } au ? StarOrbits.DistanceText(au) : "—")</td>
+                                <td class="number">@OrbitalPeriods.SolarMassText(placed.SolarMasses)</td>
+                                <td class="number">@(group.PeriodDays is { } groupDays ? OrbitalPeriods.PeriodText(groupDays) : "—")</td>
+                                <td class="number">—</td>
                             </tr>
                         }
                         @foreach (var placedWorld in group.Worlds)
@@ -74,6 +80,16 @@
                                     <td class="number">@placedWorld.Orbit.ToString(CultureInfo.InvariantCulture)</td>
                                     <td class="number">@StarOrbits.DistanceText(placedWorld.DistanceAu)</td>
                                 }
+                                <td class="number @(placedWorld.IsSatellite ? "world-tag" : null)">@(placedWorld.EarthMasses is { } mass ? OrbitalPeriods.EarthMassText(mass) : "")</td>
+                                <td class="number @(placedWorld.IsSatellite ? "world-tag" : null)">@(placedWorld.PeriodDays is { } days ? OrbitalPeriods.PeriodText(days) : "")</td>
+                                <td class="number @(placedWorld.IsSatellite ? "world-tag" : null)" title="@LockTitle(placedWorld.Lock)">
+                                    @(placedWorld.DayHours is { } hours ? WorldRotation.DayText(hours) : "")
+                                    @if (placedWorld.Lock != TidalLock.None && placedWorld.DayHours is not null)
+                                    {
+                                        <span class="world-dot" aria-hidden="true">&middot;</span>
+                                        <span class="world-tag">Locked</span>
+                                    }
+                                </td>
                             </tr>
                         }
                     </tbody>
@@ -82,7 +98,7 @@
                 {
                     <tbody class="star-distant">
                         <tr class="star-group">
-                            <th scope="rowgroup" colspan="5">
+                            <th scope="rowgroup" colspan="8">
                                 <span class="star-group-name">Distant</span>
                                 <span class="star-group-kind">No slot left, not placed</span>
                             </th>
@@ -93,6 +109,9 @@
                                 <th scope="row"><span class="star-badge">@star.Designation</span></th>
                                 <td>Distant</td>
                                 <td><code>@star.Code</code> <span class="star-description">@star.Description</span></td>
+                                <td class="number">—</td>
+                                <td class="number">—</td>
+                                <td class="number">@OrbitalPeriods.SolarMassText(OrbitalPeriods.StarSolarMasses(star))</td>
                                 <td class="number">—</td>
                                 <td class="number">—</td>
                             </tr>
@@ -202,6 +221,15 @@
         : orbit == zone ? "HZ"
         : orbit < zone ? $"HZ−{zone - orbit}"
         : $"HZ+{orbit - zone}";
+
+    // What a locked world is locked to, for the Day cell's tooltip.
+    private static string? LockTitle(TidalLock lockedTo) => lockedTo switch
+    {
+        TidalLock.Star => "Tidally locked to its star: one side always faces it",
+        TidalLock.World => "Tidally locked to its world: its day is its orbit",
+        TidalLock.Satellite => "Tidally locked to its close binary satellite: its day is their orbit",
+        _ => null
+    };
 
     // Picks the row colour of a world.
     private static string WorldClass(PlacedWorld placed) => placed switch
