@@ -60,6 +60,8 @@
 .worlds-table tr[data-status="warning"] { --star-colour: #ffc107; }
 .worlds-table tr[data-status="unknown"] { --star-colour: #abb7c8; }
 .world-count-label { color: var(--star-colour); font-size: .78rem; font-weight: 650; }
+.world-count-label { margin-right: .4rem; }
+.world-count-note { display: inline-block; color: #abb7c8; font-size: .72rem; white-space: nowrap; }
 
 @media (max-width: 800px) {
 

@@ -9,6 +9,7 @@
     <MapView WorldSelected="SelectWorld" Sector="@Sector" Hex="@Hex" Subsector="@Subsector" FocusToken="@FocusToken" />
     <SystemDataPanel World="selectedWorld" />
 </div>
+<StarOrbitsDialog World="selectedWorld" Selection="selection" />
 
 @code {
     // A search target: a sector abbreviation, with a hex for a system or a letter for a subsector.
@@ -17,6 +18,8 @@
     [SupplyParameterFromQuery(Name = "subsector")] public string? Subsector { get; set; }
     [SupplyParameterFromQuery(Name = "focus")] public string? FocusToken { get; set; }
     private SelectedWorld? selectedWorld;
+    // Counts selections, so selecting the same system again reopens its Stars and Orbits dialog.
+    private int selection;
     protected override void OnInitialized() => selectedWorld = WorldState.World;
-    private void SelectWorld(SelectedWorld? world) { selectedWorld = world; WorldState.World = world; }
+    private void SelectWorld(SelectedWorld? world) { selectedWorld = world; WorldState.World = world; selection++; }
 }

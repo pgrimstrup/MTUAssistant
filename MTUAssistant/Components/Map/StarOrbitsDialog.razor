@@ -1,0 +1,222 @@
+@using System.Globalization
+
+@* Non-modal: it floats at the top left of the app window and leaves the map and the rest of the
+   page usable. Where the stars go is worked out by StarOrbits and the worlds by WorldPlacement
+   (MTU.Core). *@
+@if (World is { } world && !closed && data is not null)
+{
+    <section class="star-orbits" role="dialog" aria-modal="false" aria-labelledby="star-orbits-title">
+        <header class="star-orbits-header">
+            <div class="star-orbits-heading">
+                <h2 id="star-orbits-title">Stars and Orbits</h2>
+                <span class="star-orbits-world">@(string.IsNullOrWhiteSpace(world.Name) ? "Unnamed world" : world.Name) &middot; @world.Sector @world.Hex</span>
+            </div>
+            <button type="button" class="star-orbits-close" aria-label="Close Stars and Orbits" title="Close" @onclick="Close">&times;</button>
+        </header>
+        @if (!data.Known)
+        {
+            <p class="star-orbits-empty">No stellar data to place@(string.IsNullOrWhiteSpace(world.Stellar) ? "." : $" ({world.Stellar.Trim()}).")</p>
+        }
+        else
+        {
+            <table class="star-orbits-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Name</th>
+                        <th scope="col">Type</th>
+                        <th scope="col">Detail</th>
+                        <th scope="col" class="number" title="A star's orbit around the Primary; a world's orbit around its star; a satellite's orbit around its world, 1 to 26">Orbit</th>
+                        <th scope="col" class="number" title="A star's distance from the Primary and a world's from its star, in AU. A satellite's distance from the centre of its world: MM is thousands of km and GM millions of km">Distance</th>
+                    </tr>
+                </thead>
+                @foreach (var group in data.Groups)
+                {
+                    <tbody>
+                        <tr class="star-group">
+                            <th scope="rowgroup" colspan="5">
+                                <span class="star-group-name">@group.Name</span>
+                                <span class="star-group-kind">@(group.Stars.Count > 1 ? "Binary pair" : "Star")</span>
+                            </th>
+                        </tr>
+                        @foreach (var placed in group.Stars)
+                        {
+                            var star = placed.Star;
+                            <tr data-spectrum="@Spectrum(star)" data-type="@star.Code">
+                                <th scope="row"><span class="star-badge">@star.Designation</span></th>
+                                <td>@SlotName(placed.Slot)</td>
+                                <td><code>@star.Code</code> <span class="star-description">@star.Description</span></td>
+                                <td class="number">@(group.Orbit?.ToString(CultureInfo.InvariantCulture) ?? "—")</td>
+                                <td class="number">@(group.DistanceAu is { } au ? StarOrbits.DistanceText(au) : "—")</td>
+                            </tr>
+                        }
+                        @foreach (var placedWorld in group.Worlds)
+                        {
+                            <tr class="world-row @(placedWorld.IsSatellite ? "world-satellite" : null)" data-world="@WorldClass(placedWorld)">
+                                <th scope="row"><span class="world-name">@placedWorld.Name</span></th>
+                                <td>@WorldName(placedWorld.Type)</td>
+                                <td>
+                                    @* The main world's UWP and name take its row's colour; any other world with a starport has its UWP picked out. *@
+                                    <code class="world-uwp @(!placedWorld.IsMainWorld && placedWorld.HasStarport ? "world-starport" : null)">@WorldProfile(placedWorld)</code>
+                                    @foreach (var (note, style) in WorldNotes(placedWorld, world, group.HabitableZone))
+                                    {
+                                        <span class="world-dot" aria-hidden="true">&middot;</span>
+                                        <span class="@style">@note</span>
+                                    }
+                                </td>
+                                @if (placedWorld.IsSatellite)
+                                {
+                                    @* A satellite shares its world's orbit, in the row above; its own orbit and distance are around that world. *@
+                                    <td class="number world-tag" title="@(placedWorld.SatelliteOrbit is { } orbitName ? $"Orbit {orbitName}" : null)">@placedWorld.SatelliteOrbitNumber?.ToString(CultureInfo.InvariantCulture)</td>
+                                    <td class="number world-tag">@(placedWorld.SatelliteDistanceKm is { } km ? WorldPlacement.SatelliteDistanceText(km) : "")</td>
+                                }
+                                else
+                                {
+                                    <td class="number">@placedWorld.Orbit.ToString(CultureInfo.InvariantCulture)</td>
+                                    <td class="number">@StarOrbits.DistanceText(placedWorld.DistanceAu)</td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                }
+                @if (data.Distant.Count > 0)
+                {
+                    <tbody class="star-distant">
+                        <tr class="star-group">
+                            <th scope="rowgroup" colspan="5">
+                                <span class="star-group-name">Distant</span>
+                                <span class="star-group-kind">No slot left, not placed</span>
+                            </th>
+                        </tr>
+                        @foreach (var star in data.Distant)
+                        {
+                            <tr data-spectrum="@Spectrum(star)" data-type="@star.Code">
+                                <th scope="row"><span class="star-badge">@star.Designation</span></th>
+                                <td>Distant</td>
+                                <td><code>@star.Code</code> <span class="star-description">@star.Description</span></td>
+                                <td class="number">—</td>
+                                <td class="number">—</td>
+                            </tr>
+                        }
+                    </tbody>
+                }
+            </table>
+            @if (data.OtherWorldsRolled)
+            {
+                <p class="star-orbits-note">The data doesn't give the number of other worlds, so it was rolled (2D).</p>
+            }
+            @if (data.GasGiantsUnknown || data.BeltsUnknown)
+            {
+                <p class="star-orbits-note">The data doesn't give the number of gas giants or belts, so none are placed.</p>
+            }
+            @if (data.UnplacedWorlds > 0)
+            {
+                <p class="star-orbits-note">@data.UnplacedWorlds @(data.UnplacedWorlds == 1 ? "world" : "worlds") had no free orbit and @(data.UnplacedWorlds == 1 ? "is" : "are") not shown.</p>
+            }
+        }
+    </section>
+}
+
+@code {
+    [Parameter] public SelectedWorld? World { get; set; }
+
+    // Changes every time a system is selected, so selecting one again reopens a closed dialog.
+    [Parameter] public int Selection { get; set; }
+
+    private StarOrbitData? data;
+    private SelectedWorld? shown;
+    private int shownSelection;
+    private bool closed;
+
+    protected override void OnParametersSet()
+    {
+        if (Selection != shownSelection)
+        {
+            shownSelection = Selection;
+            closed = false;
+        }
+        if (World == shown) return;
+        shown = World;
+        closed = false;
+        // The orbit dice are seeded by sector abbreviation and hex, so a world without them
+        // (there is none on the map) shows nothing instead of failing.
+        data = World is { } world && !string.IsNullOrWhiteSpace(world.SectorAbbreviation) && !string.IsNullOrWhiteSpace(world.Hex)
+            ? WorldPlacement.Describe(world)
+            : null;
+    }
+
+    private void Close() => closed = true;
+
+    private static string SlotName(StarSlot slot) => slot switch
+    {
+        StarSlot.PrimaryCompanion => "Primary Companion",
+        StarSlot.CloseCompanion => "Close Companion",
+        StarSlot.NearCompanion => "Near Companion",
+        StarSlot.FarCompanion => "Far Companion",
+        _ => slot.ToString()
+    };
+
+    private static string WorldName(WorldType type) => type switch
+    {
+        WorldType.MainWorld => "Mainworld",
+        WorldType.LargeGasGiant => "Large Gas Giant",
+        WorldType.SmallGasGiant => "Small Gas Giant",
+        WorldType.IceGiant => "Ice Giant",
+        WorldType.AsteroidBelt => "Asteroid Belt",
+        WorldType.InnerWorld => "Inner World",
+        WorldType.BigWorld => "Big World",
+        WorldType.StormWorld => "Storm World",
+        WorldType.RadWorld => "Rad World",
+        WorldType.IceWorld => "Ice World",
+        _ => type.ToString()
+    };
+
+    // The UWP. A gas giant has none, so it shows its Size, and a main world with no UWP shows "?".
+    private static string WorldProfile(PlacedWorld placed) =>
+        !string.IsNullOrWhiteSpace(placed.Uwp) ? placed.Uwp
+        : placed.Size is { } size ? $"Size {WorldPlacement.SizeCode(size)}"
+        : "?";
+
+    // What follows the UWP, each after a dot: the main world's own name, a world's rings, and
+    // where it is. That is the habitable zone for a world, and close or far for a satellite,
+    // with "Shepherd" when it is among its world's rings and "Binary" when it and its world are
+    // a double planet. The second value is the CSS
+    // class of the note. A belt main world is listed as a belt, so it says which it is.
+    private static IEnumerable<(string Note, string Style)> WorldNotes(PlacedWorld placed, SelectedWorld world, int? habitableZone)
+    {
+        if (placed.IsMainWorld)
+        {
+            var name = string.IsNullOrWhiteSpace(world.Name) ? "Unnamed" : world.Name;
+            yield return (placed.Type == WorldType.AsteroidBelt ? $"{name}, the mainworld" : name, "world-detail world-own-name");
+        }
+        if (placed.Rings > 0)
+            yield return (placed.Rings == 1 ? "Ring" : $"{placed.Rings} Rings", "world-detail");
+        if (placed.IsSatellite)
+            yield return ($"{placed.Band}{(placed.IsShepherd ? " Shepherd" : "")}{(placed.IsDoublePlanet ? " Binary" : "")}", "world-tag");
+        else
+            yield return (Zone(placed.Orbit, habitableZone), "world-tag");
+    }
+
+    // Where the orbit is against the habitable zone: "HZ", "HZ-2" or "HZ+3".
+    private static string Zone(int orbit, int? habitableZone) =>
+        habitableZone is not { } zone ? ""
+        : orbit == zone ? "HZ"
+        : orbit < zone ? $"HZ−{zone - orbit}"
+        : $"HZ+{orbit - zone}";
+
+    // Picks the row colour of a world.
+    private static string WorldClass(PlacedWorld placed) => placed switch
+    {
+        { IsMainWorld: true } => "main",
+        { Type: WorldType.LargeGasGiant or WorldType.SmallGasGiant or WorldType.IceGiant } => "giant",
+        { Type: WorldType.AsteroidBelt } => "belt",
+        _ => "other"
+    };
+
+    // Picks the row colour, as the System Data panel does.
+    private static string Spectrum(SystemStar star) => star.Kind switch
+    {
+        StarKind.Star => star.SpectralType?.ToString() ?? "",
+        StarKind.WhiteDwarf => "D",
+        _ => ""
+    };
+}

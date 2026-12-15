@@ -110,15 +110,15 @@
                     <tbody>
                         <tr data-status="@(system.GasGiants switch { null => "unknown", 0 => "warning", _ => "positive" })">
                             <th scope="row"><span class="star-badge">@(system.GasGiants?.ToString() ?? "?")</span></th>
-                            <td><span class="world-count-label">Gas giants</span></td>
+                            <td><span class="world-count-label">Gas giants</span>@if (system.MainWorldHost == SatelliteHost.GasGiant) { <span class="world-count-note">including mainworld satellite</span> }</td>
                         </tr>
-                        <tr data-status="@(system.AsteroidBelts is null ? "unknown" : "neutral")">
-                            <th scope="row"><span class="star-badge">@(system.AsteroidBelts?.ToString() ?? "?")</span></th>
-                            <td><span class="world-count-label">Asteroid belts</span></td>
+                        <tr data-status="@(system.TotalAsteroidBelts is null ? "unknown" : "neutral")">
+                            <th scope="row"><span class="star-badge">@(system.TotalAsteroidBelts?.ToString() ?? "?")</span></th>
+                            <td><span class="world-count-label">Asteroid belts</span>@if (system.MainWorldIsBelt) { <span class="world-count-note">including main-world</span> }</td>
                         </tr>
                         <tr data-status="@(system.OtherWorlds is null ? "unknown" : "neutral")">
                             <th scope="row"><span class="star-badge">@(system.OtherWorlds?.ToString() ?? "?")</span></th>
-                            <td><span class="world-count-label">Other worlds</span></td>
+                            <td><span class="world-count-label">Other worlds</span>@if (system.MainWorldHost == SatelliteHost.OtherWorld) { <span class="world-count-note">including mainworld satellite</span> }</td>
                         </tr>
                     </tbody>
                 </table>

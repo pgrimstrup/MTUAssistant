@@ -42,6 +42,8 @@ await SectorKeyChecks.RunAsync();
 await ChartedSpaceKeyChecks.RunAsync();
 await UserAuthChecks.RunAsync();
 SeededRandomChecks.Run();
+StarOrbitChecks.Run();
+WorldPlacementChecks.Run();
 
 static void Check(bool condition, string message)
 {
@@ -860,27 +862,114 @@ var systemData = SystemDataLookup.Describe(SystemWorld());
 // T5: W includes the main world, belts (B) and gas giants (G); other worlds = W - G - B - 1.
 Check(
     systemData
-        is { Worlds: 8, GasGiants: 3, AsteroidBelts: 1, OtherWorlds: 3, MainWorldNote: null },
+        is {
+            Worlds: 8,
+            GasGiants: 3,
+            AsteroidBelts: 1,
+            TotalAsteroidBelts: 1,
+            OtherWorlds: 3,
+            MainWorldIsBelt: false,
+            MainWorldNote: null,
+        },
     "T5 world, belt, gas giant and other-world counts"
 );
+
+// B leaves a main-world belt out, so the belts shown are B + 1 and other worlds don't change.
 Check(
     SystemDataLookup.Describe(SystemWorld(uwp: "X000000-0"))
         is {
             AsteroidBelts: 1,
+            TotalAsteroidBelts: 2,
             OtherWorlds: 3,
-            MainWorldNote: "The main world is an asteroid belt, not included in Asteroid belts.",
+            MainWorldIsBelt: true,
+            MainWorldNote: null,
         },
-    "Main-world belt counts towards W but not B"
+    "Main-world belt counts towards W but not B, and is added to the belts shown"
 );
 Check(
-    SystemDataLookup.Describe(SystemWorld(remarks: "Ni As")).MainWorldNote
-        == "The main world is an asteroid belt, not included in Asteroid belts.",
+    SystemDataLookup.Describe(SystemWorld(remarks: "Ni As"))
+        is { MainWorldIsBelt: true, TotalAsteroidBelts: 2, MainWorldNote: null },
     "As remark marks a main-world belt"
 );
 Check(
+    SystemDataLookup.Describe(
+        SystemWorld(uwp: "C000566-7", pbg: "703", w: "12", remarks: "As Ni Va")
+    )
+        is { AsteroidBelts: 0, TotalAsteroidBelts: 1, GasGiants: 3, OtherWorlds: 8 },
+    "A main-world belt in a system with B = 0 is the system's one belt"
+);
+Check(
+    SystemDataLookup.Describe(SystemWorld(uwp: "X000000-0", pbg: "7?3"))
+        is { MainWorldIsBelt: true, AsteroidBelts: null, TotalAsteroidBelts: null },
+    "An unknown B stays unknown for a main-world belt"
+);
+Check(
+    SystemDataLookup.Describe(SystemWorld(remarks: "As Sa"))
+        is {
+            MainWorldIsBelt: true,
+            MainWorldIsSatellite: false,
+            MainWorldHost: SatelliteHost.None,
+            MainWorldNote: null,
+        },
+    "A main-world belt is not treated as a satellite, whatever its other remarks"
+);
+
+// A satellite main world orbits a gas giant when the system has one, and otherwise one of the
+// other worlds. The counts themselves don't change.
+Check(
     SystemDataLookup.Describe(SystemWorld(remarks: "Hi Sa Ht"))
-        is { OtherWorlds: 3, MainWorldNote: "The main world is a satellite." },
-    "Satellite main world counts once towards W"
+        is {
+            GasGiants: 3,
+            OtherWorlds: 3,
+            MainWorldIsBelt: false,
+            TotalAsteroidBelts: 1,
+            MainWorldIsSatellite: true,
+            MainWorldHost: SatelliteHost.GasGiant,
+            MainWorldNote: null,
+        },
+    "Satellite main world counts once towards W and orbits a gas giant when there is one"
+);
+Check(
+    SystemDataLookup.Describe(SystemWorld(remarks: "Ni Lk"))
+        is { MainWorldIsSatellite: true, MainWorldHost: SatelliteHost.GasGiant }
+        && SystemDataLookup.Describe(SystemWorld(remarks: "Lk Sa")).MainWorldHost
+            == SatelliteHost.GasGiant,
+    "A close satellite (Lk) is a satellite too"
+);
+Check(
+    SystemDataLookup.Describe(SystemWorld(pbg: "710", w: "6", remarks: "Sa"))
+        is {
+            GasGiants: 0,
+            OtherWorlds: 4,
+            MainWorldHost: SatelliteHost.OtherWorld,
+            MainWorldNote: null,
+        }
+        && SystemDataLookup.Describe(SystemWorld(pbg: "710", w: "6", remarks: "Lk")).MainWorldHost
+            == SatelliteHost.OtherWorld,
+    "With no gas giant a satellite main world orbits one of the other worlds"
+);
+Check(
+    SystemDataLookup.Describe(SystemWorld(pbg: "700", w: "1", remarks: "Sa"))
+        is { GasGiants: 0, OtherWorlds: 0, MainWorldHost: SatelliteHost.OtherWorld }
+        && SystemDataLookup.Describe(SystemWorld(pbg: "700", w: "?", remarks: "Sa"))
+            is { OtherWorlds: null, MainWorldHost: SatelliteHost.OtherWorld },
+    "It is still put with the other worlds when there are none, or their number is unknown"
+);
+Check(
+    SystemDataLookup.Describe(SystemWorld(pbg: "71?", remarks: "Sa"))
+        is {
+            GasGiants: null,
+            MainWorldHost: SatelliteHost.Unknown,
+            MainWorldNote: "The main world is a satellite.",
+        },
+    "With an unknown number of gas giants the note below the counts says it is a satellite"
+);
+Check(
+    SystemDataLookup.Describe(SystemWorld())
+        is { MainWorldIsSatellite: false, MainWorldHost: SatelliteHost.None, MainWorldNote: null }
+        && SystemDataLookup.Describe(SystemWorld(remarks: "(Saurian) Lks")).MainWorldIsSatellite
+            == false,
+    "A main world with no satellite remark is not a satellite"
 );
 Check(
     SystemDataLookup.Describe(SystemWorld(remarks: "(Saurian) O:0101")).MainWorldNote == null,
@@ -923,9 +1012,9 @@ Check(
 );
 Check(systemData.StellarDataKnown && systemData.Stars.Count == 3, "Multi-star classification");
 Check(
-    systemData.Stars[0] is { Code: "F7 V", Description: "Yellow-white main-sequence star" }
-        && systemData.Stars[1].Description == "Brown dwarf"
-        && systemData.Stars[2].Description == "Red main-sequence star",
+    systemData.Stars[0] is { Code: "F7 V", Description: "Yellow-white Main Sequence" }
+        && systemData.Stars[1].Description == "Brown Dwarf"
+        && systemData.Stars[2].Description == "Red Main Sequence",
     "Star types"
 );
 foreach (var value in new[] { "", "-", "?", "F7 V unknown", "F7 V ?", "garbage" })
@@ -939,10 +1028,10 @@ var compactStars = SystemDataLookup.Describe(
 Check(
     compactStars.StellarDataKnown
         && compactStars.Stars.Count == 8
-        && compactStars.Stars[1].Description == "Red subdwarf"
-        && compactStars.Stars[2].Description == "Orange giant"
-        && compactStars.Stars[3].Description == "White dwarf"
-        && compactStars.Stars[5].Description == "Black hole",
+        && compactStars.Stars[1].Description == "Red Subdwarf"
+        && compactStars.Stars[2].Description == "Orange Giant"
+        && compactStars.Stars[3].Description == "White Dwarf"
+        && compactStars.Stars[5].Description == "Black Hole",
     "Stellar luminosity classes and remnants"
 );
 
