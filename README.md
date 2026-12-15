@@ -37,6 +37,6 @@ dotnet user-secrets set "Authentication:Google:ClientId" "<client id>" --project
 dotnet user-secrets set "Authentication:Google:ClientSecret" "<client secret>" --project MTUAssistant
 ```
 
-Without an email provider, confirmation and password-reset emails are written to the console log instead of sent. Microsoft and Apple sign-in, the SMTP settings and the other keys are listed in [Architecture](ARCHITECTURE.md#authentication-and-access).
+Without an email provider, confirmation and password-reset emails aren't sent: in Development they are shown in the console window, and on a server they are discarded, so set up SMTP there. Microsoft and Apple sign-in, the SMTP settings and the other keys are listed in [Architecture](ARCHITECTURE.md#authentication-and-access).
 
 See [Architecture](ARCHITECTURE.md) for implementation decisions, persistence, detailed feature rules and verification commands.

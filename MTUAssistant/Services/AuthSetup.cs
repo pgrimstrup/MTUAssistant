@@ -167,7 +167,11 @@ public static class AuthSetup
         var email = config.GetSection(EmailSettings.SectionName).Get<EmailSettings>() ?? new();
         services.AddSingleton(email);
         services.AddSingleton(sp =>
-            EmailTransports.Create(email, sp.GetRequiredService<ILoggerFactory>())
+            EmailTransports.Create(
+                email,
+                sp.GetRequiredService<ILoggerFactory>(),
+                development ? Console.Out : null
+            )
         );
         services.AddSingleton<IEmailSender<MtuUser>, IdentityEmailSender>();
 
@@ -274,13 +278,13 @@ public static class AuthSetup
             );
         if (!scope.ServiceProvider.GetRequiredService<EmailSettings>().SmtpConfigured)
             logger.LogWarning(
-                "No email provider is configured (Email:From and Email:Smtp:Host). Account emails will be written to this log instead of sent."
+                "No email provider is configured (Email:From and Email:Smtp:Host). Account emails won't be sent; only in Development are they written to the console."
             );
     }
 }
 
 /// <summary>Identity's email sender: words each account email and hands it to the configured
-/// transport (SMTP, or the logging fallback).</summary>
+/// transport (SMTP, or the unsent fallback).</summary>
 internal sealed class IdentityEmailSender(IEmailTransport transport) : IEmailSender<MtuUser>
 {
     public Task SendConfirmationLinkAsync(MtuUser user, string email, string confirmationLink) =>

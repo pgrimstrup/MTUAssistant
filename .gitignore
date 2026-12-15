@@ -361,4 +361,17 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
-/MTUAssistant/appsettings.Production.json
+
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+secrets.json
+*.pem
+*.key
+*.p8
+# Sign-in accounts, with any SQLite journal
+user-auth.dat*
+# Every environment's settings except Development, which is shared: never put secrets in it
+appsettings.*.json
+!appsettings.Development.json

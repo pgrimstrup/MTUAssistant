@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MTU.Core.Auth;
 using MTU.Core.Data;
@@ -128,28 +129,112 @@ public static class UserAuthChecks
             "Reset codes are HTML-encoded"
         );
         Check(
-            EmailTransports.Create(new EmailSettings(), NullLoggerFactory.Instance)
-                is LoggingEmailTransport
+            EmailTransports.Create(new EmailSettings(), NullLoggerFactory.Instance, null)
+                is UnsentEmailTransport
                 && EmailTransports.Create(
                     new EmailSettings { Smtp = { Host = "smtp.example.com" } },
-                    NullLoggerFactory.Instance
-                ) is LoggingEmailTransport
+                    NullLoggerFactory.Instance,
+                    null
+                ) is UnsentEmailTransport
                 && EmailTransports.Create(
                     new EmailSettings
                     {
                         From = "mtu@example.com",
                         Smtp = { Host = "smtp.example.com" },
                     },
-                    NullLoggerFactory.Instance
+                    NullLoggerFactory.Instance,
+                    null
                 ) is SmtpEmailTransport,
-            "Mail goes through SMTP only when a host and sender are set, and is logged otherwise"
+            "Mail goes through SMTP only when a host and sender are set, and is unsent otherwise"
         );
-        await new LoggingEmailTransport(NullLogger<LoggingEmailTransport>.Instance).SendAsync(mail);
+        await UnsentEmailsAsync();
 
         await UserAuthFileAsync();
         Console.WriteLine(
             "Sign-in checks passed: user-auth.dat, Admin grants and revocation, verified emails, external login merging, rate limits and account emails."
         );
+    }
+
+    /// <summary>Links, codes and recipients never reach logging, at any level, in either mode. Only
+    /// a development console is shown them.</summary>
+    private static async Task UnsentEmailsAsync()
+    {
+        static void Check(bool value, string message)
+        {
+            if (!value)
+                throw new Exception(message);
+        }
+
+        const string recipient = "someone@example.com";
+        const string marker = "PRIVATE-MARKER";
+        var link = "https://mtu.example/Account/Link?userId=1&amp;code=" + marker;
+        EmailMessage[] messages =
+        [
+            AccountEmails.ConfirmEmail(recipient, link),
+            AccountEmails.ResetPassword(recipient, link),
+            AccountEmails.ResetCode(recipient, marker),
+        ];
+        foreach (var message in messages)
+        foreach (var development in new[] { false, true })
+        {
+            using var logged = new CapturedLog();
+            using var loggers = LoggerFactory.Create(logging =>
+                logging.SetMinimumLevel(LogLevel.Trace).AddProvider(logged)
+            );
+            using var console = new StringWriter();
+            await EmailTransports
+                .Create(new EmailSettings(), loggers, development ? console : null)
+                .SendAsync(message);
+
+            var log = string.Join("\n", logged.Entries);
+            Check(
+                log.Contains(message.Subject, StringComparison.Ordinal)
+                    && !log.Contains(marker, StringComparison.Ordinal)
+                    && !log.Contains(recipient, StringComparison.Ordinal),
+                "An unsent email logs its subject, never its recipient, link or code"
+            );
+            var shown = console.ToString();
+            Check(
+                development
+                    ? shown.Contains(recipient, StringComparison.Ordinal)
+                        && shown.Contains(message.TextBody, StringComparison.Ordinal)
+                    : shown.Length == 0,
+                "An unsent email is shown only on a development console"
+            );
+        }
+    }
+
+    /// <summary>Records what a log provider could keep: the formatted text and each structured
+    /// value.</summary>
+    private sealed class CapturedLog : ILoggerProvider, ILogger
+    {
+        public List<string> Entries { get; } = [];
+
+        public ILogger CreateLogger(string categoryName) => this;
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull
+        {
+            Entries.Add(state.ToString() ?? "");
+            return null;
+        }
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter
+        )
+        {
+            Entries.Add(formatter(state, exception));
+            if (state is IEnumerable<KeyValuePair<string, object?>> values)
+                Entries.AddRange(values.Select(value => value.Value?.ToString() ?? ""));
+        }
+
+        public void Dispose() { }
     }
 
     private static async Task UserAuthFileAsync()
