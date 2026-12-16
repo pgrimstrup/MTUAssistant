@@ -17,5 +17,7 @@
 .orrery-close:hover, .orrery-close:focus-visible { background: var(--app-accent-soft); border-color: var(--app-accent); }
 .orrery-body { position: relative; flex: 1; min-height: 0; }
 .orrery-host { position: absolute; inset: 0; overflow: hidden; }
+.orrery-zoom { position: absolute; right: .6rem; bottom: .5rem; padding: .1rem .45rem; border-radius: .25rem; background: rgba(7, 11, 19, .75); color: #edf2ff; font: 700 .95rem monospace; pointer-events: none; }
+.orrery-zoom:empty { display: none; }
 .orrery-empty, .orrery-error { margin: 0; padding: .6rem; color: #abb7c8; font-size: .8rem; }
 .orrery-error { color: #ffa39c; }

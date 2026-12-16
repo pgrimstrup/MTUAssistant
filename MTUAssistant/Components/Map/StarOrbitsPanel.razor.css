@@ -45,6 +45,11 @@
 .star-orbits-table .world-satellite th, .star-orbits-table .world-satellite td:nth-child(2) { padding-left: 1.5rem; }
 .star-orbits-table .world-row .world-uwp { margin: 0; color: var(--app-text); font-size: .8rem; font-weight: 600; letter-spacing: .04em; }
 .world-detail { color: var(--app-text); }
+/* A world's row can be clicked to describe it and double-clicked to zoom to it; the one the world
+   panel describes is picked out. */
+.star-orbits-table .world-row { cursor: pointer; user-select: none; }
+.star-orbits-table .world-row:hover { background: var(--app-accent-soft); }
+.star-orbits-table .world-row.world-selected { background: rgba(130, 217, 207, .14); box-shadow: inset 3px 0 0 #82d9cf; }
 /* The main world's UWP and name are in its row's colour. The UWP of any other world with a
    starport is in the gold the System Data panel uses for Starport. */
 .star-orbits-table .world-row[data-world="main"] .world-uwp, .star-orbits-table .world-row[data-world="main"] .world-own-name { color: var(--world-colour); }

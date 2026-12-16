@@ -4,7 +4,8 @@
 @inject ILogger<OrreryPanel> Logger
 
 @* The Orrery: the selected system's stars and worlds moving on their orbits, with the Stars and
-   Orbits table as a collapsible panel over it. The model comes from Orrery (MTU.Core);
+   Orbits table as a collapsible panel over it at the top left, and the world panel describing the
+   world picked in it, or clicked in the view, at the top right. The model comes from Orrery (MTU.Core);
    OrreryPanel.razor.js draws and animates it, and keeps the date. *@
 @if (Open && World is { } world)
 {
@@ -52,7 +53,9 @@
             else
             {
                 <div class="orrery-host" @ref="host"></div>
-                <StarOrbitsPanel World="world" @bind-Collapsed="tableCollapsed" />
+                <span class="orrery-zoom" title="Zoom: screen pixels per map unit (40 units between orbits)" @ref="zoomElement"></span>
+                <StarOrbitsPanel World="world" @bind-Collapsed="tableCollapsed" SelectedName="@selectedName" OnSelect="Select" OnFocus="Focus" />
+                <WorldInfoPanel World="world" System="system" SelectedName="@selectedName" @bind-Collapsed="worldCollapsed" />
             }
         </div>
         @if (error is not null)
@@ -78,8 +81,11 @@
 
     private ElementReference host;
     private ElementReference dateElement;
+    private ElementReference zoomElement;
     private IJSObjectReference? module;
     private IJSObjectReference? view;
+    // How the view tells this panel which globe was clicked.
+    private DotNetObjectReference<OrreryPanel>? callback;
     private OrreryModel? model;
     private SelectedWorld? shown;
     private bool playing;
@@ -89,8 +95,13 @@
     private int year = 1105;
     private long? campaignElapsed;
     private string? error;
-    // The Stars and Orbits table's state, kept here so it lasts from system to system.
+    // The Stars and Orbits table's and the world panel's state, kept here so they last from system to system.
     private bool tableCollapsed;
+    private bool worldCollapsed;
+    // The system as placed, for the world panel, and the world it describes by its name in the
+    // table (null for the main world).
+    private StarOrbitData? system;
+    private string? selectedName;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -102,9 +113,10 @@
         }
         if (World == shown) return;
         shown = World;
-        model = !string.IsNullOrWhiteSpace(World.SectorAbbreviation) && !string.IsNullOrWhiteSpace(World.Hex)
-            ? Orrery.Describe(World)
-            : null;
+        var placeable = !string.IsNullOrWhiteSpace(World.SectorAbbreviation) && !string.IsNullOrWhiteSpace(World.Hex);
+        system = placeable ? WorldPlacement.Describe(World) : null;
+        model = placeable ? Orrery.Describe(World) : null;
+        selectedName = null;
         if (campaignElapsed is null)
         {
             var campaign = (await Campaigns.ListAsync()).FirstOrDefault(c => c.IsActive);
@@ -124,9 +136,11 @@
         try
         {
             module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Map/OrreryPanel.razor.js");
-            view = await module.InvokeAsync<IJSObjectReference>("createOrrery", host, dateElement, model, (double)(campaignElapsed ?? Orrery.ElapsedDays(year, day)));
+            view = await module.InvokeAsync<IJSObjectReference>("createOrrery", host, dateElement, model, (double)(campaignElapsed ?? Orrery.ElapsedDays(year, day)), zoomElement);
             await view.InvokeVoidAsync("setSpeed", speed);
             await view.InvokeVoidAsync("setAligned", aligned);
+            callback ??= DotNetObjectReference.Create(this);
+            await view.InvokeVoidAsync("onSelect", callback);
             error = null;
         }
         catch (JSException exception)
@@ -172,6 +186,25 @@
 
     private async Task Fit() { if (view is not null) await view.InvokeVoidAsync("fit"); }
 
+    // A click on a world in the Stars and Orbits table describes it in the world panel.
+    private void Select(string name) => selectedName = name;
+
+    // So does a click on its globe in the Orrery: the view gives its name in the table.
+    [JSInvokable]
+    public Task SelectWorld(string name) =>
+        InvokeAsync(() =>
+        {
+            selectedName = name;
+            StateHasChanged();
+        });
+
+    // A double-click also zooms the Orrery to it, two-thirds of the way across, clear of the table.
+    private async Task Focus(string name)
+    {
+        selectedName = name;
+        if (view is not null) await view.InvokeAsync<bool>("focus", "w:" + name);
+    }
+
     private async Task Close()
     {
         await DisposeViewAsync();
@@ -196,5 +229,6 @@
         await DisposeViewAsync();
         try { if (module is not null) await module.DisposeAsync(); }
         catch (JSDisconnectedException) { }
+        callback?.Dispose();
     }
 }

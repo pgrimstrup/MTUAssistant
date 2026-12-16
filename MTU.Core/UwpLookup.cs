@@ -10,6 +10,8 @@ public static class UwpLookup
 
     // Second Survey size table, in Earth gravities; assumes Earth-like density.
     // Index zero is unused because an asteroid belt has no single surface gravity.
+    // Sizes G to L (16 to 20) are the Big Worlds of T5 world generation; their gravity carries
+    // the table's steps of 0.125 g on.
     private static readonly double[] SizeGravity =
     [
         0,
@@ -28,6 +30,11 @@ public static class UwpLookup
         1.625,
         1.750,
         1.875,
+        2.000,
+        2.125,
+        2.250,
+        2.375,
+        2.500,
     ];
     private static readonly string[] Names =
     [
@@ -174,7 +181,7 @@ public static class UwpLookup
         var size = Digits.IndexOf(sizeCode);
         var hydrographics = Digits.IndexOf(hydrographicsCode);
         // Asteroid belts and small/unknown worlds have no usable spherical diameter.
-        if (size is < 1 or > 15 || hydrographics is < 0 or > 10)
+        if (size is < 1 or > 20 || hydrographics is < 0 or > 10)
             return "";
 
         var diameterKm = size * 1600d;
@@ -220,8 +227,13 @@ public static class UwpLookup
         {
             0 when code is >= 'A' and <= 'E' => Ports[code - 'A'],
             0 when code == 'X' => "No starport",
+            // A secondary world's spaceport, as the generated UWPs of other worlds use (T5).
+            0 when code == 'F' => "Good spaceport; minor repairs and unrefined fuel",
+            0 when code == 'G' => "Poor spaceport; superficial repairs and unrefined fuel",
+            0 when code == 'H' => "Primitive spaceport; no fuel or repairs",
+            0 when code == 'Y' => "No spaceport",
             1 when n == 0 => "Asteroid belt",
-            1 when n is > 0 and <= 15 =>
+            1 when n is > 0 and <= 20 =>
                 $"Approximately {n * 1600:N0} km diameter. Surface gravity: {SizeGravity[n]:0.###} g",
             1 when code == 'S' => "Small world (under 1,600 km)",
             3 when n is >= 0 and <= 10 => $"Approximately {n * 10}% surface liquid",

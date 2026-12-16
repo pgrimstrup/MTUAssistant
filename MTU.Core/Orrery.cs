@@ -78,6 +78,20 @@ public sealed record OrreryWorld(
     /// bodies are drawn on around their centre of mass: the one nearest half their separation
     /// (<see cref="Orrery.PairOrbit"/>). Null otherwise.</summary>
     public int? PairOrbit { get; init; }
+
+    /// <summary>The UWP (<see cref="PlacedWorld.Uwp"/>): the main world's from the data, a
+    /// generated one for the others, none for a gas giant. The Orrery draws the world's surface,
+    /// water, clouds and population from it.</summary>
+    public string? Uwp { get; init; }
+
+    /// <summary>The world's rings (<see cref="PlacedWorld.Rings"/>), 0 for none. The orrery
+    /// draws them out to satellite orbit 1, 2 or 3 for 1, 2 or 3 rings (and 3 for more).</summary>
+    public int Rings { get; init; }
+
+    /// <summary>True for both parts of a belt main world: its belt (<see cref="Orrery.BeltSuffix"/>,
+    /// drawn without a label) and the worldlet in it that stands for the main world, drawn as small
+    /// as the smallest moons.</summary>
+    public bool IsBeltMainWorld { get; init; }
 }
 
 /// <summary>A system as the orrery draws it. Known is false when there is no stellar data.</summary>
@@ -102,6 +116,10 @@ public static class Orrery
     /// mass). Changing the label or the rolls moves every body.
     /// </summary>
     public const string PhaseSeedLabel = "orrery-phases";
+
+    /// <summary>Added to a belt main world's id for its belt; the main world's own id is its
+    /// worldlet's, so the Stars and Orbits table focuses on that.</summary>
+    public const string BeltSuffix = "#belt";
 
     /// <summary>Days in the Imperial year.</summary>
     public const int DaysPerImperialYear = 365;
@@ -164,12 +182,38 @@ public static class Orrery
                     worldId = id;
                 var orbit = Angle();
                 var rotation = Angle();
+                // A belt main world is drawn as its belt, with a worldlet in it as the main world,
+                // which carries its name, profile and population and stands for where its starport
+                // is. The belt takes the main world's angles, so no other body moves.
+                var beltMainWorld = placed is { IsMainWorld: true, Type: WorldType.AsteroidBelt };
+                if (beltMainWorld)
+                    worlds.Add(
+                        new OrreryWorld(
+                            id + BeltSuffix,
+                            groupId,
+                            placed.Name,
+                            placed.Type.ToString(),
+                            "belt",
+                            false,
+                            placed.Size,
+                            placed.DistanceAu,
+                            placed.PeriodDays,
+                            orbit,
+                            placed.DayHours,
+                            rotation,
+                            placed.Lock.ToString()
+                        )
+                        {
+                            Orbit = placed.Orbit,
+                            IsBeltMainWorld = true,
+                        }
+                    );
                 worlds.Add(
                     new OrreryWorld(
                         id,
                         placed.IsSatellite ? worldId ?? groupId : groupId,
                         placed.Name,
-                        placed.Type.ToString(),
+                        beltMainWorld ? nameof(WorldType.Worldlet) : placed.Type.ToString(),
                         Style(placed),
                         placed.IsSatellite,
                         placed.Size,
@@ -187,6 +231,9 @@ public static class Orrery
                             placed.IsDoublePlanet && placed.SatelliteOrbitNumber is { } number
                                 ? PairOrbit(number)
                                 : null,
+                        Uwp = placed.Uwp,
+                        Rings = placed.Rings,
+                        IsBeltMainWorld = beltMainWorld,
                     }
                 );
             }

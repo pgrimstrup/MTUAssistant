@@ -1,0 +1,127 @@
+@using System.Globalization
+
+@* The world panel, a collapsible panel at the top right of the Orrery, over its view: the world
+   picked in the Stars and Orbits table (the main world until one is picked), what kind of world
+   it is, where it is and its UWP, described as the System Data panel describes the main world's. *@
+@if (World is { } world && Selected() is ({ } placed, var habitableZone))
+{
+    var mainWorld = placed.IsMainWorld;
+    var name = mainWorld && !string.IsNullOrWhiteSpace(world.Name) ? world.Name : placed.Name;
+    <section class="world-info @(Collapsed ? "collapsed" : null)" data-world="@StarOrbitsPanel.WorldClass(placed)" aria-labelledby="world-info-title">
+        <header class="world-info-header">
+            <button type="button" class="world-info-toggle" aria-expanded="@(Collapsed ? "false" : "true")" aria-controls="world-info-body"
+                    title="@(Collapsed ? "Show" : "Hide") the world panel" @onclick="Toggle">
+                <span class="world-info-chevron" aria-hidden="true">@(Collapsed ? "▸" : "▾")</span>
+                <h2 id="world-info-title">@name</h2>
+                <span class="world-info-kind">@StarOrbitsPanel.WorldName(placed.Type)</span>
+            </button>
+        </header>
+        @if (!Collapsed)
+        {
+            <div class="world-info-body" id="world-info-body">
+                <p class="world-info-where">
+                    @if (mainWorld)
+                    {
+                        <span class="world-info-tag">Mainworld</span>
+                        <span class="world-info-dot" aria-hidden="true">&middot;</span>
+                    }
+                    <span class="world-info-tag">@placed.Name</span>
+                    @foreach (var note in Notes(placed, habitableZone))
+                    {
+                        <span class="world-info-dot" aria-hidden="true">&middot;</span>
+                        <span class="world-info-tag">@note</span>
+                    }
+                </p>
+                <dl class="world-info-facts">
+                    @if (placed.IsSatellite)
+                    {
+                        <dt title="Its orbit around its world, 1 to 26">Orbit</dt>
+                        <dd>@(placed.SatelliteOrbitNumber?.ToString(CultureInfo.InvariantCulture) ?? "—")@(placed.SatelliteOrbit is { } orbitName ? $" ({orbitName})" : "")</dd>
+                        <dt title="From the centre of its world, in MM (thousands of km)">Distance</dt>
+                        <dd>@(placed.SatelliteDistanceKm is { } km ? WorldPlacement.SatelliteDistanceText(km) : "—")</dd>
+                    }
+                    else
+                    {
+                        <dt title="Its orbit around its star">Orbit</dt>
+                        <dd>@placed.Orbit.ToString(CultureInfo.InvariantCulture)</dd>
+                        <dt title="From its star, in AU">Distance</dt>
+                        <dd>@StarOrbits.DistanceText(placed.DistanceAu)</dd>
+                    }
+                    <dt title="In Earth masses (M⊕); a rough estimate">Mass</dt>
+                    <dd>@(placed.EarthMasses is { } mass ? OrbitalPeriods.EarthMassText(mass) : "—")</dd>
+                    <dt title="@(placed.IsSatellite ? "Its orbit around its world" : "Its year around its star")">@(placed.IsSatellite ? "Period" : "Year")</dt>
+                    <dd>@(placed.PeriodDays is { } days ? OrbitalPeriods.PeriodText(days) : "—")</dd>
+                    <dt title="@StarOrbitsPanel.LockTitle(placed.Lock)">Day</dt>
+                    <dd>@(placed.DayHours is { } hours ? WorldRotation.DayText(hours) : "—")@(placed.Lock != TidalLock.None && placed.DayHours is not null ? " · Locked" : "")</dd>
+                </dl>
+                <section class="world-info-card" aria-labelledby="world-info-uwp">
+                    <div class="world-info-card-heading">
+                        <h3 id="world-info-uwp">UWP</h3>
+                        <code class="world-info-uwp">@StarOrbitsPanel.WorldProfile(placed)</code>
+                    </div>
+                    @if (string.IsNullOrWhiteSpace(placed.Uwp))
+                    {
+                        <p class="world-info-none">@(placed.Type is WorldType.LargeGasGiant or WorldType.SmallGasGiant or WorldType.IceGiant ? "A gas giant has no UWP." : "The data gives no UWP for this world.")</p>
+                    }
+                    else
+                    {
+                        <table class="world-info-table" aria-label="Universal World Profile">
+                            <thead>
+                                <tr><th scope="col">Code</th><th scope="col">World profile</th></tr>
+                            </thead>
+                            <tbody>
+                                @* Only the main world has a population multiplier (its PBG), so only its population is counted. *@
+                                @foreach (var item in UwpLookup.Describe(placed.Uwp, mainWorld ? world.Pbg : null))
+                                {
+                                    <tr data-attribute="@item.Name">
+                                        <th scope="row"><span class="world-info-badge">@item.Code</span></th>
+                                        <td><span class="world-info-attribute">@item.Name</span><span class="world-info-description">@item.Description</span></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                </section>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    [Parameter] public SelectedWorld? World { get; set; }
+
+    // The system as placed (WorldPlacement.Describe), and the name of the world to describe; the
+    // main world when it is null or not in the system.
+    [Parameter] public StarOrbitData? System { get; set; }
+    [Parameter] public string? SelectedName { get; set; }
+
+    // Collapsed, only its heading shows. The Orrery keeps it from system to system.
+    [Parameter] public bool Collapsed { get; set; }
+    [Parameter] public EventCallback<bool> CollapsedChanged { get; set; }
+
+    private Task Toggle() => CollapsedChanged.InvokeAsync(!Collapsed);
+
+    // The world to describe and its group's habitable zone, or null when there is no system.
+    private (PlacedWorld World, int? HabitableZone)? Selected()
+    {
+        if (System is not { Known: true } system) return null;
+        var worlds = system.Groups.SelectMany(group => group.Worlds.Select(placed => (placed, group.HabitableZone))).ToList();
+        if (worlds.Count == 0) return null;
+        var (found, zone) = worlds.FirstOrDefault(item => item.placed.Name == SelectedName);
+        if (found is null) (found, zone) = worlds.FirstOrDefault(item => item.placed.IsMainWorld);
+        if (found is null) (found, zone) = worlds[0];
+        return (found, zone);
+    }
+
+    // Where it is: the habitable zone for a world, close or far for a satellite (shepherd and
+    // binary as the table has them), and its rings.
+    private static IEnumerable<string> Notes(PlacedWorld placed, int? habitableZone)
+    {
+        if (placed.IsSatellite)
+            yield return $"{placed.Band} satellite{(placed.IsShepherd ? ", shepherd" : "")}{(placed.IsDoublePlanet ? ", binary" : "")}";
+        else if (StarOrbitsPanel.Zone(placed.Orbit, habitableZone) is { Length: > 0 } zone)
+            yield return zone;
+        if (placed.Rings > 0)
+            yield return placed.Rings == 1 ? "Ring" : $"{placed.Rings} rings";
+    }
+}

@@ -746,6 +746,24 @@ Check(
     "Unsupported code handling"
 );
 Check(UwpLookup.Describe("X000000-0")[1].Description == "Asteroid belt", "Asteroid size");
+Check(
+    UwpLookup.Describe("XG66000-0")[1].Description.StartsWith("Approximately 25,600 km")
+        && UwpLookup.Describe("XL66000-0")[1].Description.StartsWith("Approximately 32,000 km")
+        && UwpLookup.Describe("XL66000-0")[1].Description.Contains($"{2.5:0.###} g")
+        && UwpLookup.Describe("XL66000-0")[3].Description.Contains("land area"),
+    "Big World sizes G to L (16 to 20)"
+);
+Check(
+    UwpLookup.Describe("XM66000-0")[1].Description.Contains("Unrecognised"),
+    "Sizes beyond L are not described"
+);
+Check(
+    UwpLookup.Describe("F766300-4")[0].Description.StartsWith("Good spaceport")
+        && UwpLookup.Describe("G766300-4")[0].Description.StartsWith("Poor spaceport")
+        && UwpLookup.Describe("H766300-4")[0].Description.StartsWith("Primitive spaceport")
+        && UwpLookup.Describe("Y766300-4")[0].Description == "No spaceport",
+    "Spaceports of other worlds (F, G, H and Y)"
+);
 Check(UwpLookup.Describe("X000000-0")[4].Description == "Uninhabited", "Population zero");
 var populationDescription = UwpLookup.Describe("A788899-C", "703")[4].Description;
 Check(
@@ -791,7 +809,9 @@ Check(
     UwpLookup.Describe("AF68899-C")[1].Description.Contains($"{1.875:0.###} g"),
     "Largest standard size gravity"
 );
-foreach (var uwp in new[] { "A068899-C", "AS68899-C", "A?68899-C", "AG68899-C", "invalid" })
+
+// Big Worlds reach Size L (20); beyond that there is no estimate.
+foreach (var uwp in new[] { "A068899-C", "AS68899-C", "A?68899-C", "AM68899-C", "invalid" })
     Check(
         !UwpLookup
             .Describe(uwp)[1]
@@ -819,7 +839,7 @@ foreach (
         "A068899-C",
         "AS68899-C",
         "A?68899-C",
-        "AG68899-C",
+        "AM68899-C",
         "A86?899-C",
         "A86B899-C",
         "invalid",

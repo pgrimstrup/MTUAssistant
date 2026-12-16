@@ -109,7 +109,7 @@ Get-ChildItem MTUAssistant -Recurse -Filter *.test.mjs | ForEach-Object { node $
 csharpier check .
 ```
 
-**Baseline (16 Dec 2026):** 0 warnings, 0 errors, all RuntimeChecks pass, all 25 `.mjs` tests pass. A new warning counts as a regression. When you add or remove a test file, update this count and date in the same change. If you can't run something, say so plainly. Paul checks the UI in a browser himself, so finish by telling him what to look at.
+**Baseline (16 Dec 2026):** 0 warnings, 0 errors, all RuntimeChecks pass, all 26 `.mjs` tests pass. A new warning counts as a regression. When you add or remove a test file, update this count and date in the same change. If you can't run something, say so plainly. Paul checks the UI in a browser himself, so finish by telling him what to look at.
 
 ## Documentation
 
@@ -143,6 +143,11 @@ Each GM tab sends snapshots over a named **BroadcastChannel** and caches them in
 - The Galaxy Map has no GM-only data, so the selection, destination, measurement and routes are all cast to players.
 - The browser context menu is suppressed on the GM map.
 - **Orrery:** the System Data panel's Orrery button (beside the travel zone), or a double-click on a system, opens an animated view of the selected system over the map, with the Stars and Orbits table as a collapsible panel on it. Bodies start at seeded angles at the epoch (day 1, year 0), and **Align at epoch** starts them all at 0 for testing. It is GM-only and not cast.
+  - **Selecting:** a click on a Stars and Orbits row or on a globe selects that world for the collapsible world panel (top right: facts and the UWP explained). A double-click on a row also zooms to the world, puts it two-thirds across and halfway down, and follows it until the GM drags, pinches or wheels. Belts aren't picked.
+  - **Look:** everything is seeded from the system, so it looks the same every time. Stars glow and, up close, are mottled globes in their colour (no sunspots). Worlds and moons are WebGL globes with procedural textures from their kind and UWP, a day and night side, air glow, rings, and city lights from Population 5 (Earth-like at 9). Gas and ice giants each take one of 11 colour varieties on a 2D roll. A teal crescent marks populated bodies, and the zoom readout sits at the bottom right.
+  - **Lighting:** each body is lit only by its own star group's centre. Light from two groups was considered and declined.
+  - **Belts:** a seeded tile of rocks repeats round the band, so a belt is as dense at orbit 20 as at orbit 1, and the band turns with the belt. A belt main world (`As`) is drawn as its belt plus a tiny worldlet that carries its label and crescent and marks where its one starport is: a large asteroid with the port, or just a highport. The worldlet is display-only and must never appear in the Stars and Orbits table or the world panel.
+  - **Code:** layout and drawing maths live in `wwwroot/js/Orrery.js` and textures in `wwwroot/js/OrreryTextures.js`, both pure and tested. `OrreryPanel.razor.js` only draws.
 
 ## Battlemap interaction (current behaviour)
 

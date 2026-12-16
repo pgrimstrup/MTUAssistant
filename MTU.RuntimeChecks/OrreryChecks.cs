@@ -113,6 +113,72 @@ public static class OrreryChecks
             "The model carries each world's distance, period, day and lock unchanged"
         );
         Check(
+            model.Worlds.Zip(placedWorlds).All(pair => pair.First.Uwp == pair.Second.Uwp)
+                && model.Worlds.Single(world => world.Style == "main").Uwp == "A788899-C"
+                && model
+                    .Worlds.Where(world => world.Style == "giant")
+                    .All(world => world.Uwp is null)
+                && model.Worlds.Any(world => world.Style == "other" && world.Uwp is { Length: 9 }),
+            "The model carries each world's UWP: the main world's from the data, the others' generated, none for a gas giant"
+        );
+        Check(
+            model.Worlds.Zip(placedWorlds).All(pair => pair.First.Rings == pair.Second.Rings)
+                && model.Worlds.All(world => world.Rings >= 0)
+                && model
+                    .Worlds.Where(world => world.Style == "belt")
+                    .All(world => world.Rings == 0),
+            "The model carries each world's rings, none for a belt"
+        );
+        Check(
+            model.Worlds.All(world => !world.IsBeltMainWorld),
+            "A main world that isn't a belt is drawn as itself"
+        );
+        // Capella (Solomani Rim 1440): its main world is a belt (As).
+        var capella = World(
+            "Capella",
+            "1440",
+            "B000597-B",
+            "323",
+            "9",
+            "G1 III G8 III M1 V M5 V",
+            "As Ni Va"
+        );
+        var capellaWorlds = WorldPlacement
+            .Describe(capella)
+            .Groups.SelectMany(group => group.Worlds)
+            .ToList();
+        var capellaMainName = capellaWorlds.Single(world => world.IsMainWorld).Name;
+        var capellaModel = Orrery.Describe(capella);
+        var capellaBelt = capellaModel.Worlds.Single(world =>
+            world.Id == "w:" + capellaMainName + Orrery.BeltSuffix
+        );
+        var capellaMain = capellaModel.Worlds.Single(world => world.Style == "main");
+        Check(
+            capellaWorlds.Single(world => world.IsMainWorld).Type == WorldType.AsteroidBelt
+                && capellaBelt is { Style: "belt", Kind: "AsteroidBelt", IsBeltMainWorld: true }
+                && capellaMain is { Kind: "Worldlet", IsBeltMainWorld: true, Uwp: "B000597-B" }
+                && capellaMain.Id == "w:" + capellaMainName
+                && capellaBelt.Name == capellaMainName,
+            "A belt main world is drawn as its belt, with a worldlet in it as the main world"
+        );
+        Check(
+            capellaMain.Orbit == capellaBelt.Orbit
+                && capellaMain.Distance == capellaBelt.Distance
+                && capellaMain.PeriodDays == capellaBelt.PeriodDays
+                && capellaMain.StartDegrees == capellaBelt.StartDegrees
+                && capellaMain.ParentId == capellaBelt.ParentId,
+            "The worldlet is in its belt's orbit"
+        );
+        Check(
+            capellaModel.Worlds.Count == capellaWorlds.Count + 1
+                && capellaModel
+                    .Worlds.Where(world => world != capellaBelt)
+                    .Select(world => world.Name)
+                    .SequenceEqual(capellaWorlds.Select(world => world.Name))
+                && capellaModel.Worlds.Count(world => world.IsBeltMainWorld) == 2,
+            "Only the belt is added; every other world is drawn as it was"
+        );
+        Check(
             Orrery
                 .Describe(regina)
                 .Worlds.Select(world => world.StartDegrees)

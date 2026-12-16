@@ -2,7 +2,8 @@
 
 @* The Stars and Orbits table, a collapsible panel at the top left of the Orrery, over its view.
    Where the stars go is worked out by StarOrbits, the worlds by WorldPlacement and the masses and
-   periods by OrbitalPeriods (MTU.Core). *@
+   periods by OrbitalPeriods (MTU.Core). A click on a world's row selects it for the world panel;
+   a double-click also zooms the Orrery to it. *@
 @if (World is { } world && data is not null)
 {
     <section class="star-orbits @(Collapsed ? "collapsed" : null)" aria-labelledby="star-orbits-title">
@@ -67,7 +68,9 @@
                         }
                         @foreach (var placedWorld in group.Worlds)
                         {
-                            <tr class="world-row @(placedWorld.IsSatellite ? "world-satellite" : null)" data-world="@WorldClass(placedWorld)">
+                            <tr class="world-row @(placedWorld.IsSatellite ? "world-satellite" : null) @(placedWorld.Name == SelectedName ? "world-selected" : null)" data-world="@WorldClass(placedWorld)"
+                                aria-selected="@(placedWorld.Name == SelectedName ? "true" : "false")" title="Click to describe this world; double-click to zoom to it"
+                                @onclick="() => OnSelect.InvokeAsync(placedWorld.Name)" @ondblclick="() => OnFocus.InvokeAsync(placedWorld.Name)">
                                 <th scope="row"><span class="world-name">@placedWorld.Name</span></th>
                                 <td>@WorldName(placedWorld.Type)</td>
                                 <td>
@@ -154,6 +157,12 @@
     [Parameter] public bool Collapsed { get; set; }
     [Parameter] public EventCallback<bool> CollapsedChanged { get; set; }
 
+    // The world the world panel describes, by its name in the table ("A3"), picked out in the table.
+    [Parameter] public string? SelectedName { get; set; }
+    // A click on a world's row selects it; a double-click focuses the Orrery on it.
+    [Parameter] public EventCallback<string> OnSelect { get; set; }
+    [Parameter] public EventCallback<string> OnFocus { get; set; }
+
     private StarOrbitData? data;
     private SelectedWorld? shown;
 
@@ -179,7 +188,7 @@
         _ => slot.ToString()
     };
 
-    private static string WorldName(WorldType type) => type switch
+    internal static string WorldName(WorldType type) => type switch
     {
         WorldType.MainWorld => "Mainworld",
         WorldType.LargeGasGiant => "Large Gas Giant",
@@ -195,7 +204,7 @@
     };
 
     // The UWP. A gas giant has none, so it shows its Size, and a main world with no UWP shows "?".
-    private static string WorldProfile(PlacedWorld placed) =>
+    internal static string WorldProfile(PlacedWorld placed) =>
         !string.IsNullOrWhiteSpace(placed.Uwp) ? placed.Uwp
         : placed.Size is { } size ? $"Size {WorldPlacement.SizeCode(size)}"
         : "?";
@@ -221,14 +230,14 @@
     }
 
     // Where the orbit is against the habitable zone: "HZ", "HZ-2" or "HZ+3".
-    private static string Zone(int orbit, int? habitableZone) =>
+    internal static string Zone(int orbit, int? habitableZone) =>
         habitableZone is not { } zone ? ""
         : orbit == zone ? "HZ"
         : orbit < zone ? $"HZ−{zone - orbit}"
         : $"HZ+{orbit - zone}";
 
     // What a locked world is locked to, for the Day cell's tooltip.
-    private static string? LockTitle(TidalLock lockedTo) => lockedTo switch
+    internal static string? LockTitle(TidalLock lockedTo) => lockedTo switch
     {
         TidalLock.Star => "Tidally locked to its star: one side always faces it",
         TidalLock.World => "Tidally locked to its world: its day is its orbit",
@@ -237,7 +246,7 @@
     };
 
     // Picks the row colour of a world.
-    private static string WorldClass(PlacedWorld placed) => placed switch
+    internal static string WorldClass(PlacedWorld placed) => placed switch
     {
         { IsMainWorld: true } => "main",
         { Type: WorldType.LargeGasGiant or WorldType.SmallGasGiant or WorldType.IceGiant } => "giant",
