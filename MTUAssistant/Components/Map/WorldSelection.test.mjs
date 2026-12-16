@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { findHex, observeClicks } from '../../wwwroot/js/WorldSelection.js';
+import { findHex, observeClicks, isDoubleClick, DOUBLE_CLICK_MS, DOUBLE_CLICK_PIXELS } from '../../wwwroot/js/WorldSelection.js';
 
 const width = 32 * Math.cos(Math.PI / 6);
 // Every centre in the map, including all sector seams and alternating columns.
@@ -28,4 +28,12 @@ for (const name of ['pointercancel', 'pointerleave', 'wheel']) {
 }
 fire('pointerdown', {button: 2}); fire('pointerup', {button: 2}); assert.equal(clicks, 1);
 dispose(); assert.equal(handlers.size, 0);
-console.log('World selection: all map centres, click/drag/pinch/cancel/wheel and cleanup checks passed.');
+// Double-clicks: close in time and on screen.
+const first = { time: 1000, x: 50, y: 50 };
+assert.ok(isDoubleClick(first, { time: 1000 + DOUBLE_CLICK_MS, x: 50, y: 50 }), 'a second click in time is a double-click');
+assert.ok(isDoubleClick(first, { time: 1100, x: 50 + DOUBLE_CLICK_PIXELS, y: 50 }), 'a small slip still counts');
+assert.ok(!isDoubleClick(first, { time: 1001 + DOUBLE_CLICK_MS, x: 50, y: 50 }), 'too slow is two clicks');
+assert.ok(!isDoubleClick(first, { time: 1100, x: 60, y: 50 }), 'too far apart is two clicks');
+assert.ok(!isDoubleClick(null, first), 'a first click is not a double-click');
+assert.ok(!isDoubleClick(first, { time: 900, x: 50, y: 50 }), 'a click before the last is not one');
+console.log('World selection: all map centres, click/drag/pinch/cancel/wheel, double-click and cleanup checks passed.');

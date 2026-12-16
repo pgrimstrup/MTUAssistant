@@ -1,5 +1,18 @@
 export { findHex } from "./MapGeometry.js";
 
+// Two clicks make a double-click when the second comes within DOUBLE_CLICK_MS of the first and
+// no more than DOUBLE_CLICK_PIXELS from it on screen.
+export const DOUBLE_CLICK_MS = 400;
+export const DOUBLE_CLICK_PIXELS = 6;
+
+/** Whether click (time in ms, x and y in screen pixels) is the second of a double-click after previous. */
+export function isDoubleClick(previous, click) {
+    if (!previous || !click) return false;
+    const gap = click.time - previous.time;
+    return gap >= 0 && gap <= DOUBLE_CLICK_MS
+        && Math.hypot(click.x - previous.x, click.y - previous.y) <= DOUBLE_CLICK_PIXELS;
+}
+
 // Passive observers never capture a pointer or stop propagation to pixi-viewport.
 export function observeClicks(canvas, onClick) {
     const pointers = new Set();

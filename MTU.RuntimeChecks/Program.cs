@@ -46,6 +46,7 @@ StarOrbitChecks.Run();
 WorldPlacementChecks.Run();
 OrbitalPeriodChecks.Run();
 WorldRotationChecks.Run();
+OrreryChecks.Run();
 
 static void Check(bool condition, string message)
 {

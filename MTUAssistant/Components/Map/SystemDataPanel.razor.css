@@ -67,7 +67,9 @@
 
     .world-panel { max-height: none; }
 }
-.world-zone { margin-top:.65rem; }
+.world-zone { display:flex; align-items:center; gap:.5rem; margin-top:.65rem; }
+.orrery-button { margin-left:auto; height:1.6rem; padding:0 .6rem; border:1px solid var(--app-border); border-radius:.3rem; background:var(--app-bg); color:inherit; font-size:.78rem; font-weight:600; cursor:pointer; }
+.orrery-button:hover, .orrery-button:focus-visible { background:var(--app-accent-soft); border-color:var(--app-accent); }
 .zone-badge { display:inline-block; padding:.2rem .5rem; border:1px solid transparent; border-radius:.3rem; font-size:.75rem; font-weight:650; white-space:nowrap; }
 .zone-badge[data-zone="Amber"] { color:#241900; border-color:#ffc107; background:#ffc107; }
 .zone-badge[data-zone="Red"] { color:#fff; border-color:#dc3545; background:#dc3545; }

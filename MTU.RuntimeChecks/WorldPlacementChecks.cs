@@ -105,6 +105,54 @@ public static class WorldPlacementChecks
         static int Zone(string stellar) =>
             WorldPlacement.HabitableZone(SystemDataLookup.ParseStars(stellar).Stars[0]);
 
+        // HOUSE RULE: a pair's habitable zone is its brightest star's, moved out for the other's light.
+        static StarGroup Pair(string stellar) =>
+            Placed(World(stellar), [1, 1, 1], []).Groups[0] is { Stars.Count: 2 } group
+                ? group
+                : throw new Exception($"{stellar} is not a Primary pair");
+        Check(
+            WorldPlacement.GroupHabitableZone(Placed(World("G2 V"), [1, 1, 1], []).Groups[0]) == 3
+                && WorldPlacement.GroupHabitableZone(Pair("G4 V G4 V")) == 4,
+            "A single star keeps its habitable zone; two equal G4 V stars move it out from 3 to 4"
+        );
+        var sunPair = Pair("G2 V G2 V");
+        var sunWithDwarf = sunPair with
+        {
+            Stars = [sunPair.Stars[0], Placed(World("D"), [1, 1, 1], []).Groups[0].Stars[0]],
+        };
+        Check(
+            WorldPlacement.GroupHabitableZone(Pair("A0 V A3 V")) == 7
+                && WorldPlacement.GroupHabitableZone(Pair("F7 V M2 V")) == 4
+                && WorldPlacement.GroupHabitableZone(sunWithDwarf) == 3,
+            "A near-equal pair at a wide orbit step, an uneven pair and a white dwarf companion move nothing"
+        );
+        var brightSecond = Pair("F1 V G2 V");
+        Check(
+            WorldPlacement.GroupHabitableZone(
+                brightSecond with
+                {
+                    Stars = [brightSecond.Stars[1], brightSecond.Stars[0]],
+                }
+            ) == WorldPlacement.GroupHabitableZone(brightSecond)
+                && WorldPlacement.GroupHabitableZone(brightSecond) == Zone("F1 V"),
+            "The brighter star gives the zone, whichever is listed first"
+        );
+        Check(
+            WorldPlacement.NearestOrbit(0.2 * Math.Sqrt(2)) == 0
+                && WorldPlacement.NearestOrbit(Math.Sqrt(2)) == 4
+                && WorldPlacement.NearestOrbit(1) == 3
+                && WorldPlacement.GroupHabitableZone(Pair("M1 V M1 V")) == 0,
+            "The nearest orbit on a log scale, the inner of two equally near: two M1 V stars stay at orbit 0"
+        );
+        Check(
+            OrbitalPeriods.StarLuminosity(SystemDataLookup.ParseStars("G2 V").Stars[0])
+                is > .8
+                    and < 1.3
+                && OrbitalPeriods.StarLuminosity(SystemDataLookup.ParseStars("D").Stars[0]) == 0
+                && OrbitalPeriods.StarLuminosity(SystemDataLookup.ParseStars("BD").Stars[0]) == 0,
+            "A rough luminosity: about 1 for the Sun's type, none for white and brown dwarfs"
+        );
+
         // Habitable zone orbits.
         Check(
             Zone("O5 V") == 11
@@ -951,7 +999,7 @@ public static class WorldPlacementChecks
                 && Moons(farOutsideZone.Groups[0])
                     == "A1A:RadWorld:Close, A1B:InnerWorld:Close, A1C:MainWorld*:Far"
                 && Distances(WorldPlacement.FitSatellites(farOutsideZone).Groups[0])
-                    == "A1A=7:720 MM, A1B=13:5.4 GM, A1C=14:6.3 GM",
+                    == "A1A=7:720 MM, A1B=13:5,400 MM, A1C=14:6,300 MM",
             "A far satellite main world is in the first far orbit when the inclusion zone has none"
         );
         // The inclusion zone (the GM's rule): a satellite is no further from its world than a
@@ -1011,7 +1059,7 @@ public static class WorldPlacementChecks
                 && Sizes(WorldPlacement.FitSatellites(tightZone).Groups[0])
                     == "A1=R, A1A=2, A1B=2, A1C=6, A1D=6, A1E=6, A2=7"
                 && Distances(WorldPlacement.FitSatellites(tightZone).Groups[0])
-                    == "A1A=1:70 MM, A1B=2:140 MM, A1C=13:4.2 GM, A1D=14:4.9 GM, A1E=15:5.6 GM",
+                    == "A1A=1:70 MM, A1B=2:140 MM, A1C=13:4,200 MM, A1D=14:4,900 MM, A1E=15:5,600 MM",
             "Satellites roll among the orbits of the inclusion zone and stay inside it, and those over Size 2 stay out of the first three"
         );
         // A Size X gas giant in orbit 0 has the smallest zone there is, orbits 1 to 9, so 4 to
@@ -1209,20 +1257,18 @@ public static class WorldPlacementChecks
                 && WorldPlacement.SatelliteDistanceKm(1, 0) == 500,
             "A satellite's distance is its orbit's multiplier times its world's diameter"
         );
-        // Under a million km a distance is in whole megametres (thousands of km), and from
-        // there in gigametres (millions of km) to one decimal place.
         Check(
             WorldPlacement.SatelliteDistanceText(400_000) == "400 MM"
                 && WorldPlacement.SatelliteDistanceText(500) == "1 MM"
                 && WorldPlacement.SatelliteDistanceText(16_400) == "16 MM"
                 && WorldPlacement.SatelliteDistanceText(999_000) == "999 MM"
-                && WorldPlacement.SatelliteDistanceText(999_600) == "1.0 GM"
-                && WorldPlacement.SatelliteDistanceText(1_000_000) == "1.0 GM"
-                && WorldPlacement.SatelliteDistanceText(1_400_000) == "1.4 GM"
-                && WorldPlacement.SatelliteDistanceText(30_000_000) == "30.0 GM"
-                && WorldPlacement.SatelliteDistanceText(250_000_000) == "250.0 GM"
-                && WorldPlacement.SatelliteDistanceText(1_250_000_000) == "1,250.0 GM",
-            "A satellite's distance in megametres or gigametres"
+                && WorldPlacement.SatelliteDistanceText(999_600) == "1,000 MM"
+                && WorldPlacement.SatelliteDistanceText(1_000_000) == "1,000 MM"
+                && WorldPlacement.SatelliteDistanceText(1_400_000) == "1,400 MM"
+                && WorldPlacement.SatelliteDistanceText(30_000_000) == "30,000 MM"
+                && WorldPlacement.SatelliteDistanceText(250_000_000) == "250,000 MM"
+                && WorldPlacement.SatelliteDistanceText(1_250_000_000) == "1,250,000 MM",
+            "A satellite's distance is in whole megametres, however far"
         );
         Check(
             StarOrbits.DistanceText(0.2) == "0.2 AU"
@@ -1240,7 +1286,7 @@ public static class WorldPlacementChecks
         Check(
             Distances(moonAmongMoons.Groups[0]) == "A1A=7:?, A1B=15:?, A1C=16:?, A2A=20:?"
                 && Distances(WorldPlacement.FitSatellites(moonAmongMoons).Groups[0])
-                    == "A1A=7:560 MM, A1B=15:5.6 GM, A1C=16:7.0 GM, A2A=20:27.0 GM"
+                    == "A1A=7:560 MM, A1B=15:5,600 MM, A1C=16:7,000 MM, A2A=20:27,000 MM"
                 && moonAmongMoons
                     .Groups[0]
                     .Worlds.Where(world => !world.IsSatellite)
@@ -1460,6 +1506,31 @@ public static class WorldPlacementChecks
                 && Surface("BD") is null,
             "Smaller stars, white dwarfs and brown dwarfs engulf no orbits"
         );
+        // HOUSE RULE: a binary pair with a giant has its preclusion zone 2 orbits further out.
+        var giantBinary = Placed(World("K9 II M6 II"), [1, 1, 1], []).Groups[0];
+        var giantBinarySurface = Math.Max(Surface("K9 II") ?? -1, Surface("M6 II") ?? -1);
+        Check(
+            giantBinary.Stars.Count == 2
+                && giantBinarySurface >= 0
+                && WorldPlacement.PrecludedOrbit(giantBinary) == giantBinarySurface + 2
+                && WorldPlacement.UsableOrbits(giantBinary, [giantBinary])[0]
+                    == giantBinarySurface + 3,
+            "A binary giant Primary (K9 II M6 II) is precluded 2 orbits past its larger star's surface"
+        );
+        Check(
+            WorldPlacement.PrecludedOrbit(giantBinary with { Slot = StarSlot.Near, Orbit = 14 })
+                == giantBinarySurface + 2,
+            "So is a binary giant pair in any other group"
+        );
+        Check(
+            WorldPlacement.PrecludedOrbit(Placed(World("M5 III"), [1, 1, 1], []).Groups[0]) == 5
+                && WorldPlacement.PrecludedOrbit(
+                    Placed(World("M1 V M1 V"), [1, 1, 1], []).Groups[0]
+                )
+                    is null
+                && WorldPlacement.BinaryGiantPreclusionOrbits == 2,
+            "A single giant is precluded to its surface, and a pair of small stars not at all"
+        );
         var giant = Placed(World("K2 III", pbg: "000", w: "3"), [1, 1, 1], [3, 4, 1, 1], [1, 2]);
         Check(
             giant.Groups[0].HabitableZone == 8
@@ -1624,9 +1695,10 @@ public static class WorldPlacementChecks
         );
         Check(
             Distances(reginaSystem.Groups[0])
-                == "A2A=6:66 MM, A2B=17:1.7 GM, A3A=7:560 MM, A3B=10:2.1 GM, A3C=11:2.8 GM, A3D=12:3.5 GM, A3E=20:21.0 GM"
-                && Distances(reginaSystem.Groups[1]) == "B1A=9:1.2 GM, B1B=10:1.8 GM, B1C=15:4.8 GM"
-                && Distances(reginaSystem.Groups[2]) == "C1A=4:280 MM, C1B=12:3.5 GM",
+                == "A2A=6:66 MM, A2B=17:1,650 MM, A3A=7:560 MM, A3B=10:2,100 MM, A3C=11:2,800 MM, A3D=12:3,500 MM, A3E=20:21,000 MM"
+                && Distances(reginaSystem.Groups[1])
+                    == "B1A=9:1,200 MM, B1B=10:1,800 MM, B1C=15:4,800 MM"
+                && Distances(reginaSystem.Groups[2]) == "C1A=4:280 MM, C1B=12:3,500 MM",
             "Regina's satellite orbits and distances are pinned"
         );
         Check(
@@ -1683,7 +1755,7 @@ public static class WorldPlacementChecks
             "Castor's sizes are pinned"
         );
         Check(
-            Distances(castorSystem.Groups[1]) == "CD1A=21:2.4 GM, CD2A=12:550 MM",
+            Distances(castorSystem.Groups[1]) == "CD1A=21:2,400 MM, CD2A=12:550 MM",
             "Castor's satellite distances are pinned"
         );
         Check(

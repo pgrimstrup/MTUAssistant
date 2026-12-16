@@ -22,14 +22,21 @@
                         <code>@(string.IsNullOrWhiteSpace(world.Hex) ? "Unknown" : world.Hex)</code>
                     </div>
                 </div>
-                @if (TravelZone(world) is { } zone)
-                {
-                    <div class="world-zone"><span class="zone-badge" data-zone="@zone">@zone Zone</span></div>
-                }
-                else
-                {
-                    <div class="world-zone"><span class="zone-badge" data-zone="Green">No Active Advisories</span></div>
-                }
+                <div class="world-zone">
+                    @if (TravelZone(world) is { } zone)
+                    {
+                        <span class="zone-badge" data-zone="@zone">@zone Zone</span>
+                    }
+                    else
+                    {
+                        <span class="zone-badge" data-zone="Green">No Active Advisories</span>
+                    }
+                    @* The Orrery is the GM's only, so the Cast view's panel has no button. *@
+                    @if (!Presentation && OnOrrery.HasDelegate)
+                    {
+                        <button type="button" class="orrery-button" title="Open the Orrery: the system's stars and orbits, in motion (or double-click the system on the map)" @onclick="OnOrrery">Orrery</button>
+                    }
+                </div>
             </header>
             <section class="system-card uwp-card" aria-labelledby="uwp-heading">
                 <div class="system-card-heading">
@@ -137,6 +144,8 @@
 @code {
     [Parameter] public SelectedWorld? World { get; set; }
     [Parameter] public bool Presentation { get; set; }
+    // Opens the Orrery for the selected system. Not set on the Cast view.
+    [Parameter] public EventCallback OnOrrery { get; set; }
     private string? TravelZone(SelectedWorld world)
     {
         var data = SystemData.Catalogue;

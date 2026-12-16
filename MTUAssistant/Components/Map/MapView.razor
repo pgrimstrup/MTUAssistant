@@ -118,6 +118,8 @@
     }
 
     [Parameter] public EventCallback<SelectedWorld?> WorldSelected { get; set; }
+    // A double-click on a system: it is selected first, then this opens it (the Orrery).
+    [Parameter] public EventCallback WorldOpened { get; set; }
     // A search target: a sector abbreviation, with a hex for a system or a letter for a subsector.
     [Parameter] public string? Sector { get; set; }
     [Parameter] public string? Hex { get; set; }
@@ -260,6 +262,13 @@
         selectionVersion++;
         selectionError = null;
         await WorldSelected.InvokeAsync(null);
+    }
+
+    [JSInvokable]
+    public async Task OpenWorld()
+    {
+        if (disposed || ReadOnly) return;
+        await WorldOpened.InvokeAsync();
     }
 
     [JSInvokable]

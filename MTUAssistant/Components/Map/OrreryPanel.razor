@@ -1,0 +1,200 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject CampaignService Campaigns
+@inject ILogger<OrreryPanel> Logger
+
+@* The Orrery: the selected system's stars and worlds moving on their orbits, with the Stars and
+   Orbits table as a collapsible panel over it. The model comes from Orrery (MTU.Core);
+   OrreryPanel.razor.js draws and animates it, and keeps the date. *@
+@if (Open && World is { } world)
+{
+    <section class="orrery" role="dialog" aria-modal="false" aria-labelledby="orrery-title">
+        <header class="orrery-header">
+            <div class="orrery-heading">
+                <h2 id="orrery-title">Orrery</h2>
+                <span class="orrery-world">@(string.IsNullOrWhiteSpace(world.Name) ? "Unnamed world" : world.Name) &middot; @world.Sector @world.Hex</span>
+            </div>
+            @if (model is { Known: true })
+            {
+                <div class="orrery-controls" role="toolbar" aria-label="Time">
+                    <button type="button" title="Back a year" aria-label="Back a year" @onclick="() => Step(-365)">&laquo;</button>
+                    <button type="button" title="Back a day" aria-label="Back a day" @onclick="() => Step(-1)">&lsaquo;</button>
+                    <button type="button" class="orrery-play" title="@(playing ? "Pause" : "Play")" aria-label="@(playing ? "Pause" : "Play")" @onclick="TogglePlay">@(playing ? "❚❚" : "▶")</button>
+                    <button type="button" title="Forward a day" aria-label="Forward a day" @onclick="() => Step(1)">&rsaquo;</button>
+                    <button type="button" title="Forward a year" aria-label="Forward a year" @onclick="() => Step(365)">&raquo;</button>
+                    <select aria-label="Speed" title="Speed while playing" @bind="speed" @bind:after="SetSpeed">
+                        @foreach (var (days, label) in Speeds)
+                        {
+                            <option value="@days">@label</option>
+                        }
+                    </select>
+                    <span class="orrery-date" title="Date, day-year" @ref="dateElement"></span>
+                </div>
+                <div class="orrery-controls" role="toolbar" aria-label="Date">
+                    <label>Day <input type="number" min="1" max="365" @bind="day" /></label>
+                    <label>Year <input type="number" @bind="year" /></label>
+                    <button type="button" title="Go to this date" @onclick="GoTo">Go</button>
+                    <button type="button" title="Go to the campaign date" @onclick="GoToCampaign">Campaign date</button>
+                    <button type="button" title="Go to the epoch, day 1 of year 0" @onclick="GoToEpoch">Epoch</button>
+                    <label class="orrery-check" title="Start every body at angle 0 at the epoch, instead of its seeded angle (for testing)">
+                        <input type="checkbox" @bind="aligned" @bind:after="SetAligned" /> Align at epoch
+                    </label>
+                    <button type="button" title="Fit the system on screen" aria-label="Fit to screen" @onclick="Fit">&#x26F6;</button>
+                </div>
+            }
+            <button type="button" class="orrery-close" aria-label="Close the Orrery" title="Close" @onclick="Close">&times;</button>
+        </header>
+        <div class="orrery-body">
+            @if (model is not { Known: true })
+            {
+                <p class="orrery-empty">No stellar data to place@(string.IsNullOrWhiteSpace(world.Stellar) ? "." : $" ({world.Stellar.Trim()}).")</p>
+            }
+            else
+            {
+                <div class="orrery-host" @ref="host"></div>
+                <StarOrbitsPanel World="world" @bind-Collapsed="tableCollapsed" />
+            }
+        </div>
+        @if (error is not null)
+        {
+            <p class="orrery-error" role="alert">@error</p>
+        }
+    </section>
+}
+
+@code {
+    [Parameter] public SelectedWorld? World { get; set; }
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private static readonly (double Days, string Label)[] Speeds =
+    [
+        (1, "1 day/s"),
+        (7, "1 week/s"),
+        (30, "30 days/s"),
+        (365, "1 year/s"),
+        (3650, "10 years/s"),
+    ];
+
+    private ElementReference host;
+    private ElementReference dateElement;
+    private IJSObjectReference? module;
+    private IJSObjectReference? view;
+    private OrreryModel? model;
+    private SelectedWorld? shown;
+    private bool playing;
+    private bool aligned;
+    private double speed = 1;
+    private int day = 1;
+    private int year = 1105;
+    private long? campaignElapsed;
+    private string? error;
+    // The Stars and Orbits table's state, kept here so it lasts from system to system.
+    private bool tableCollapsed;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!Open || World is null)
+        {
+            await DisposeViewAsync();
+            shown = null;
+            return;
+        }
+        if (World == shown) return;
+        shown = World;
+        model = !string.IsNullOrWhiteSpace(World.SectorAbbreviation) && !string.IsNullOrWhiteSpace(World.Hex)
+            ? Orrery.Describe(World)
+            : null;
+        if (campaignElapsed is null)
+        {
+            var campaign = (await Campaigns.ListAsync()).FirstOrDefault(c => c.IsActive);
+            if (campaign is not null) { day = campaign.Day; year = campaign.Year; }
+            campaignElapsed = Orrery.ElapsedDays(year, day);
+        }
+        if (view is not null)
+        {
+            if (model is { Known: true }) await view.InvokeVoidAsync("setModel", model);
+            else await DisposeViewAsync();
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (view is not null || !Open || model is not { Known: true }) return;
+        try
+        {
+            module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Map/OrreryPanel.razor.js");
+            view = await module.InvokeAsync<IJSObjectReference>("createOrrery", host, dateElement, model, (double)(campaignElapsed ?? Orrery.ElapsedDays(year, day)));
+            await view.InvokeVoidAsync("setSpeed", speed);
+            await view.InvokeVoidAsync("setAligned", aligned);
+            error = null;
+        }
+        catch (JSException exception)
+        {
+            Logger.LogWarning(exception, "The Orrery could not start.");
+            error = "The Orrery could not start.";
+            StateHasChanged();
+        }
+    }
+
+    private async Task Step(double days) { if (view is not null) await view.InvokeVoidAsync("step", days); }
+
+    private async Task TogglePlay()
+    {
+        if (view is null) return;
+        playing = !playing;
+        await view.InvokeVoidAsync(playing ? "play" : "pause");
+    }
+
+    private async Task SetSpeed() { if (view is not null) await view.InvokeVoidAsync("setSpeed", speed); }
+
+    private async Task SetAligned() { if (view is not null) await view.InvokeVoidAsync("setAligned", aligned); }
+
+    private async Task GoTo()
+    {
+        day = Math.Clamp(day, 1, Orrery.DaysPerImperialYear);
+        if (view is not null) await view.InvokeVoidAsync("setElapsed", (double)Orrery.ElapsedDays(year, day));
+    }
+
+    private async Task GoToCampaign()
+    {
+        var campaign = (await Campaigns.ListAsync()).FirstOrDefault(c => c.IsActive);
+        if (campaign is not null) { day = campaign.Day; year = campaign.Year; }
+        await GoTo();
+    }
+
+    private async Task GoToEpoch()
+    {
+        day = 1;
+        year = 0;
+        await GoTo();
+    }
+
+    private async Task Fit() { if (view is not null) await view.InvokeVoidAsync("fit"); }
+
+    private async Task Close()
+    {
+        await DisposeViewAsync();
+        await OnClose.InvokeAsync();
+    }
+
+    private async Task DisposeViewAsync()
+    {
+        playing = false;
+        if (view is null) return;
+        try
+        {
+            await view.InvokeVoidAsync("dispose");
+            await view.DisposeAsync();
+        }
+        catch (JSDisconnectedException) { }
+        view = null;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await DisposeViewAsync();
+        try { if (module is not null) await module.DisposeAsync(); }
+        catch (JSDisconnectedException) { }
+    }
+}

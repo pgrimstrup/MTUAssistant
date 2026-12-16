@@ -6,10 +6,10 @@
 <PageTitle>Galaxy Map</PageTitle>
 
 <div class="world-layout">
-    <MapView WorldSelected="SelectWorld" Sector="@Sector" Hex="@Hex" Subsector="@Subsector" FocusToken="@FocusToken" />
-    <SystemDataPanel World="selectedWorld" />
+    <MapView WorldSelected="SelectWorld" WorldOpened="OpenOrrery" Sector="@Sector" Hex="@Hex" Subsector="@Subsector" FocusToken="@FocusToken" />
+    <SystemDataPanel World="selectedWorld" OnOrrery="() => orreryOpen = true" />
 </div>
-<StarOrbitsDialog World="selectedWorld" Selection="selection" />
+<OrreryPanel World="selectedWorld" Open="orreryOpen" OnClose="() => orreryOpen = false" />
 
 @code {
     // A search target: a sector abbreviation, with a hex for a system or a letter for a subsector.
@@ -18,8 +18,10 @@
     [SupplyParameterFromQuery(Name = "subsector")] public string? Subsector { get; set; }
     [SupplyParameterFromQuery(Name = "focus")] public string? FocusToken { get; set; }
     private SelectedWorld? selectedWorld;
-    // Counts selections, so selecting the same system again reopens its Stars and Orbits dialog.
-    private int selection;
+    // The Orrery shows the selected system until it is closed, or no system is selected. The
+    // System Data panel's Orrery button opens it, and so does double-clicking a system.
+    private bool orreryOpen;
     protected override void OnInitialized() => selectedWorld = WorldState.World;
-    private void SelectWorld(SelectedWorld? world) { selectedWorld = world; WorldState.World = world; selection++; }
+    private void SelectWorld(SelectedWorld? world) { selectedWorld = world; WorldState.World = world; if (world is null) orreryOpen = false; }
+    private void OpenOrrery() { if (selectedWorld is not null) orreryOpen = true; }
 }

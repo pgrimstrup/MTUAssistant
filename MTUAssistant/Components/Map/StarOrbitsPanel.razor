@@ -1,24 +1,29 @@
 @using System.Globalization
 
-@* Non-modal: it floats at the top left of the app window and leaves the map and the rest of the
-   page usable. Where the stars go is worked out by StarOrbits, the worlds by WorldPlacement and
-   the masses and periods by OrbitalPeriods (MTU.Core). *@
-@if (World is { } world && !closed && data is not null)
+@* The Stars and Orbits table, a collapsible panel at the top left of the Orrery, over its view.
+   Where the stars go is worked out by StarOrbits, the worlds by WorldPlacement and the masses and
+   periods by OrbitalPeriods (MTU.Core). *@
+@if (World is { } world && data is not null)
 {
-    <section class="star-orbits" role="dialog" aria-modal="false" aria-labelledby="star-orbits-title">
+    <section class="star-orbits @(Collapsed ? "collapsed" : null)" aria-labelledby="star-orbits-title">
         <header class="star-orbits-header">
-            <div class="star-orbits-heading">
+            <button type="button" class="star-orbits-toggle" aria-expanded="@(Collapsed ? "false" : "true")" aria-controls="star-orbits-body"
+                    title="@(Collapsed ? "Show" : "Hide") the Stars and Orbits table" @onclick="Toggle">
+                <span class="star-orbits-chevron" aria-hidden="true">@(Collapsed ? "▸" : "▾")</span>
                 <h2 id="star-orbits-title">Stars and Orbits</h2>
-                <span class="star-orbits-world">@(string.IsNullOrWhiteSpace(world.Name) ? "Unnamed world" : world.Name) &middot; @world.Sector @world.Hex</span>
-            </div>
-            <button type="button" class="star-orbits-close" aria-label="Close Stars and Orbits" title="Close" @onclick="Close">&times;</button>
+            </button>
         </header>
-        @if (!data.Known)
+        @if (Collapsed)
         {
-            <p class="star-orbits-empty">No stellar data to place@(string.IsNullOrWhiteSpace(world.Stellar) ? "." : $" ({world.Stellar.Trim()}).")</p>
+            @* Only the heading shows, so the whole Orrery view is clear. *@
+        }
+        else if (!data.Known)
+        {
+            <p class="star-orbits-empty" id="star-orbits-body">No stellar data to place@(string.IsNullOrWhiteSpace(world.Stellar) ? "." : $" ({world.Stellar.Trim()}).")</p>
         }
         else
         {
+            <div id="star-orbits-body" class="star-orbits-body">
             <table class="star-orbits-table">
                 <thead>
                     <tr>
@@ -26,7 +31,7 @@
                         <th scope="col">Type</th>
                         <th scope="col">Detail</th>
                         <th scope="col" class="number" title="A star's orbit around the Primary; a world's orbit around its star; a satellite's orbit around its world, 1 to 26">Orbit</th>
-                        <th scope="col" class="number" title="A star's distance from the Primary and a world's from its star, in AU. A satellite's distance from the centre of its world: MM is thousands of km and GM millions of km">Distance</th>
+                        <th scope="col" class="number" title="A star's distance from the Primary and a world's from its star, in AU. A satellite's distance from the centre of its world, in MM (thousands of km)">Distance</th>
                         <th scope="col" class="number" title="A star's mass in solar masses (M☉); a world's or satellite's in Earth masses (M⊕). Rough estimates">Mass</th>
                         <th scope="col" class="number" title="How long one orbit takes: a star's around the Primary, a world's year around its star, a satellite's orbit around its world">Period</th>
                         <th scope="col" class="number" title="How long it takes to turn once. Locked: tidally locked, to its star (a day of 0), its world, or its close binary satellite (a day as long as their orbit)">Day</th>
@@ -39,6 +44,11 @@
                             <th scope="rowgroup" colspan="8">
                                 <span class="star-group-name">@group.Name</span>
                                 <span class="star-group-kind">@(group.Stars.Count > 1 ? "Binary pair" : "Star")</span>
+                                @if (Orrery.PairPeriodDays(group) is { } pairDays)
+                                {
+                                    <span class="world-dot" aria-hidden="true">&middot;</span>
+                                    <span class="star-group-kind" title="How long the pair takes to turn about their centre of mass, taking them to be half the group's first orbit apart (the rules give no separation)">Period @OrbitalPeriods.PeriodText(pairDays)</span>
+                                }
                             </th>
                         </tr>
                         @foreach (var placed in group.Stars)
@@ -131,6 +141,7 @@
             {
                 <p class="star-orbits-note">@data.UnplacedWorlds @(data.UnplacedWorlds == 1 ? "world" : "worlds") had no free orbit and @(data.UnplacedWorlds == 1 ? "is" : "are") not shown.</p>
             }
+            </div>
         }
     </section>
 }
@@ -138,24 +149,18 @@
 @code {
     [Parameter] public SelectedWorld? World { get; set; }
 
-    // Changes every time a system is selected, so selecting one again reopens a closed dialog.
-    [Parameter] public int Selection { get; set; }
+    // Collapsed, only its heading shows. The Orrery keeps it, so it stays as the GM left it from
+    // system to system while the Galaxy Map is open.
+    [Parameter] public bool Collapsed { get; set; }
+    [Parameter] public EventCallback<bool> CollapsedChanged { get; set; }
 
     private StarOrbitData? data;
     private SelectedWorld? shown;
-    private int shownSelection;
-    private bool closed;
 
     protected override void OnParametersSet()
     {
-        if (Selection != shownSelection)
-        {
-            shownSelection = Selection;
-            closed = false;
-        }
         if (World == shown) return;
         shown = World;
-        closed = false;
         // The orbit dice are seeded by sector abbreviation and hex, so a world without them
         // (there is none on the map) shows nothing instead of failing.
         data = World is { } world && !string.IsNullOrWhiteSpace(world.SectorAbbreviation) && !string.IsNullOrWhiteSpace(world.Hex)
@@ -163,7 +168,7 @@
             : null;
     }
 
-    private void Close() => closed = true;
+    private Task Toggle() => CollapsedChanged.InvokeAsync(!Collapsed);
 
     private static string SlotName(StarSlot slot) => slot switch
     {

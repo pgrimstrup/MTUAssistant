@@ -24,7 +24,7 @@ The app is well advanced. Extend and refine what's here; don't redesign it. If a
 
 ## Scope
 
-- **In scope:** campaigns, Travellers (PCs) with their careers, skills and equipment, Patrons and Enemies (NPCs), animals/creatures, equipment (the Supply Catalog) and Cover Protection, Starships (the campaign's ships, their systems and the equipped ship), Scenes and the Battlemap (tokens, fog, polygons and line of sight, measuring, and the Combat Tracker with its encounters and attack resolution), the Galaxy Map (jump measurement and jump routes), Sector Data, trading, cargo and passengers, and the Cast view.
+- **In scope:** campaigns, Travellers (PCs) with their careers, skills and equipment, Patrons and Enemies (NPCs), animals/creatures, equipment (the Supply Catalog) and Cover Protection, Starships (the campaign's ships, their systems and the equipped ship), Scenes and the Battlemap (tokens, fog, polygons and line of sight, measuring, and the Combat Tracker with its encounters and attack resolution), the Galaxy Map (jump measurement and jump routes, Stars and Orbits and the Orrery), Sector Data, trading, cargo and passengers, and the Cast view.
 - **Out of scope for now:**
   - Starship combat, and crew assignments to ship positions. Freight reads its cargo capacity from the equipped Starship; beyond that, trading may treat "the party's ship" as a simple cargo/credits container.
   - Player interaction with the app.
@@ -109,7 +109,7 @@ Get-ChildItem MTUAssistant -Recurse -Filter *.test.mjs | ForEach-Object { node $
 csharpier check .
 ```
 
-**Baseline (2 Dec 2026):** 0 warnings, 0 errors, all RuntimeChecks pass, all 24 `.mjs` tests pass. A new warning counts as a regression. When you add or remove a test file, update this count and date in the same change. If you can't run something, say so plainly. Paul checks the UI in a browser himself, so finish by telling him what to look at.
+**Baseline (16 Dec 2026):** 0 warnings, 0 errors, all RuntimeChecks pass, all 25 `.mjs` tests pass. A new warning counts as a regression. When you add or remove a test file, update this count and date in the same change. If you can't run something, say so plainly. Paul checks the UI in a browser himself, so finish by telling him what to look at.
 
 ## Documentation
 
@@ -136,12 +136,13 @@ Each GM tab sends snapshots over a named **BroadcastChannel** and caches them in
 
 ## Galaxy Map interaction (current behaviour)
 
-- **Left-click** selects a hex and loads its System Data. **Left- or middle-drag** pans. **Wheel** zooms.
+- **Left-click** selects a hex and loads its System Data. **Double-click** a system to open its Orrery. **Left- or middle-drag** pans. **Wheel** zooms.
 - **Right-drag** measures a jump, hex centre to hex centre, in whole parsecs. Releasing it sets the **jump destination**; a right-click on the destination clears it, and so does selecting that hex.
 - **Jump routes:** when the campaign's equipped Starship has a J-Drive and the measurement is longer than its Jump rating, the map plots up to four fewest-jump routes through charted systems and lists their stop-overs. The destination keeps its route on the map. With no route, the line turns orange.
 - The viewport, selected world and destination are remembered in browser storage. Passengers and Cargo preselects the destination when it is in range.
 - The Galaxy Map has no GM-only data, so the selection, destination, measurement and routes are all cast to players.
 - The browser context menu is suppressed on the GM map.
+- **Orrery:** the System Data panel's Orrery button (beside the travel zone), or a double-click on a system, opens an animated view of the selected system over the map, with the Stars and Orbits table as a collapsible panel on it. Bodies start at seeded angles at the epoch (day 1, year 0), and **Align at epoch** starts them all at 0 for testing. It is GM-only and not cast.
 
 ## Battlemap interaction (current behaviour)
 

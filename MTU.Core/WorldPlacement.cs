@@ -1183,21 +1183,12 @@ public static class WorldPlacement
         SatelliteOrbitMultiplier(orbitNumber) * DiameterThousandMiles(hostSize) * 1000;
 
     /// <summary>
-    /// A satellite's distance as it is shown: whole megametres (thousands of km) under a
-    /// million km, and gigametres (millions of km) to one decimal place from there.
+    /// A satellite's distance as it is shown: whole megametres (thousands of km), however far,
+    /// rounded half away from zero.
     /// </summary>
-    public static string SatelliteDistanceText(double km)
-    {
-        var culture = System.Globalization.CultureInfo.InvariantCulture;
-        // RULES-ASSUMPTION: the GM gave the two units but not where one gives way to the other.
-        var megametres = Math.Round(km / 1000, MidpointRounding.AwayFromZero);
-        if (megametres < 1000)
-            return megametres.ToString("#,0", culture) + " MM";
-        // Rounded here, half away from zero, so that 1,650,000 km is 1.7 GM whatever the
-        // nearest binary fraction to 1.65 happens to be.
-        var tenths = Math.Round(km / 100_000, MidpointRounding.AwayFromZero);
-        return (tenths / 10).ToString("#,0.0", culture) + " GM";
-    }
+    public static string SatelliteDistanceText(double km) =>
+        Math.Round(km / 1000, MidpointRounding.AwayFromZero)
+            .ToString("#,0", System.Globalization.CultureInfo.InvariantCulture) + " MM";
 
     /// <summary>A Size as it is written in a UWP: 0 to 9, then A, B, C... without I or O.</summary>
     public static string SizeCode(int size)
@@ -1285,8 +1276,43 @@ public static class WorldPlacement
     }
 
     /// <summary>
+    /// A group's habitable zone orbit. HOUSE RULE (the GM's): it is that of the group's brightest
+    /// star (<see cref="OrbitalPeriods.StarLuminosity"/>; the first of equals), moved out for the
+    /// light of its companions: the zone's distance times the square root of the light of all
+    /// its stars over the brightest's, then the orbit nearest that distance on a log scale (the
+    /// inner of two equally near). In practice a pair of near-equal stars moves it out an orbit
+    /// and an uneven pair not at all.
+    /// </summary>
+    public static int GroupHabitableZone(StarGroup group)
+    {
+        var brightest = group.Stars.MaxBy(placed => OrbitalPeriods.StarLuminosity(placed.Star))!;
+        var zone = HabitableZone(brightest.Star);
+        var light = OrbitalPeriods.StarLuminosity(brightest.Star);
+        if (group.Stars.Count < 2 || light <= 0)
+            return zone;
+        var total = group.Stars.Sum(placed => OrbitalPeriods.StarLuminosity(placed.Star));
+        return NearestOrbit(StarOrbits.OrbitDistanceAu(zone) * Math.Sqrt(total / light));
+    }
+
+    /// <summary>The orbit nearest a distance in AU, on a log scale; the inner of two equally near.</summary>
+    public static int NearestOrbit(double distanceAu)
+    {
+        // Within a tolerance, so that a pair of equal stars at orbit 0 (0.2 AU, moved to 0.28 AU,
+        // exactly between 0.2 and 0.4 on a log scale) stays at orbit 0 whatever the rounding.
+        const double tolerance = 1e-9;
+        var best = StarOrbits.FirstOrbit;
+        for (var orbit = StarOrbits.FirstOrbit + 1; orbit <= StarOrbits.LastOrbit; orbit++)
+            if (
+                Math.Abs(Math.Log(StarOrbits.OrbitDistanceAu(orbit) / distanceAu))
+                < Math.Abs(Math.Log(StarOrbits.OrbitDistanceAu(best) / distanceAu)) - tolerance
+            )
+                best = orbit;
+        return best;
+    }
+
+    /// <summary>
     /// The habitable zone orbit of a star, from its spectral type and size. A group's habitable
-    /// zone is that of its first star; a companion doesn't move it.
+    /// zone is <see cref="GroupHabitableZone"/>.
     /// </summary>
     public static int HabitableZone(SystemStar star)
     {
@@ -1390,16 +1416,36 @@ public static class WorldPlacement
     }
 
     /// <summary>
+    /// HOUSE RULE (the GM's): a group that is a binary pair with a star of size III or larger
+    /// has its preclusion zone this many orbits further out than the largest star's surface, so
+    /// that two giants have room side by side.
+    /// </summary>
+    public const int BinaryGiantPreclusionOrbits = 2;
+
+    /// <summary>
+    /// The last orbit precluded around a group: the surface of its largest star (sizes Ia, Ib, II
+    /// and III, <see cref="SurfaceOrbit"/>), and <see cref="BinaryGiantPreclusionOrbits"/>
+    /// further out for a binary pair (HOUSE RULE). Null when no star engulfs an orbit.
+    /// </summary>
+    public static int? PrecludedOrbit(StarGroup group)
+    {
+        var surface = group.Stars.Select(placed => SurfaceOrbit(placed.Star)).Max();
+        if (surface is not { } orbit)
+            return null;
+        if (group.Stars.Count > 1)
+            orbit += BinaryGiantPreclusionOrbits;
+        return Math.Min(orbit, StarOrbits.LastOrbit);
+    }
+
+    /// <summary>
     /// The orbits around a star that a world may take. The Primary has orbits out to 19 and
     /// another star out to its own orbit less 3, so a Close star in orbit 2 or less has none.
-    /// Orbits at or inside a large star's surface are precluded.
+    /// Orbits in the preclusion zone (<see cref="PrecludedOrbit"/>) are precluded.
     /// </summary>
     public static IReadOnlyList<int> UsableOrbits(StarGroup group, IReadOnlyList<StarGroup> groups)
     {
         var last = group.Orbit is { } own ? own - 3 : LastPrimaryOrbit;
-        var first = SurfaceOrbit(group.Stars[0].Star) is { } surface
-            ? surface + 1
-            : StarOrbits.FirstOrbit;
+        var first = PrecludedOrbit(group) is { } precluded ? precluded + 1 : StarOrbits.FirstOrbit;
         // RULES-ASSUMPTION: an orbit of the Primary that holds another star can't hold a world
         // as well, though the rules only say how many orbits each star has.
         var taken = group.Orbit is null
@@ -1417,7 +1463,7 @@ public static class WorldPlacement
         private readonly List<int> _free = [.. UsableOrbits(group, groups)];
 
         public StarGroup Group { get; } = group;
-        public int HabitableZone { get; } = WorldPlacement.HabitableZone(group.Stars[0].Star);
+        public int HabitableZone { get; } = GroupHabitableZone(group);
         public List<PlacedWorld> Worlds { get; } = [];
         public bool HasFreeOrbit => _free.Count > 0;
 

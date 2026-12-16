@@ -208,7 +208,18 @@ public static class OrbitalPeriods
     /// Size Y gas giant, as T5 has it; white dwarfs, neutron stars, pulsars and black holes have
     /// fixed masses.
     /// </summary>
-    public static double StarSolarMasses(SystemStar star)
+    public static double StarSolarMasses(SystemStar star) => StarMass(star);
+
+    /// <summary>
+    /// A rough luminosity, in solar luminosities, for comparing the stars of a pair: the mass to
+    /// the power 3.5. White dwarfs, brown dwarfs and remnants give none.
+    /// </summary>
+    // RULES-ASSUMPTION: the rules give no luminosities. The main-sequence mass-luminosity rule is
+    // a best guess, poor for giants, but a giant outshines a main-sequence companion either way.
+    public static double StarLuminosity(SystemStar star) =>
+        star.Kind == StarKind.Star ? Math.Pow(StarMass(star), 3.5) : 0;
+
+    private static double StarMass(SystemStar star)
     {
         switch (star.Kind)
         {

@@ -1,5 +1,5 @@
 import { attachCastWindow } from "../../js/CastWindow.js";
-import { observeClicks } from "../../js/WorldSelection.js";
+import { observeClicks, isDoubleClick } from "../../js/WorldSelection.js";
 import { presentationSession, connectPresentation } from "../../js/PresentationSync.js";
 import { loadMapDestination, saveMapDestination } from "../../js/MapDestination.js";
 import { drawHexSelection, hexSelectionGeometry, drawHexDestination, hexDestinationGeometry } from "../../js/HexSelection.js";
@@ -901,6 +901,10 @@ export class DynamicMap {
 
     async selectWorld(event) {
         if (this.readOnly) return;
+        // A double-click selects the system, then opens its Orrery. A third click starts afresh.
+        const click = { time: event.timeStamp, x: event.clientX, y: event.clientY };
+        const open = isDoubleClick(this.lastClick, click);
+        this.lastClick = open ? null : click;
         const bounds = this.app.canvas.getBoundingClientRect();
         let point = this.viewport.toWorld((event.clientX - bounds.left) * this.host.clientWidth / bounds.width,
             (event.clientY - bounds.top) * this.host.clientHeight / bounds.height);
@@ -918,6 +922,7 @@ export class DynamicMap {
         try {
             await this.callback.invokeMethodAsync("SelectHex", this.overview.minSectorX + hex.sectorColumn,
                 this.overview.minSectorY + hex.sectorRow, hex.column, hex.row);
+            if (open && !this.disposed) await this.callback.invokeMethodAsync("OpenWorld");
         } catch (error) { if (!this.disposed) console.warn("World selection failed", error); }
     }
 
